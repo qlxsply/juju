@@ -438,9 +438,10 @@ function DesignSystemShowcase() {
     const [preferredMode, setPreferredMode] = useState("desktop");
     const [focusDemoRadio, setFocusDemoRadio] = useState("first");
     const [selectedDate, setSelectedDate] = useState("2026-11-21");
-    const [range, setRange] = useState({ start: null as string | null, end: null as string | null });
-    const [presetRange, setPresetRange] = useState({ start: null as string | null, end: null as string | null });
-    const [restrictedRange, setRestrictedRange] = useState({ start: null as string | null, end: null as string | null });
+    const [boundedDate, setBoundedDate] = useState<string | null>("2026-11-21");
+    const [range, setRange] = useState({ start: null as string | null, endExclusive: null as string | null });
+    const [presetRange, setPresetRange] = useState({ start: null as string | null, endExclusive: null as string | null });
+    const [restrictedRange, setRestrictedRange] = useState({ start: null as string | null, endExclusive: null as string | null });
     const [rangeStart, setRangeStart] = useState<string | null>(null);
     const [rangeEnd, setRangeEnd] = useState<string | null>(null);
     const [selectedTime, setSelectedTime] = useState("09:30");
@@ -724,12 +725,12 @@ function DesignSystemShowcase() {
                             <JuSelect label="禁用选择器" disabled options={[{ value: "a", label: "选项" }]} />
                             <JuSelect label="无效选择器" error="请选择一个选项" options={[{ value: "a", label: "选项" }]} />
                             </ShowcaseExample>
-                            <ShowcaseExample title="日期选择器" code="JuDatePicker" description="选择单个日期；Delete 或 Backspace 清空。">
+                            <ShowcaseExample title="日期选择器" code="JuDatePicker" description="选择单个日期；使用清空按钮移除已选日期。">
                             <JuDatePicker {...demoTimeContext} label="计划日期" value={selectedDate} onChange={(next) => setSelectedDate(next ?? "")} />
-                            <JuDatePicker {...demoTimeContext} label="日期范围限制" value="2026-11-21" min="2026-11-01" max="2026-11-30" />
+                            <JuDatePicker {...demoTimeContext} label="日期范围限制" hint="可选择 2026-11-01 至 2026-11-30（包含起止日期）。" value={boundedDate} onChange={setBoundedDate} min="2026-11-01" max="2026-11-30" />
                             <JuDatePicker {...demoTimeContext} label="禁用日期组件" value="2026-11-21" disabled />
                             </ShowcaseExample>
-                            <ShowcaseExample title="日期范围" code="JuDateRangePicker" description="在一个日历中选择起止日期，可拖动端点调整。">
+                            <ShowcaseExample title="日期范围" code="JuDateRangePicker" description="在一个日历中选择起止日期；点击范围内日期可选择单日。">
                                 <JuDateRangePicker {...demoTimeContext} label="日期范围" value={range} onChange={setRange} />
                             </ShowcaseExample>
                             <ShowcaseExample title="预设日期范围" code="JuPresetDateRangePicker" description="按预览时间和时区选择本周、本月等范围，也可手动选择。">

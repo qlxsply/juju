@@ -507,10 +507,10 @@ pub fn check_daily_reviews(app: &AppHandle) -> Result<Vec<TotoDailyReview>, Stri
     let workdays_only = settings
         .get("daily_review_workdays")
         .is_some_and(|value| value == "1");
-    if should_skip_daily_review(workdays_only, now.weekday()) {
+    let date = now.format("%Y-%m-%d").to_string();
+    if should_skip_daily_review(workdays_only, || crate::holidays::is_workday(app, &date))? {
         return Ok(Vec::new());
     }
-    let date = now.format("%Y-%m-%d").to_string();
     let now_time = now.format("%H:%M").to_string();
     let config_path = tool_path(app, "config.json")?;
     let mut config = read_config(app)?;
@@ -622,8 +622,15 @@ pub fn daily_review_snapshot(
     })
 }
 
-fn should_skip_daily_review(workdays_only: bool, weekday: Weekday) -> bool {
-    workdays_only && matches!(weekday, Weekday::Sat | Weekday::Sun)
+fn should_skip_daily_review(
+    workdays_only: bool,
+    lookup: impl FnOnce() -> Result<bool, String>,
+) -> Result<bool, String> {
+    if workdays_only {
+        lookup().map(|is_workday| !is_workday)
+    } else {
+        Ok(false)
+    }
 }
 
 pub fn add_item(
@@ -1211,7 +1218,7 @@ mod tests {
         TotoItem, normalize_planned_time, parse_quick_text, read_csv, save_items_at,
         set_default_remind_minutes, shift_time, should_skip_daily_review,
     };
-    use chrono::{NaiveDate, Weekday};
+    use chrono::NaiveDate;
     use serde_json::json;
 
     #[test]
@@ -1436,11 +1443,46 @@ mod tests {
     }
 
     #[test]
-    fn workday_only_daily_reviews_skip_saturday_and_sunday() {
-        assert!(should_skip_daily_review(true, Weekday::Sat));
-        assert!(should_skip_daily_review(true, Weekday::Sun));
-        assert!(!should_skip_daily_review(true, Weekday::Mon));
-        assert!(!should_skip_daily_review(true, Weekday::Fri));
-        assert!(!should_skip_daily_review(false, Weekday::Sun));
+    fn workday_only_daily_reviews_follow_holidays_and_manual_overrides() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let skip = |date: &str| {
+            should_skip_daily_review(true, || crate::holidays::is_workday_in_directory(dir, date))
+                .unwrap()
+        };
+        assert!(!skip("2026-01-05"));
+        assert!(skip("2026-01-03"));
+        std::fs::write(
+            dir.join("2026.json"),
+            json!({"year": 2026, "days": [
+                {"date": "2026-01-05", "name": "节日", "isOffDay": true},
+                {"date": "2026-01-03", "name": "节日", "isOffDay": false}
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        assert!(skip("2026-01-05"));
+        assert!(!skip("2026-01-03"));
+        std::fs::write(
+            dir.join("overrides.json"),
+            json!({
+                "2026-01-05": {"isOffDay": false, "remark": "工作"},
+                "2026-01-03": {"isOffDay": true, "remark": "休息"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(!skip("2026-01-05"));
+        assert!(skip("2026-01-03"));
+        std::fs::write(dir.join("overrides.json"), b"{invalid").unwrap();
+        assert!(
+            should_skip_daily_review(true, || {
+                crate::holidays::is_workday_in_directory(dir, "2026-01-05")
+            })
+            .is_err()
+        );
+        assert!(
+            !should_skip_daily_review(false, || Err("should not look up holidays".into())).unwrap()
+        );
     }
 }

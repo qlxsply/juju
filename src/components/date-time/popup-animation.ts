@@ -20,6 +20,11 @@ export function createPopupPositionController(placement: PickerPlacement): Popup
     let currentElement: HTMLDivElement | null = null;
     let lockedSide: "top" | "bottom" | null = null;
     let resizeObserver: ResizeObserver | null = null;
+    let resizeFrame: number | null = null;
+    const cancelResizeUpdate = () => {
+        if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
+        resizeFrame = null;
+    };
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     const clearAnimation = () => {
@@ -37,6 +42,7 @@ export function createPopupPositionController(placement: PickerPlacement): Popup
         popper = null;
         resizeObserver?.disconnect();
         resizeObserver = null;
+        cancelResizeUpdate();
         lockedSide = null;
         currentElement?.classList.remove("-juju-visible-");
         currentElement = null;
@@ -100,6 +106,7 @@ export function createPopupPositionController(placement: PickerPlacement): Popup
             popper = null;
             resizeObserver?.disconnect();
             resizeObserver = null;
+            cancelResizeUpdate();
             lockedSide = null;
             currentElement?.classList.remove("-juju-visible-");
             currentElement = null;
@@ -153,7 +160,13 @@ export function createPopupPositionController(placement: PickerPlacement): Popup
                     void animation.finished.catch(() => undefined);
                 },
             });
-            resizeObserver = new ResizeObserver(() => { void popper?.update(); });
+            resizeObserver = new ResizeObserver(() => {
+                if (resizeFrame !== null) return;
+                resizeFrame = requestAnimationFrame(() => {
+                    resizeFrame = null;
+                    void popper?.update();
+                });
+            });
             resizeObserver.observe($datepicker);
             resizeObserver.observe($target);
         } else {
@@ -188,6 +201,7 @@ export function createPopupPositionController(placement: PickerPlacement): Popup
             popper = null;
             resizeObserver?.disconnect();
             resizeObserver = null;
+            cancelResizeUpdate();
             lockedSide = null;
             currentElement = null;
             done?.();

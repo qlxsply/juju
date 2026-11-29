@@ -1,9 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type FocusEvent } from "react";
 import AirDatepicker, { type AirDatepickerOptions } from "air-datepicker";
-import { CalendarDays, Clock3 } from "lucide-react";
+import { CalendarDays, Clock3, X } from "lucide-react";
 import {
     carrierToWallFields,
-    changeWallDate,
     compareModeValues,
     contextInstant,
     dateTimeCarrierToInstant,
@@ -120,10 +119,10 @@ function makePickerOptions(
         minMinutes: 0,
         maxMinutes: 59,
         minutesStep: props.minuteStep ?? 1,
-        showEvent: "focus",
+        showEvent: "juju-picker-open",
         keyboardNav: true,
         fixedHeight: true,
-        toggleSelected: props.clearable !== false && !props.required,
+        toggleSelected: false,
         position: position?.position,
         onRenderCell: ({ date, cellType }) => {
             if (cellType === "year") return { attrs: { "data-juju-year": date.getFullYear() } };
@@ -243,11 +242,19 @@ export function AirDateTimePicker(props: AirPickerProps) {
             return;
         }
         const current = latestProps.current;
+        const restoreSelection = () => {
+            const picker = pickerRef.current;
+            if (!picker) return;
+            const previous = toCarrier(lastCommittedValue.current, current);
+            if (previous) void picker.selectDate(previous, { silent: true, updateTime: true });
+            else picker.clear({ silent: true });
+        };
         try {
             const output = toWallValue(carrierToWallFields(selected), current);
-            commit(output);
+            if (commit(output) === null) restoreSelection();
         } catch (error) {
             reportError(error instanceof Error ? error.message : localeText(current.locale).invalid);
+            restoreSelection();
         }
     };
 
@@ -298,6 +305,28 @@ export function AirDateTimePicker(props: AirPickerProps) {
         });
         return {
             ...makePickerOptions(current, formats, selectedValue, pickerClass, positionRef.current, onAirSelect),
+            onShow: (complete: boolean) => {
+                if (complete || latestProps.current.mode === "time") return;
+                const picker = pickerRef.current;
+                if (!picker) return;
+                const options = latestProps.current;
+                let target = toNowCarrier(options);
+                try {
+                    const selected = lastCommittedValue.current;
+                    if (selected && isInBounds(normalizeValue(selected, options.mode, options), options, getBounds(options))) {
+                        target = toCarrier(selected, options) ?? target;
+                    }
+                } catch {
+                    // Invalid values fall back to the current date.
+                }
+                picker.setCurrentView("days");
+                picker.setViewDate(target);
+            },
+            onChangeView: (view: "days" | "months" | "years") => {
+                if (latestProps.current.mode === "datetime") {
+                    pickerRef.current?.$datepicker.classList.toggle("-juju-browsing-period-", view !== "days");
+                }
+            },
             // Keep interactive date/time popups inside an enclosing modal's
             // focus and pointer boundary instead of placing them behind it.
             container: inputRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body,
@@ -356,23 +385,31 @@ export function AirDateTimePicker(props: AirPickerProps) {
             if (!(target instanceof Element) || !target.closest('input[type=range], [data-juju-time-toggle]')) event.preventDefault();
         };
         document.addEventListener("mousedown", keepInputFocusedWhilePointerSelecting, true);
+        const onPopupFocusOut = () => {
+            window.setTimeout(() => {
+                if (picker.isDestroyed || !picker.visible) return;
+                const active = document.activeElement;
+                if (active === input || (active && picker.$datepicker.contains(active))) return;
+                picker.hide();
+                latestProps.current.onBlur?.(lastCommittedValue.current);
+            }, 0);
+        };
+        picker.$datepicker.addEventListener("focusout", onPopupFocusOut);
+        const onPopupKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            input.focus();
+            picker.hide();
+        };
+        picker.$datepicker.addEventListener("keydown", onPopupKeyDown);
 
         const timeDisplay = () => current.mode === "time" ? picker.$datepicker.querySelector<HTMLElement>(".air-datepicker-time--current") : null;
-        const canClearTime = () => {
-            const options = latestProps.current;
-            return !options.disabled && !options.readOnly && !options.required && options.clearable !== false;
-        };
         const updateTimeDisplay = () => {
             const display = timeDisplay();
             if (!display) return;
             const isChinese = latestProps.current.locale === "zh-CN";
-            const canClear = canClearTime() && timeSelectedRef.current;
-            display.setAttribute("role", "button");
-            display.tabIndex = canClear ? 0 : -1;
-            display.setAttribute("aria-disabled", String(!canClear));
-            display.setAttribute("aria-label", isChinese ? (canClear ? "清空已选时间" : timeSelectedRef.current ? "已选时间" : "未选择时间") : (canClear ? "Clear selected time" : timeSelectedRef.current ? "Selected time" : "No time selected"));
-            display.title = canClear ? (isChinese ? "点击清空时间" : "Click to clear time") : "";
-            display.dataset.jujuTimeToggle = "";
+            display.setAttribute("aria-label", isChinese ? (timeSelectedRef.current ? "已选时间" : "未选择时间") : (timeSelectedRef.current ? "Selected time" : "No time selected"));
         };
         updateTimeDisplay();
         const onTimeDomChange = () => {
@@ -380,32 +417,6 @@ export function AirDateTimePicker(props: AirPickerProps) {
         };
         const timeObserver = current.mode === "time" ? new MutationObserver(onTimeDomChange) : null;
         timeObserver?.observe(picker.$datepicker, { childList: true, subtree: true });
-        const clearTime = () => {
-            if (!canClearTime() || !timeSelectedRef.current) return;
-            const hours = picker.$datepicker.querySelector<HTMLInputElement>('input[name="hours"]');
-            const minutes = picker.$datepicker.querySelector<HTMLInputElement>('input[name="minutes"]');
-            if (hours && minutes) timeReferenceRef.current = { hour: Number(hours.value), minute: Number(minutes.value) };
-            picker.clear({ silent: true });
-            input.value = "";
-            directInputRef.current = false;
-            commit(null);
-            seedTimeReference();
-            updateTimeDisplay();
-        };
-        const onTimeClick = (event: MouseEvent) => {
-            if (event.target instanceof Element && event.target.closest("[data-juju-time-toggle]")) clearTime();
-        };
-        const onTimeKeyDown = (event: KeyboardEvent) => {
-            if (!(event.target instanceof Element) || !event.target.closest("[data-juju-time-toggle]")) return;
-            if (event.key !== "Enter" && event.key !== " ") return;
-            event.preventDefault();
-            event.stopPropagation();
-            clearTime();
-        };
-        if (current.mode === "time") {
-            picker.$datepicker.addEventListener("click", onTimeClick);
-            picker.$datepicker.addEventListener("keydown", onTimeKeyDown);
-        }
         const syncTimeHourBounds = (event: Event) => {
             if (!(event.target instanceof HTMLInputElement) || event.target.name !== "hours") return;
             const minutes = picker.$datepicker.querySelector<HTMLInputElement>('input[name="minutes"]');
@@ -450,39 +461,11 @@ export function AirDateTimePicker(props: AirPickerProps) {
             picker.$datepicker.addEventListener("keyup", selectSliderPosition);
         }
 
-        const onPeriodClick = (event: MouseEvent) => {
-            if (!(event.target instanceof Element)) return;
-            const cell = event.target.closest<HTMLElement>(".air-datepicker-cell.-year-, .air-datepicker-cell.-month-");
-            if (!cell || cell.classList.contains("-disabled-")) return;
-            const year = cell.dataset.jujuYear;
-            const month = cell.dataset.jujuMonth;
-            if (!year && !month) return;
-            const current = latestProps.current;
-            const base = toCarrier(lastCommittedValue.current, current) ?? toNowCarrier(current);
-            const fields = changeWallDate(carrierToWallFields(base), month
-                ? { year: Number(year), month: Number(month) }
-                : { year: Number(year) });
-            window.setTimeout(() => {
-                if (picker.isDestroyed) return;
-                try {
-                    const output = toWallValue(fields, latestProps.current);
-                    if (!isInBounds(output, latestProps.current, getBounds(latestProps.current))) {
-                        throw new DateTimeValueError("outside-range", localeText(latestProps.current.locale).range);
-                    }
-                    commit(output);
-                    void picker.selectDate(fieldsToCarrier(fields), { silent: true, updateTime: true });
-                } catch (error) {
-                    reportError(error instanceof Error ? error.message : localeText(latestProps.current.locale).invalid);
-                }
-            }, 0);
-        };
-        picker.$datepicker.addEventListener("click", onPeriodClick, true);
         return () => {
             document.removeEventListener("mousedown", keepInputFocusedWhilePointerSelecting, true);
-            picker.$datepicker.removeEventListener("click", onPeriodClick, true);
+            picker.$datepicker.removeEventListener("focusout", onPopupFocusOut);
+            picker.$datepicker.removeEventListener("keydown", onPopupKeyDown);
             timeObserver?.disconnect();
-            picker.$datepicker.removeEventListener("click", onTimeClick);
-            picker.$datepicker.removeEventListener("keydown", onTimeKeyDown);
             picker.$datepicker.removeEventListener("input", syncTimeHourBounds, true);
             picker.$datepicker.removeEventListener("pointerup", selectSliderPosition);
             picker.$datepicker.removeEventListener("keyup", selectSliderPosition);
@@ -504,11 +487,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
         picker.$datepicker.classList.toggle("-juju-time-empty-", current.mode === "time" && !timeSelectedRef.current);
         const display = current.mode === "time" ? picker.$datepicker.querySelector<HTMLElement>(".air-datepicker-time--current") : null;
         if (display) {
-            const enabled = timeSelectedRef.current && !current.disabled && !current.readOnly && !current.required && current.clearable !== false;
-            display.tabIndex = enabled ? 0 : -1;
-            display.setAttribute("aria-disabled", String(!enabled));
-            display.setAttribute("aria-label", current.locale === "zh-CN" ? (enabled ? "清空已选时间" : timeSelectedRef.current ? "已选时间" : "未选择时间") : (enabled ? "Clear selected time" : timeSelectedRef.current ? "Selected time" : "No time selected"));
-            display.title = enabled ? (current.locale === "zh-CN" ? "点击清空时间" : "Click to clear time") : "";
+            display.setAttribute("aria-label", current.locale === "zh-CN" ? (timeSelectedRef.current ? "已选时间" : "未选择时间") : (timeSelectedRef.current ? "Selected time" : "No time selected"));
         }
         if (skipInitialSync.current) {
             skipInitialSync.current = false;
@@ -577,16 +556,13 @@ export function AirDateTimePicker(props: AirPickerProps) {
                     disabled={props.disabled}
                     id={inputId}
                     onKeyDown={(event) => {
-                        if (event.key !== "Backspace" && event.key !== "Delete") return;
+                        if (event.key !== "Escape" || !pickerRef.current?.visible) return;
                         event.preventDefault();
-                        if (event.repeat || props.disabled || props.readOnly || props.required || props.clearable === false) return;
-                        directInputRef.current = false;
-                        pickerRef.current?.clear({ silent: true });
-                        event.currentTarget.value = "";
-                        commit(null);
-                        if (props.mode === "time") seedTimeRef.current?.();
+                        event.stopPropagation();
+                        pickerRef.current.hide();
                     }}
                     onFocus={() => {
+                        if (latestProps.current.readOnly || latestProps.current.disabled) return;
                         const picker = pickerRef.current;
                         // Explicitly show on focus: Air Datepicker's native focus handler can
                         // be skipped after its animated hide callback removes the popup node.
@@ -617,8 +593,10 @@ export function AirDateTimePicker(props: AirPickerProps) {
                         directInputRef.current = true;
                         if (validationMessage) reportError("");
                     }}
-                    placeholder={props.placeholder ?? nativeFormat}
-                    readOnly={props.readOnly}
+                    placeholder={props.placeholder ?? (props.locale.toLowerCase().startsWith("zh")
+                        ? props.mode === "date" ? "请选择日期" : props.mode === "time" ? "请选择时间" : "请选择日期和时间"
+                        : props.mode === "date" ? "Select a date" : props.mode === "time" ? "Select a time" : "Select date and time")}
+                    readOnly
                     ref={inputRef}
                     required={props.required}
                     type="text"
@@ -626,6 +604,23 @@ export function AirDateTimePicker(props: AirPickerProps) {
                 <span aria-hidden="true" className="ju-air-picker-icon">
                     {props.mode === "time" ? <Clock3 size={16} /> : <CalendarDays size={16} />}
                 </span>
+                {actualValue && !props.disabled && !props.readOnly && !props.required && props.clearable !== false && (
+                    <button type="button" className="ju-air-picker-clear" aria-label={props.locale.startsWith("zh") ? "清空" + (props.label ?? "日期时间") : `Clear ${props.label ?? "date and time"}`}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                            directInputRef.current = false;
+                            if (props.mode === "time") {
+                                const hours = pickerRef.current?.$datepicker.querySelector<HTMLInputElement>('input[name="hours"]');
+                                const minutes = pickerRef.current?.$datepicker.querySelector<HTMLInputElement>('input[name="minutes"]');
+                                if (hours && minutes) timeReferenceRef.current = { hour: Number(hours.value), minute: Number(minutes.value) };
+                            }
+                            pickerRef.current?.clear({ silent: true });
+                            if (inputRef.current) inputRef.current.value = "";
+                            commit(null);
+                            if (props.mode === "time") seedTimeRef.current?.();
+                            latestProps.current.onBlur?.(null);
+                        }}><X size={14} aria-hidden="true" /></button>
+                )}
             </span>
             {!currentError && props.required && !actualValue && <span className="ju-air-picker-required sr-only">{localeText(props.locale).required}</span>}
         </div>

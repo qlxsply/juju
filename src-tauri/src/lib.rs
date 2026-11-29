@@ -1,5 +1,5 @@
 mod deadline_scheduler;
-mod holidays;
+pub mod holidays;
 mod json_documents;
 #[allow(dead_code)]
 mod reminder_queue;
@@ -1211,6 +1211,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             holidays::holiday_snapshot,
             holidays::holiday_set_overrides,
+            holidays::holiday_toggle_overrides,
             holidays::holiday_fetch,
             get_time_context,
             load_app_settings,

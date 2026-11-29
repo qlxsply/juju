@@ -26,7 +26,7 @@ export function TotoHistoryWindow() {
         ? Temporal.Instant.fromEpochMilliseconds(timeContext.now)
         : Temporal.Instant.from(timeContext.now);
     const today = currentInstant.toZonedDateTimeISO(timeContext.timeZone).toPlainDate();
-    const todayValue = today.with({ day: today.daysInMonth }).toString();
+    const todayValue = today.with({ day: 1 }).add({ months: 1 }).toString();
     const [items, setItems] = useState<TotoHistoryItem[]>([]);
     const [searchDraft, setSearchDraft] = useState("");
     const [search, setSearch] = useState("");
@@ -62,7 +62,7 @@ export function TotoHistoryWindow() {
         return (!term || `${item.content} ${item.notes}`.toLocaleLowerCase().includes(term))
             && (status === "all" || item.end_status === status)
             && (!appliedFrom || item.ended_at.slice(0, 10) >= appliedFrom)
-            && (!appliedTo || item.ended_at.slice(0, 10) <= appliedTo);
+            && (!appliedTo || item.ended_at.slice(0, 10) < appliedTo);
     }), [items, search, status, appliedFrom, appliedTo]);
     const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
     const currentPage = Math.min(page, pageCount);
@@ -101,7 +101,7 @@ export function TotoHistoryWindow() {
     ];
 
     const runQuery = () => {
-        if (from && to && from > to) {
+        if (from && to && from >= to) {
             setError("结束日期的起始值不能晚于结束值。");
             return;
         }
@@ -119,9 +119,9 @@ export function TotoHistoryWindow() {
         setStatusDraft("all");
         setStatus("all");
         setFrom(resetBounds?.start ?? "");
-        setTo(resetBounds?.end ?? "");
+        setTo(resetBounds?.endExclusive ?? "");
         setAppliedFrom(resetBounds?.start ?? "");
-        setAppliedTo(resetBounds?.end ?? "");
+        setAppliedTo(resetBounds?.endExclusive ?? "");
         setPage(1);
         setError("");
         void refresh();
@@ -157,8 +157,8 @@ export function TotoHistoryWindow() {
                     label="结束时间范围"
                     labelHidden
                     presetLabel="历史时间范围预设"
-                    value={{ start: from || null, end: to || null }}
-                    onChange={(value) => { setFrom(value.start ?? ""); setTo(value.end ?? ""); }}
+                    value={{ start: from || null, endExclusive: to || null }}
+                    onChange={(value) => { setFrom(value.start ?? ""); setTo(value.endExclusive ?? ""); }}
                 />
                 <JuButton onClick={runQuery}>查询</JuButton>
                 <JuButton variant="outline" onClick={reset}>重置</JuButton>

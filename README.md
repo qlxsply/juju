@@ -46,3 +46,13 @@ pnpm package:exe
 - `src-tauri/`：Rust/Tauri 后端、能力配置与应用资源
 - `e2e/`：Playwright 端到端测试
 - `scripts/`：构建辅助脚本
+
+## 工作日判断
+
+前端可使用 `src/services/holidays.ts` 提供的 `isWorkday(date)` 和
+`getHolidayDay(date)`；Rust 后端可使用 `juju_desktop_lib::holidays::is_workday(app, date)`。
+日期使用 `YYYY-MM-DD` 民用日期，不包含时区或时间。
+
+判断优先级为手动调整、已获取的节假日公告、默认周末规则。手动设置无法读取等错误会
+返回给调用方，不会静默忽略；未获取公告的日期使用默认周末规则。ToTo 的每日事项盘点
+在启用「仅工作日提醒」时使用同一规则，读取失败时暂不弹窗并由调度器重试。

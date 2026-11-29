@@ -1,4 +1,48 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
+
+async function openDateTimePicker(input: Locator) {
+    const id = (await input.getAttribute("id"))!.replace(/[^a-zA-Z0-9_-]/g, "");
+    await input.click();
+    const popup = input.page().locator(`.air-datepicker.juju-air-picker-${id}`);
+    await expect(popup).toBeVisible();
+    return popup;
+}
+
+async function setSlider(slider: Locator, value: number) {
+    await slider.dispatchEvent("mousedown");
+    await slider.focus();
+    const current = Number(await slider.inputValue());
+    const step = Number(await slider.getAttribute("step") || 1);
+    const count = Math.round(Math.abs(value - current) / step);
+    for (let i = 0; i < count; i++) await slider.press(value > current ? "ArrowRight" : "ArrowLeft");
+    await expect(slider).toHaveValue(String(value));
+}
+
+async function selectTime(input: Locator, value: string) {
+    const popup = await openDateTimePicker(input);
+    const [hour, minute] = value.split(":").map(Number);
+    await setSlider(popup.locator('input[name="hours"]'), hour);
+    await setSlider(popup.locator('input[name="minutes"]'), minute);
+    return popup;
+}
+
+async function selectDate(input: Locator, value: string) {
+    const popup = await openDateTimePicker(input);
+    const [year, month, day] = value.split("-").map(Number);
+    await popup.locator(".air-datepicker-nav--title").click();
+    await popup.locator(".air-datepicker-nav--title").click();
+    await popup.locator(`.air-datepicker-cell.-year-[data-juju-year="${year}"]`).click();
+    await popup.locator(`.air-datepicker-cell.-month-[data-juju-month="${month}"]`).click();
+    await popup.locator(`.air-datepicker-cell.-day-:not(.-other-month-)`).filter({ hasText: new RegExp(`^${day}$`) }).click();
+    return popup;
+}
+
+async function selectDateTime(input: Locator, value: string) {
+    const [date, time] = value.split(" ");
+    await selectDate(input, date);
+    await selectTime(input, time);
+    await expect(input).toHaveValue(value);
+}
 
 test("overflow text shows and copies complete truncated content", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -93,6 +137,42 @@ test("button and status examples document each variant and provide a working act
     await design.close();
 });
 
+test("showcase rows highlight on hover and keyboard focus in both themes", async ({ page }) => {
+    await page.goto("/");
+    const [design] = await Promise.all([
+        page.waitForEvent("popup"),
+        page.getByRole("button", { name: /设计系统工作台/ }).click(),
+    ]);
+    const row = design.locator("#forms .showcase-example").filter({ has: design.getByRole("heading", { name: "文本输入", exact: true }) });
+    const neighbor = design.locator("#forms .showcase-example").filter({ has: design.getByRole("heading", { name: "字段提醒图标", exact: true }) });
+    const hoverColor = () => design.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--surface-hover)";
+        document.body.appendChild(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+    });
+    for (const theme of ["light", "dark"]) {
+        await design.locator("html").evaluate((element, value) => element.setAttribute("data-theme", value), theme);
+        const color = await hoverColor();
+        await row.hover({ position: { x: 8, y: 8 } });
+        await expect(row).toHaveCSS("background-color", color);
+        await expect(neighbor).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await design.locator(".showcase-sidebar").hover();
+        await expect(row).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        const input = row.getByRole("textbox", { name: "名称", exact: true });
+        await input.focus();
+        await expect(input).toBeFocused();
+        await expect(row).toHaveCSS("background-color", color);
+        await expect(input).toHaveCSS("outline-style", "solid");
+        await input.blur();
+    }
+    await design.emulateMedia({ reducedMotion: "reduce" });
+    await expect(row).toHaveCSS("transition-duration", "0s");
+    await design.close();
+});
+
 test("date and time pickers use bounded sliders and native navigation visuals", async ({ page }) => {
     await page.goto("/");
     const [design] = await Promise.all([
@@ -143,21 +223,19 @@ test("date and time pickers use bounded sliders and native navigation visuals", 
     await expect(hours).toHaveAttribute("max", "23");
     await expect(minutes).toHaveAttribute("min", "0");
     await expect(minutes).toHaveAttribute("max", "59");
-    await timeInput.fill("12:60");
-    await timeInput.press("Tab");
-    await expect(timeInput).toHaveAttribute("aria-invalid", "true");
-    await timeInput.fill("23:59");
-    await timeInput.press("Tab");
+    await expect(timeInput).toHaveAttribute("readonly", "");
+    await selectTime(timeInput, "23:59");
     await expect(timeInput).not.toHaveAttribute("aria-invalid", "true");
     await expect(timeInput).toHaveValue("23:59");
+    await timeInput.focus();
+    await timeInput.press("Escape");
 
     const { input: boundedInput, picker: bounded } = await pickerFor("时间范围与步长");
     await expect(bounded.locator('input[name="hours"]')).toHaveAttribute("min", "8");
     await expect(bounded.locator('input[name="hours"]')).toHaveAttribute("max", "18");
     await expect(bounded.locator('input[name="minutes"]')).toHaveAttribute("step", "5");
     await expect(bounded.locator('input[name="minutes"]')).toHaveAttribute("max", "59");
-    await boundedInput.fill("18:00");
-    await boundedInput.press("Tab");
+    await selectTime(boundedInput, "18:00");
     await expect(boundedInput).toHaveValue("18:00");
     await design.getByRole("textbox", { name: "名称", exact: true }).focus();
     await boundedInput.click();
@@ -179,16 +257,14 @@ test("time popup clears selected time while preserving slider position", async (
         page.getByRole("button", { name: /设计系统工作台/ }).click(),
     ]);
     const input = design.getByRole("textbox", { name: "计划时间", exact: true });
-    await input.fill("14:18");
-    await input.press("Tab");
-    await input.click();
+    await selectTime(input, "14:18");
     const id = (await input.getAttribute("id"))!.replace(/[^a-zA-Z0-9_-]/g, "");
     const popup = design.locator(`.air-datepicker.juju-air-picker-${id}`);
     const hours = popup.locator('input[name="hours"]');
     const minutes = popup.locator('input[name="minutes"]');
     await expect(hours).toHaveValue("14");
     await expect(minutes).toHaveValue("18");
-    await popup.getByRole("button", { name: "清空已选时间" }).click();
+    await design.getByRole("button", { name: "清空计划时间" }).click();
     await expect(input).toHaveValue("");
     await expect(popup).toHaveClass(/-juju-time-empty-/);
     await expect(hours).toHaveValue("14");
@@ -197,7 +273,7 @@ test("time popup clears selected time while preserving slider position", async (
     await minutes.press("ArrowRight");
     await expect(input).toHaveValue("14:19");
     await expect(popup).not.toHaveClass(/-juju-time-empty-/);
-    await popup.getByRole("button", { name: "清空已选时间" }).focus();
+    await design.getByRole("button", { name: "清空计划时间" }).focus();
     await design.keyboard.press("Enter");
     await expect(input).toHaveValue("");
     await design.getByRole("textbox", { name: "备注", exact: true }).click();
@@ -207,12 +283,14 @@ test("time popup clears selected time while preserving slider position", async (
     await expect(minutes).toHaveValue("19");
     await minutes.click();
     await expect(input).not.toHaveValue("");
+    await input.focus();
+    await input.press("Escape");
     const bounded = design.getByRole("textbox", { name: "时间范围与步长", exact: true });
     await bounded.click();
     const boundedId = (await bounded.getAttribute("id"))!.replace(/[^a-zA-Z0-9_-]/g, "");
     const boundedPopup = design.locator(`.air-datepicker.juju-air-picker-${boundedId}`);
     await expect(boundedPopup.locator('input[name="minutes"]')).toHaveValue("30");
-    await boundedPopup.getByRole("button", { name: "清空已选时间" }).click();
+    await design.getByRole("button", { name: "清空时间范围与步长" }).click();
     await expect(bounded).toHaveValue("");
     const boundedMinutes = boundedPopup.locator('input[name="minutes"]');
     await expect(boundedMinutes).toHaveValue("30");
@@ -222,7 +300,7 @@ test("time popup clears selected time while preserving slider position", async (
     await boundedMinutes.press("ArrowRight");
     await expect(bounded).toHaveValue("09:40");
     await bounded.click();
-    await boundedPopup.getByRole("button", { name: "清空已选时间" }).click();
+    await design.getByRole("button", { name: "清空时间范围与步长" }).click();
     await expect(bounded).toHaveValue("");
     await boundedMinutes.focus();
     await boundedMinutes.press("ArrowLeft");
@@ -293,7 +371,7 @@ test("clearing a dragged time preserves the rendered slider thumb positions", as
     };
 
     const before = await measureThumbs();
-    await popup.getByRole("button", { name: "清空已选时间" }).click();
+    await design.getByRole("button", { name: "清空时间范围与步长" }).click();
     await expect(input).toHaveValue("");
     await expect(hours).toHaveValue("11");
     await expect(minutes).toHaveValue("30");
@@ -320,9 +398,7 @@ test("bounded time sliders enforce limits while changing hours", async ({ page }
         page.getByRole("button", { name: /设计系统工作台/ }).click(),
     ]);
     const input = design.getByRole("textbox", { name: "时间范围与步长", exact: true });
-    await input.fill("16:55");
-    await design.getByRole("textbox", { name: "名称", exact: true }).focus();
-    await input.click();
+    await selectTime(input, "16:55");
     const id = (await input.getAttribute("id"))!.replace(/[^a-zA-Z0-9_-]/g, "");
     const popup = design.locator(`.air-datepicker.juju-air-picker-${id}`);
     const hours = popup.locator('input[name="hours"]');
@@ -356,7 +432,7 @@ test("bounded time sliders enforce limits while changing hours", async ({ page }
     await design.close();
 });
 
-test("field indicators document their types and the bounded time example", async ({ page }) => {
+test("field indicators document their types and bounded picker examples", async ({ page }) => {
     await page.goto("/");
     const [design] = await Promise.all([
         page.waitForEvent("popup"),
@@ -376,12 +452,19 @@ test("field indicators document their types and the bounded time example", async
     await heading.getByRole("button", { name: "查看提示信息" }).click();
     await expect(design.locator(".ju-validation-popover").getByText("此示例允许选择 08:00 至 18:00（包含边界），分钟步长为 5 分钟。")).toBeVisible();
     await design.keyboard.press("Escape");
-    await input.fill("19:00");
-    await design.getByRole("textbox", { name: "名称", exact: true }).focus();
-    await expect(input).toHaveAttribute("aria-invalid", "true");
-    await expect(heading.getByRole("button", { name: "查看错误信息" })).toBeVisible();
-    await heading.getByRole("button", { name: "查看错误信息" }).click();
-    await expect(design.locator(".ju-validation-popover").getByText("此示例允许选择 08:00 至 18:00（包含边界），分钟步长为 5 分钟。")).toBeVisible();
+    await expect(input).toHaveAttribute("readonly", "");
+    const popup = await openDateTimePicker(input);
+    await expect(popup.locator('input[name="hours"]')).toHaveAttribute("max", "18");
+    const date = design.getByRole("textbox", { name: "日期范围限制", exact: true });
+    await expect(date).toHaveAccessibleDescription("提示：可选择 2026-11-01 至 2026-11-30（包含起止日期）。");
+    const dateHeading = date.locator("xpath=../..").locator(".ju-field-heading");
+    await dateHeading.getByRole("button", { name: "查看提示信息" }).click();
+    await expect(design.locator(".ju-validation-popover")).toContainText("可选择 2026-11-01 至 2026-11-30（包含起止日期）。");
+    await design.keyboard.press("Escape");
+    const datePopup = await openDateTimePicker(date);
+    await datePopup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").filter({ hasText: /^1$/ }).click();
+    await expect(date).toHaveValue("2026-11-01");
+    await expect(datePopup.locator('.air-datepicker-cell.-day-.-other-month-[data-date="31"]')).toHaveClass(/-disabled-/);
     await design.close();
 });
 
@@ -432,20 +515,14 @@ test("selects dismiss without blocking the next control and retain keyboard sema
     await design.close();
 });
 
-test("range pickers select dates and Delete clears the entire value", async ({ page }) => {
+test("range pickers select complete ranges and clear explicitly", async ({ page }) => {
     await page.goto("/");
     const [design] = await Promise.all([
         page.waitForEvent("popup"),
         page.getByRole("button", { name: /设计系统工作台/ }).click(),
     ]);
     const input = design.getByRole("textbox", { name: "日期范围", exact: true });
-    await input.fill("2026-11-09 - 2026-11-15");
-    await input.press("Tab");
-    await expect(input).toHaveValue("2026-11-09 - 2026-11-15");
-    await input.focus();
-    await input.press("Backspace");
-    await expect(input).toHaveValue("");
-    await input.press("Tab");
+    await expect(input).toHaveAttribute("readonly", "");
     await input.click();
     const rangeId = (await input.getAttribute("id"))!.replace(/[^a-zA-Z0-9_-]/g, "");
     const popup = design.locator(`.air-datepicker.juju-air-picker-${rangeId}`);
@@ -453,15 +530,25 @@ test("range pickers select dates and Delete clears the entire value", async ({ p
     await popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").nth(4).click();
     await expect(input).not.toHaveValue("");
     await popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").nth(8).click();
-    await expect(input).toHaveValue(/ - /);
-    const date = design.getByRole("textbox", { name: "计划日期", exact: true });
-    await date.focus();
-    await date.press("Delete");
-    await expect(date).toHaveValue("");
-    const restricted = design.getByRole("textbox", { name: "禁止跨越的日期范围" });
-    await restricted.fill("2026-11-09 - 2026-11-15");
-    await restricted.press("Tab");
-    await expect(restricted).toHaveAttribute("aria-invalid", "true");
+    await expect(input).toHaveValue(/ → /);
+    const previous = await input.inputValue();
+    await popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").nth(4).click();
+    await expect(input).not.toHaveValue(previous);
+    await expect(input).not.toHaveValue(/ → /);
+    await popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").nth(4).click();
+    let [endpointStart, endpointEnd] = (await input.inputValue()).split(" → ");
+    expect(endpointStart).toBe(endpointEnd);
+    await popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").nth(8).click();
+    await popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").nth(10).click();
+    await popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").nth(9).click();
+    await popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").nth(9).click();
+    const single = await input.inputValue();
+    [endpointStart, endpointEnd] = single.split(" → ");
+    expect(endpointStart).toBe(endpointEnd);
+    await input.press("Delete");
+    await expect(input).toHaveValue(single);
+    await design.getByRole("button", { name: "清空日期范围", exact: true }).click();
+    await expect(input).toHaveValue("");
     await design.close();
 });
 
@@ -479,27 +566,88 @@ test("preset ranges share the calendar and follow the bound range", async ({ pag
     await expect(presets.getByRole("button")).toHaveCount(6);
     await expect(presets.getByRole("button", { name: "本月", exact: true })).toHaveAttribute("aria-pressed", "false");
     await presets.getByRole("button", { name: "本月", exact: true }).click();
-    await expect(input).toHaveValue(/ - /);
+    await expect(input).toHaveValue(/ → /);
     await expect(popup).toBeVisible();
     await expect(presets.getByRole("button", { name: "本月", exact: true })).toHaveAttribute("aria-pressed", "true");
-    const monthRange = await input.inputValue();
     await popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").nth(9).click();
     await expect(presets.locator('[aria-pressed="true"]')).toHaveCount(0);
-    await popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)").nth(10).click();
-    await expect(presets.locator('[aria-pressed="true"]')).toHaveCount(0);
-    await input.fill(monthRange);
-    await design.getByRole("textbox", { name: "名称", exact: true }).focus();
-    await input.click();
+    await presets.getByRole("button", { name: "本月", exact: true }).click();
     await expect(presets.getByRole("button", { name: "本月", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await input.focus();
-    await input.press("Delete");
+    await design.getByRole("button", { name: "清空预设日期范围" }).click();
     await expect(input).toHaveValue("");
     await expect(presets.getByRole("button", { name: "本月", exact: true })).toHaveAttribute("aria-pressed", "false");
-    await input.fill("2024-02-03 - 2024-02-04");
-    await design.getByRole("textbox", { name: "名称", exact: true }).focus();
-    await input.click();
-    await expect(popup.locator(".air-datepicker-nav--title")).toContainText("2024");
-    await expect(presets.locator('[aria-pressed="true"]')).toHaveCount(0);
+    await design.close();
+});
+
+test("date pickers reopen at their committed date and show today consistently", async ({ page }) => {
+    await page.goto("/");
+    const [design] = await Promise.all([
+        page.waitForEvent("popup"),
+        page.getByRole("button", { name: /设计系统工作台/ }).click(),
+    ]);
+    const date = design.getByRole("textbox", { name: "开始日期", exact: true });
+    const range = design.getByRole("textbox", { name: "日期范围", exact: true });
+    const preset = design.getByRole("textbox", { name: "预设日期范围", exact: true });
+    let todayMonth = "";
+    for (const input of [date, range, preset]) {
+        const popup = await openDateTimePicker(input);
+        const title = popup.locator(".air-datepicker-nav--title");
+        const month = await title.innerText();
+        if (!todayMonth) todayMonth = month;
+        expect(month).toBe(todayMonth);
+        const today = popup.locator(".air-datepicker-cell.-juju-business-today-:not(.-other-month-)");
+        await expect(today).toHaveCount(1);
+        await expect(today).toHaveCSS("box-shadow", "none");
+        await popup.locator(".air-datepicker-nav--action").last().click();
+        await expect(title).not.toHaveText(month);
+        await design.locator(".showcase-sidebar").click({ position: { x: 8, y: 8 } });
+        await expect(popup).toBeHidden();
+        await openDateTimePicker(input);
+        await expect(title).toHaveText(month);
+        await design.locator(".showcase-sidebar").click({ position: { x: 8, y: 8 } });
+    }
+    const selected = design.getByRole("textbox", { name: "计划日期", exact: true });
+    const popup = await openDateTimePicker(selected);
+    const selectedMonth = await popup.locator(".air-datepicker-nav--title").innerText();
+    await expect(popup.locator(".air-datepicker-cell.-day-.-selected-")).toHaveText("21");
+    await popup.locator(".air-datepicker-nav--action").last().click();
+    await design.locator(".showcase-sidebar").click({ position: { x: 8, y: 8 } });
+    await openDateTimePicker(selected);
+    await expect(popup.locator(".air-datepicker-nav--title")).toHaveText(selectedMonth);
+    await expect(selected).toHaveValue("2026-11-21");
+    await design.close();
+});
+
+test("range drafts are cancelled on close and committed ranges determine reopening month", async ({ page }) => {
+    await page.goto("/");
+    const [design] = await Promise.all([
+        page.waitForEvent("popup"),
+        page.getByRole("button", { name: /设计系统工作台/ }).click(),
+    ]);
+    for (const name of ["日期范围", "预设日期范围"]) {
+        const input = design.getByRole("textbox", { name, exact: true });
+        let popup = await openDateTimePicker(input);
+        await popup.locator(".air-datepicker-nav--action").last().click();
+        const selectedMonth = await popup.locator(".air-datepicker-nav--title").innerText();
+        const days = popup.locator(".air-datepicker-cell.-day-:not(.-other-month-)");
+        await days.nth(8).click();
+        await expect(input).not.toHaveValue(/ → /);
+        await days.nth(4).click();
+        const committed = await input.inputValue();
+        const [start, end] = committed.split(" → ");
+        expect(start < end).toBe(true);
+        await days.nth(6).click();
+        await expect(input).not.toHaveValue(committed);
+        await design.locator(".showcase-sidebar").click({ position: { x: 8, y: 8 } });
+        await expect(input).toHaveValue(committed);
+        popup = await openDateTimePicker(input);
+        await expect(popup.locator(".air-datepicker-nav--title")).toHaveText(selectedMonth);
+        await popup.locator(".air-datepicker-nav--action").last().click();
+        await design.locator(".showcase-sidebar").click({ position: { x: 8, y: 8 } });
+        popup = await openDateTimePicker(input);
+        await expect(popup.locator(".air-datepicker-nav--title")).toHaveText(selectedMonth);
+        await design.locator(".showcase-sidebar").click({ position: { x: 8, y: 8 } });
+    }
     await design.close();
 });
 
@@ -511,7 +659,7 @@ test("data and feedback components use individual showcase rows", async ({ page 
     ]);
     const data = design.locator("#data");
     const feedback = design.locator("#feedback");
-    await expect(data.locator(".showcase-example")).toHaveCount(4);
+    await expect(data.locator(".showcase-example")).toHaveCount(5);
     await expect(feedback.locator(".showcase-example")).toHaveCount(7);
     await expect(data.locator(".component-card")).toHaveCount(0);
     await expect(feedback.locator(".component-card")).toHaveCount(0);
@@ -646,15 +794,16 @@ test("focus showcase covers keyboard, pointer, errors and forced colors", async 
     await design.close();
 });
 
-test("date picker commits year and month and locks popup direction", async ({ page }) => {
+test("date picker browses year and month without committing and locks popup direction", async ({ page }) => {
     await page.goto("/");
     const [design] = await Promise.all([
         page.waitForEvent("popup"),
         page.getByRole("button", { name: /设计系统工作台/ }).click(),
     ]);
     const input = design.getByRole("textbox", { name: "计划日期", exact: true });
-    await input.fill("2026-03-31");
-    await input.press("Tab");
+    await selectDate(input, "2026-03-31");
+    await input.press("Escape");
+    await design.getByRole("textbox", { name: "名称", exact: true }).focus();
     await design.evaluate((id) => {
         const el = document.getElementById(id) as HTMLElement;
         Object.assign(el.style, { position: "fixed", top: "auto", bottom: "20px", left: "20px", zIndex: "1000" });
@@ -667,16 +816,55 @@ test("date picker commits year and month and locks popup direction", async ({ pa
     await picker.locator(".air-datepicker-nav--title").click();
     await picker.locator(".air-datepicker-nav--title").click();
     await picker.locator('[data-juju-year="2024"]').click();
-    await expect(input).toHaveValue("2024-03-31");
+    await expect(input).toHaveValue("2026-03-31");
     await expect(picker).toHaveAttribute("data-popper-placement", /^top/);
     await picker.locator('[data-juju-month="2"]').click();
-    await expect(input).toHaveValue("2024-02-29");
+    await expect(input).toHaveValue("2026-03-31");
     await expect(picker).toHaveAttribute("data-popper-placement", /^top/);
+    await picker.locator(".air-datepicker-cell.-day-:not(.-other-month-)").filter({ hasText: /^29$/ }).click();
+    await expect(input).toHaveValue("2024-02-29");
     await picker.locator(".air-datepicker-nav--title").click();
     await picker.locator(".air-datepicker-nav--action").first().click();
     await expect(input).toHaveValue("2024-02-29");
     await picker.locator('[data-juju-month="4"][data-juju-year="2023"]').click();
-    await expect(input).toHaveValue("2023-04-29");
+    await expect(input).toHaveValue("2024-02-29");
+    await input.press("Escape");
+    await expect(input).toHaveValue("2024-02-29");
+    await design.close();
+});
+
+test("datetime picker hides time controls while browsing periods and commits only a selected day", async ({ page }) => {
+    await page.goto("/");
+    const [design] = await Promise.all([
+        page.waitForEvent("popup"),
+        page.getByRole("button", { name: /设计系统工作台/ }).click(),
+    ]);
+    const input = design.getByRole("textbox", { name: "日期和时间", exact: true });
+    await selectDateTime(input, "2024-04-10 16:21");
+    const picker = await openDateTimePicker(input);
+    const time = picker.locator(".air-datepicker--time");
+    await expect(time).toBeVisible();
+    await picker.locator(".air-datepicker-nav--title").click();
+    await expect(time).toBeHidden();
+    await expect(input).toHaveValue("2024-04-10 16:21");
+    await picker.locator(".air-datepicker-nav--title").click();
+    await expect(time).toBeHidden();
+    await picker.locator('.air-datepicker-cell.-year-[data-juju-year="2023"]').click();
+    await expect(time).toBeHidden();
+    await expect(input).toHaveValue("2024-04-10 16:21");
+    await picker.locator('.air-datepicker-cell.-month-[data-juju-month="5"]').click();
+    await expect(time).toBeVisible();
+    await expect(input).toHaveValue("2024-04-10 16:21");
+    await picker.locator(".air-datepicker-cell.-day-:not(.-other-month-)").filter({ hasText: /^15$/ }).click();
+    await expect(input).toHaveValue("2023-05-15 16:21");
+    await picker.locator(".air-datepicker-nav--title").click();
+    await expect(time).toBeHidden();
+    await input.press("Escape");
+    await expect(input).toHaveValue("2023-05-15 16:21");
+    await design.getByRole("textbox", { name: "名称", exact: true }).focus();
+    await openDateTimePicker(input);
+    await expect(time).toBeVisible();
+    await expect(picker.locator(".air-datepicker-nav--title")).toContainText("2023");
     await design.close();
 });
 
@@ -915,8 +1103,7 @@ test("design workbench showcases public components and keeps theme controls stab
     const timePickerElement = design.locator(`.air-datepicker.juju-air-picker-${timeInputId!.replace(/[^a-zA-Z0-9_-]/g, "")}`);
     const timeFieldBox = await timeField.boundingBox();
     expect(timeFieldBox).not.toBeNull();
-    await timeField.fill("09:45");
-    await timeField.press("Tab");
+    await selectTime(timeField, "09:45");
     await expect(timeField).toHaveValue("09:45");
     await timeField.click();
     picker = timePickerElement;
@@ -932,8 +1119,7 @@ test("design workbench showcases public components and keeps theme controls stab
     const dateTimeField = design.getByRole("textbox", { name: "日期和时间", exact: true });
     const dateTimeInputId = await dateTimeField.getAttribute("id");
     const dateTimePicker = design.locator(`.air-datepicker.juju-air-picker-${dateTimeInputId!.replace(/[^a-zA-Z0-9_-]/g, "")}`);
-    await dateTimeField.fill("2026-11-23 09:45");
-    await dateTimeField.press("Tab");
+    await selectDateTime(dateTimeField, "2026-11-23 09:45");
     await expect(dateTimeField).toHaveValue("2026-11-23 09:45");
     await expect(design.getByText(/日期时间（UTC）：2026-11-23T01:45:00Z/)).toBeVisible();
     await dateTimeField.click();
@@ -1107,13 +1293,13 @@ test("settings use labeled horizontal paths and working JSON window controls", a
     await reviewStart.click();
     const timePicker = page.locator(".air-datepicker.juju-air-date-picker.-juju-visible-");
     await expect(timePicker.locator(".air-datepicker-time")).toBeVisible();
-    await reviewStart.fill("09:45");
-    await reviewStart.press("Tab");
+    await selectTime(reviewStart, "09:45");
     await expect(reviewStart).toHaveValue("09:45");
+    await page.getByRole("heading", { name: "每日事项盘点" }).click();
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("juju-toto-settings") ?? "{}").daily_review_start_time)).toBe("09:45");
-    await reviewStart.fill("");
-    await reviewStart.press("Tab");
+    await page.getByRole("button", { name: "清空开始盘点" }).click();
     await expect(reviewStart).toHaveValue("");
+    await page.getByRole("heading", { name: "每日事项盘点" }).click();
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("juju-toto-settings") ?? "{}").daily_review_start_time)).toBe("");
     const totoStorage = page.locator(".settings-section").filter({ has: page.getByRole("heading", { name: "存储目录" }) });
     await expect(totoStorage.locator(".path-label svg")).toHaveCount(0);
@@ -1287,7 +1473,7 @@ test("Toto edit synchronizes reminders only from changes to the planned time", a
     await expect(reminder).not.toHaveValue("");
     await expect(reminder).toHaveAttribute("required", "");
     const initialReminder = await reminder.inputValue();
-    await reminder.fill("");
+    await reminder.press("Delete");
     await notes.focus();
     await expect(reminder).toHaveValue(initialReminder);
     await reminderCheck.uncheck();
@@ -1299,13 +1485,13 @@ test("Toto edit synchronizes reminders only from changes to the planned time", a
     const initialPlan = await plan.inputValue();
     await plan.press("Delete");
     await expect(plan).toHaveValue(initialPlan);
-    await plan.fill("");
+    await plan.press("Backspace");
     await notes.focus();
     await expect(plan).toHaveValue(initialPlan);
-    await plan.fill("2026-01-01 00:10");
+    await selectDateTime(plan, "2026-01-01 00:10");
     await notes.focus();
     await expect(reminder).toHaveValue("2025-12-31 23:40");
-    await reminder.fill("2025-12-31 22:15");
+    await selectDateTime(reminder, "2025-12-31 22:15");
     await notes.focus();
     await expect(plan).toHaveValue("2026-01-01 00:10");
     await reminderCheck.uncheck();
@@ -1326,7 +1512,7 @@ test("Toto edit synchronizes reminders only from changes to the planned time", a
         await expect(reminder).toHaveValue("2025-12-31 23:40");
     }
     await reminderCheck.uncheck();
-    await plan.fill("2026-01-01 01:10");
+    await selectDateTime(plan, "2026-01-01 01:10");
     await notes.focus();
     await expect(reminderCheck).toBeChecked();
     await expect(reminder).toHaveValue("2026-01-01 00:40");
@@ -1340,7 +1526,7 @@ test("Toto edit synchronizes reminders only from changes to the planned time", a
     edit = toto.getByRole("dialog", { name: "编辑", exact: true });
     await expect(edit.getByRole("checkbox", { name: "提醒时间", exact: true })).not.toBeChecked();
     await edit.getByRole("checkbox", { name: "提醒时间", exact: true }).check();
-    await edit.getByRole("textbox", { name: "提醒时间", exact: true }).fill("2025-12-31 20:00");
+    await selectDateTime(edit.getByRole("textbox", { name: "提醒时间", exact: true }), "2025-12-31 20:00");
     await edit.getByRole("textbox", { name: "备注", exact: true }).focus();
     await expect(edit.getByRole("textbox", { name: "计划时间", exact: true })).toHaveValue("2026-01-01 01:10");
     await edit.getByRole("button", { name: "保存", exact: true }).click();
@@ -1351,10 +1537,10 @@ test("Toto edit synchronizes reminders only from changes to the planned time", a
     edit = toto.getByRole("dialog", { name: "编辑", exact: true });
     await expect(edit.getByRole("textbox", { name: "计划时间", exact: true })).toHaveValue("2026-01-01 01:10");
     await expect(edit.getByRole("textbox", { name: "提醒时间", exact: true })).toHaveValue("2025-12-31 20:00");
-    await edit.getByRole("textbox", { name: "计划时间", exact: true }).fill("2026-01-01 02:00");
+    await selectDateTime(edit.getByRole("textbox", { name: "计划时间", exact: true }), "2026-01-01 02:00");
     await edit.getByRole("textbox", { name: "备注", exact: true }).focus();
     await expect(edit.getByRole("textbox", { name: "提醒时间", exact: true })).toHaveValue("2026-01-01 01:30");
-    await edit.getByRole("textbox", { name: "提醒时间", exact: true }).fill("2025-12-31 20:00");
+    await selectDateTime(edit.getByRole("textbox", { name: "提醒时间", exact: true }), "2025-12-31 20:00");
     await edit.getByRole("textbox", { name: "备注", exact: true }).focus();
     await edit.getByRole("button", { name: "保存", exact: true }).click();
     await expect(edit).toBeHidden();
@@ -1427,12 +1613,8 @@ test("Toto edit dialog uses compact headings and usable date-time controls", asy
     await expect(reminder).toBeDisabled();
     await reminderEnabled.click();
     await expect(reminder).toBeEnabled();
-    await plan.fill("2026-02-30 16:07");
-    await dialog.getByRole("textbox", { name: "备注", exact: true }).click();
-    await expect(plan).toHaveAttribute("aria-invalid", "true");
-    await dialog.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(dialog).toBeVisible();
-    await plan.fill("2026-12-05 16:07");
+    await expect(plan).toHaveAttribute("readonly", "");
+    await selectDateTime(plan, "2026-12-05 16:07");
     await dialog.getByRole("textbox", { name: "备注", exact: true }).fill("需要完整查看的备注".repeat(30));
     await dialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(dialog).toBeHidden();

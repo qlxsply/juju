@@ -1,39 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { JuButton, JuDialog, JuInput, JuSelect } from "../ju";
-import { fetchHolidayAnnouncement, getHolidayRange, setHolidayOverrides, type HolidaySnapshot } from "../../services/holidays";
+import { Temporal } from "@js-temporal/polyfill";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { JuButton, JuDialog, JuIconButton, JuInput } from "../ju";
+import { fetchHolidayAnnouncement, getHolidayRange, setHolidayOverrides, toggleHolidayOverrides, type DayInfo, type HolidaySnapshot } from "../../services/holidays";
 import "./holiday-settings.css";
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const civil = (year: number, month: number, day: number) => `${year}-${pad(month)}-${pad(day)}`;
+const civil = (year: number, month: number, day: number) => `${String(year).padStart(4, "0")}-${pad(month)}-${pad(day)}`;
 const localToday = () => {
     const date = new Date();
     return civil(date.getFullYear(), date.getMonth() + 1, date.getDate());
 };
-const options = [
-    { value: "auto", label: "恢复自动判定" },
-    { value: "off", label: "设为休息日" },
-    { value: "work", label: "设为工作日" },
-];
-
 export function HolidaySettingsPage({ onMessage }: { onMessage: (message: string) => void }) {
     const [today] = useState(localToday);
     const [year, setYear] = useState(Number(today.slice(0, 4)));
     const [month, setMonth] = useState(Number(today.slice(5, 7)));
-    const [selected, setSelected] = useState(today);
     const [batch, setBatch] = useState(false);
-    const [chosen, setChosen] = useState<Set<string>>(() => new Set());
-    const [type, setType] = useState("auto");
+    const [chosen, setChosen] = useState<Map<string, boolean>>(() => new Map());
+    const [sourceOffDay, setSourceOffDay] = useState<boolean | null>(null);
     const [remark, setRemark] = useState("");
-    const [recordsOpen, setRecordsOpen] = useState(false);
+    const [annualOpen, setAnnualOpen] = useState(false);
     const [loaded, setLoaded] = useState<{ year: number; month: number; data: HolidaySnapshot } | null>(null);
+    const [annual, setAnnual] = useState<{ year: number; data: HolidaySnapshot } | null>(null);
+    const [loadError, setLoadError] = useState("");
+    const [annualError, setAnnualError] = useState("");
     const [revision, setRevision] = useState(0);
     const [fetchingYears, setFetchingYears] = useState<Set<number>>(() => new Set());
     const [saving, setSaving] = useState(false);
-    const initialFill = useRef(true);
-    const count = new Date(year, month, 0).getDate();
-    const firstDay = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+    const gridRef = useRef<HTMLDivElement>(null);
+    const editRef = useRef<HTMLDivElement>(null);
+    const first = Temporal.PlainDate.from(civil(year, month, 1));
+    const gridStart = first.subtract({ days: first.dayOfWeek - 1 }).toString();
+    const gridEnd = Temporal.PlainDate.from(gridStart).add({ days: 41 }).toString();
+    const dates = Array.from({ length: 42 }, (_, index) => Temporal.PlainDate.from(gridStart).add({ days: index }).toString());
     const refresh = useCallback(() => setRevision((n) => n + 1), []);
     const snapshot = loaded?.year === year && loaded.month === month ? loaded.data : null;
+    const yearSnapshot = annual?.year === year ? annual.data : null;
 
     useEffect(() => {
         const timer = window.setInterval(refresh, 10_000);
@@ -42,42 +44,67 @@ export function HolidaySettingsPage({ onMessage }: { onMessage: (message: string
 
     useEffect(() => {
         let active = true;
-        void getHolidayRange(civil(year, month, 1), civil(year, month, count), year)
+        void getHolidayRange(gridStart, gridEnd, year)
             .then((data) => {
                 if (!active) return;
                 setLoaded({ year, month, data });
-                if (initialFill.current) {
-                    initialFill.current = false;
-                    const value = data.overrides[today];
-                    setType(value ? (value.isOffDay ? "off" : "work") : "auto");
-                    setRemark(value?.remark ?? "");
-                }
+                setLoadError("");
             })
-            .catch((error: unknown) => { if (active) onMessage(`读取节假日失败：${String(error)}`); });
+            .catch((error: unknown) => { if (active) { setLoaded(null); setLoadError(`读取日历失败：${String(error)}`); } });
         return () => { active = false; };
-    }, [year, month, count, revision, onMessage, today]);
+    }, [year, month, gridStart, gridEnd, revision]);
 
-    const fill = (date: string, data = snapshot ?? loaded?.data) => {
-        setSelected(date);
-        const value = data?.overrides[date];
-        setType(value ? (value.isOffDay ? "off" : "work") : "auto");
-        setRemark(value?.remark ?? "");
+    useEffect(() => {
+        let active = true;
+        void getHolidayRange(civil(year, 1, 1), civil(year, 12, 31), year)
+            .then((data) => { if (active) { setAnnual({ year, data }); setAnnualError(""); } })
+            .catch((error: unknown) => { if (active) { setAnnual(null); setAnnualError(`读取年度调整失败：${String(error)}`); } });
+        return () => { active = false; };
+    }, [year, revision]);
+
+    const removeDate = (date: string) => {
+        const next = new Map(chosen);
+        next.delete(date);
+        setChosen(next);
+        if (!next.size) setSourceOffDay(null);
+    };
+    const selectDay = (day: DayInfo) => {
+        if (!batch || saving) return;
+        if (chosen.has(day.date)) { removeDate(day.date); return; }
+        if (sourceOffDay !== null && sourceOffDay !== day.isOffDay) return;
+        if (sourceOffDay === null) setSourceOffDay(day.isOffDay);
+        setChosen(new Map(chosen).set(day.date, day.isManual));
+    };
+    const cancel = () => {
+        setBatch(false);
+        setChosen(new Map());
+        setSourceOffDay(null);
+        setRemark("");
+        window.setTimeout(() => editRef.current?.querySelector<HTMLButtonElement>("[data-holiday-adjust]")?.focus(), 0);
     };
     const move = (delta: number) => {
-        const date = new Date(year, month - 1 + delta, 1);
-        setYear(date.getFullYear());
-        setMonth(date.getMonth() + 1);
+        const date = first.add({ months: delta });
+        if (date.year < 2 || date.year > 9998) return;
+        setYear(date.year);
+        setMonth(date.month);
     };
-    const apply = async (dates: string[], value: string, text: string) => {
+    const apply = async () => {
+        if (sourceOffDay === null || !chosen.size) return;
         setSaving(true);
         try {
-            await setHolidayOverrides(dates, value === "auto" ? null : { isOffDay: value === "off", remark: text });
+            await toggleHolidayOverrides([...chosen].map(([date, isManual]) => ({ date, isManual })), sourceOffDay, remark);
+            cancel();
             refresh();
-            return true;
         } catch (error) {
             onMessage(`保存节假日设置失败：${String(error)}`);
-            return false;
+            refresh();
         } finally { setSaving(false); }
+    };
+    const restore = async (date: string) => {
+        setSaving(true);
+        try { await setHolidayOverrides([date], null); refresh(); }
+        catch (error) { onMessage(`恢复节假日设置失败：${String(error)}`); }
+        finally { setSaving(false); }
     };
     const update = async () => {
         const target = year;
@@ -86,72 +113,86 @@ export function HolidaySettingsPage({ onMessage }: { onMessage: (message: string
         catch (error) { onMessage(`获取 ${target} 年公告失败：${String(error)}`); }
         finally { setFetchingYears((years) => { const next = new Set(years); next.delete(target); return next; }); }
     };
-    const years = Array.from({ length: 201 }, (_, i) => Number(today.slice(0, 4)) - 100 + i);
-    const records = Object.entries((snapshot ?? loaded?.data)?.overrides ?? {}).sort(([a], [b]) => a.localeCompare(b));
-    const selectedDates = [...chosen].sort();
-    const busy = fetchingYears.has(year) || snapshot?.fetching;
+    const adjustments = yearSnapshot?.days.filter((day) => day.source !== "default" || day.isManual) ?? [];
+    const selectedDates = [...chosen.keys()].sort();
+    const busy = fetchingYears.has(year) || snapshot?.fetching || yearSnapshot?.fetching;
 
     return <section className="holiday-page">
-        <div className="holiday-heading">
-            <h2>节假日管理</h2>
-            <div className="holiday-actions">
-                <JuButton variant="secondary" disabled={!snapshot} onClick={() => {
-                    setBatch(!batch); setChosen(new Set()); setType(batch ? "auto" : "off"); setRemark("");
-                    if (batch) fill(selected);
-                }}>{batch ? "取消批量调整" : "批量调整"}</JuButton>
-                <JuButton variant="secondary" onClick={() => setRecordsOpen(true)}>手动设置记录 ({records.length})</JuButton>
-            </div>
+        <div className="holiday-alerts">
+            {(snapshot?.manualError || yearSnapshot?.manualError) && <p role="alert" className="holiday-error">{snapshot?.manualError ?? yearSnapshot?.manualError}；请修复文件后再调整。</p>}
+            {loadError && <p role="alert" className="holiday-error">{loadError}</p>}
+            {annualError && <p role="alert" className="holiday-error">{annualError}</p>}
         </div>
-        {snapshot?.manualError && <p role="alert" className="holiday-error">{snapshot.manualError}；请修复文件后再调整。</p>}
         <div className="holiday-toolbar">
             <div className="holiday-controls">
-                <JuSelect ariaLabel="年份" value={String(year)} onValueChange={(v) => setYear(Number(v))} options={years.map((n) => ({ value: String(n), label: `${n} 年` }))} />
-                <JuButton variant="secondary" aria-label="上个月" onClick={() => move(-1)}>‹</JuButton>
-                <JuSelect ariaLabel="月份" value={String(month)} onValueChange={(v) => setMonth(Number(v))} options={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: `${i + 1} 月` }))} />
-                <JuButton variant="secondary" aria-label="下个月" onClick={() => move(1)}>›</JuButton>
-                <JuButton variant="secondary" onClick={() => { const date = localToday(); setYear(Number(date.slice(0, 4))); setMonth(Number(date.slice(5, 7))); if (!batch) fill(date); }}>今天</JuButton>
+                <JuIconButton label="上一年" size="compact" disabled={year <= 2} onClick={() => move(-12)}><ChevronsLeft size={16} /></JuIconButton>
+                <JuIconButton label="上个月" size="compact" disabled={year === 2 && month === 1} onClick={() => move(-1)}><ChevronLeft size={16} /></JuIconButton>
+                <strong className="holiday-month" aria-live="polite">{year} 年 {month} 月</strong>
+                <JuIconButton label="下个月" size="compact" disabled={year === 9998 && month === 12} onClick={() => move(1)}><ChevronRight size={16} /></JuIconButton>
+                <JuIconButton label="下一年" size="compact" disabled={year >= 9998} onClick={() => move(12)}><ChevronsRight size={16} /></JuIconButton>
             </div>
-            <div className="holiday-status">{busy ? "正在获取官方公告…" : !snapshot ? "正在读取…" : snapshot.hasAnnouncement ? "已获取官方公告" : "未获取官方公告"}
-                {(busy || (snapshot && !snapshot.hasAnnouncement && year <= new Date().getFullYear())) && <JuButton variant="secondary" disabled={!!busy} onClick={() => void update()}>{busy ? "更新中" : "更新"}</JuButton>}
+            <div className="holiday-actions">
+                <JuButton variant="secondary" disabled={!!busy || !yearSnapshot} onClick={() => void update()}>{busy ? (yearSnapshot?.hasAnnouncement ? "更新中" : "拉取中") : !yearSnapshot ? "读取中" : yearSnapshot.hasAnnouncement ? "更新" : "拉取"}</JuButton>
+                <JuButton variant="secondary" onClick={() => setAnnualOpen(true)}>日期调整记录</JuButton>
             </div>
         </div>
-        <div className="holiday-grid">
+        <div ref={gridRef} className={`holiday-grid${batch ? " is-editing" : ""}`} onKeyDown={(event) => {
+            const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[event.key];
+            if (!batch || !step || !(event.target instanceof HTMLButtonElement)) return;
+            const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(".holiday-day")];
+            let index = buttons.indexOf(event.target) + step;
+            while (index >= 0 && index < buttons.length && buttons[index].disabled) index += step;
+            if (index >= 0 && index < buttons.length) { event.preventDefault(); buttons[index].focus(); }
+        }}>
             {["一", "二", "三", "四", "五", "六", "日"].map((day) => <div className="holiday-weekday" key={day}>周{day}</div>)}
-            {Array.from({ length: firstDay }, (_, i) => <div key={`blank-${i}`} />)}
-            {snapshot?.days.map((day) => {
-                const specialWork = !day.isOffDay && (day.isWeekend || day.officialIsOffDay === true || day.source === "official");
-                const active = batch ? chosen.has(day.date) : selected === day.date;
-                return <button key={day.date} type="button" title={day.label} aria-label={`${day.date} ${day.label}`}
-                    className={`holiday-day ${day.isOffDay ? "off" : specialWork ? "special" : "work"} ${day.isManual ? "manual" : ""} ${active ? "selected" : ""} ${day.date === localToday() ? "today" : ""}`}
-                    onClick={() => {
-                        if (!batch) fill(day.date);
-                        else setChosen((old) => { const next = new Set(old); if (next.has(day.date)) next.delete(day.date); else next.add(day.date); return next; });
-                    }}>
-                    <span>{Number(day.date.slice(8))}</span>{batch && active && <b className="holiday-check">✓</b>}
-                    <span className="holiday-label">{day.label}</span>
+            {dates.map((date, index) => {
+                const day = snapshot?.days[index];
+                const changed = day && day.isWeekend !== day.isOffDay;
+                const active = chosen.has(date);
+                const incompatible = !!day && batch && sourceOffDay !== null && day.isOffDay !== sourceOffDay && !active;
+                return <button key={date} type="button" tabIndex={-1} disabled={!day || incompatible || saving} aria-disabled={!batch || undefined} title={day ? `${date} ${day.isOffDay ? "休息日" : "工作日"}${changed ? " · 已调整" : ""}${day.isManual ? " · 手动设置" : ""}${day.label ? ` · ${day.label}` : ""}${incompatible ? " · 与已选日期类型不同" : ""}` : date} aria-label={day ? `${date} ${day.isOffDay ? "休息日" : "工作日"}${changed ? " 已调整" : ""}${day.isManual ? " 手动设置" : ""}${day.label ? ` ${day.label}` : ""}${incompatible ? " 与已选日期类型不同" : ""}` : `${date} 正在读取`} aria-pressed={active}
+                    className={`holiday-day ${day ? (day.isOffDay ? "is-off-day" : "is-work-day") : ""} ${date.slice(0, 7) !== civil(year, month, 1).slice(0, 7) ? "other-month" : ""} ${day?.isManual ? "manual" : ""} ${incompatible ? "is-incompatible" : ""} ${active ? "selected" : ""} ${date === localToday() ? "today" : ""}`}
+                    onClick={() => { if (day) selectDay(day); }}>
+                    <span>{Number(date.slice(8))}</span>
+                    {changed && <span className={`holiday-day-mark ${day.isOffDay ? "off" : "work"}`} aria-hidden="true">{day.isOffDay ? "休" : "班"}</span>}
                 </button>;
             })}
         </div>
-        <div className="holiday-legend"><span>🟩 休息日</span><span>🟧 补班／周末工作</span><span>▧ 手动设置</span><span>⬜ 普通工作日</span>{batch && <span>☑ 批量选中</span>}</div>
-        {batch && <div className="holiday-selection">
-            <div>已选日期 ({chosen.size}) <button type="button" onClick={() => setChosen(new Set())}>清空选择</button></div>
-            <div className="holiday-tags">{selectedDates.length ? selectedDates.map((date) => <button type="button" key={date} onClick={() => setChosen((old) => { const next = new Set(old); next.delete(date); return next; })}>{date} ×</button>) : "点击日历选择日期，支持跨年、跨月选择。"}</div>
-        </div>}
-        <div className="holiday-edit">
-            <JuSelect ariaLabel="调整类型" value={type} onValueChange={setType} options={options} />
-            <JuInput label="备注（选填）" labelHidden placeholder="备注（选填）" value={remark} disabled={type === "auto"} onChange={(e) => setRemark(e.target.value)} />
-            <JuButton disabled={saving || !snapshot || !!snapshot.manualError || (batch ? !chosen.size : !selected.startsWith(`${year}-${pad(month)}-`))} onClick={() => {
-                void apply(batch ? selectedDates : [selected], type, remark).then((ok) => {
-                    if (ok && batch) { setBatch(false); setChosen(new Set()); setType("auto"); setRemark(""); }
-                });
-            }}>{batch ? `批量应用 (${chosen.size})` : "应用"}</JuButton>
+        <div className="holiday-legend"><span><b className="holiday-today-sample">今天</b></span><span><b className="holiday-legend-swatch work" /> 工作日</span><span><b className="holiday-legend-swatch off" /> 休息日</span><span><b className="holiday-day-mark off">休</b><b className="holiday-day-mark work">班</b> 调整日期</span><span><b className="holiday-manual-sample" /> 手动设置</span></div>
+        <div ref={editRef} className="holiday-edit-section" onKeyDown={(event) => {
+            if (!batch || event.key !== "ArrowUp" || !(event.target instanceof HTMLButtonElement)) return;
+            event.preventDefault();
+            gridRef.current?.querySelector<HTMLButtonElement>(".holiday-day.selected:not(:disabled), .holiday-day:not(:disabled)")?.focus();
+        }}>
+            {!batch ? <JuButton data-holiday-adjust variant="secondary" disabled={!snapshot || !!snapshot.manualError} onClick={(event) => {
+                setBatch(true);
+                if (event.detail === 0) window.setTimeout(() => gridRef.current?.querySelector<HTMLButtonElement>(".holiday-day:not(:disabled)")?.focus(), 0);
+            }}>调整</JuButton> : <>
+                <div className="holiday-selection">
+                    <div aria-live="polite">已选日期 ({chosen.size}){sourceOffDay !== null && ` · ${sourceOffDay ? "休息日 → 工作日" : "工作日 → 休息日"}`}</div>
+                    <div className="holiday-tags">{selectedDates.length ? selectedDates.map((date) => <button type="button" key={date} disabled={saving} aria-label={`移除 ${date}`} onClick={() => removeDate(date)}>{date} ×</button>) : <span className="holiday-tags-empty">点击日历选择日期，支持跨年、跨月选择。</span>}</div>
+                    <span className="sr-only">方向键切换日期，空格或回车选择；在操作按钮上按向上方向键返回日历，日期不在 Tab 顺序中。</span>
+                </div>
+                <div className="holiday-edit">
+                    <JuInput label="备注（选填）" labelHidden placeholder="备注（选填）" value={remark} disabled={saving} onChange={(e) => setRemark(e.target.value)} />
+                    <JuButton variant="secondary" disabled={saving || !chosen.size} onClick={() => { setChosen(new Map()); setSourceOffDay(null); }}>清空</JuButton>
+                    <JuButton disabled={saving || !snapshot || !!snapshot.manualError || !chosen.size} onClick={() => void apply()}>确认</JuButton>
+                    <JuButton variant="secondary" disabled={saving} onClick={cancel}>取消</JuButton>
+                </div>
+            </>}
         </div>
-        <JuDialog title="手动设置记录" open={recordsOpen} onOpenChange={setRecordsOpen}>
-            <div className="holiday-records">{records.length ? <table><thead><tr><th>日期</th><th>调整类型</th><th>备注</th><th>操作</th></tr></thead><tbody>
-                {records.map(([date, value]) => <tr key={date}><td>{date}</td><td>{value.isOffDay ? "休息日" : "工作日"}</td><td>{value.remark}</td><td>
-                    <button type="button" onClick={() => { setRecordsOpen(false); setYear(Number(date.slice(0, 4))); setMonth(Number(date.slice(5, 7))); if (!batch) fill(date); }}>定位</button>
-                    <button type="button" disabled={saving || !!snapshot?.manualError} onClick={() => void apply([date], "auto", "")}>恢复</button>
-                </td></tr>)}</tbody></table> : "暂无手动设置记录"}</div>
+        <JuDialog title={`日期调整记录 ${year} 年`} open={annualOpen} onOpenChange={setAnnualOpen} footer={<JuButton variant="secondary" onClick={() => setAnnualOpen(false)}>关闭</JuButton>}>
+        <section className="holiday-annual" aria-label={`${year} 年日期调整`}>
+            <div className="holiday-annual-content" tabIndex={0} aria-label={`${year} 年日期调整列表`}>
+            {annualError ? <p role="alert" className="holiday-error">{annualError}</p> : !yearSnapshot ? <p className="holiday-description">正在读取年度调整…</p> : <>
+                {yearSnapshot.manualError && <p className="holiday-error">手动设置读取失败，列表可能不完整。</p>}
+                {!yearSnapshot.hasAnnouncement && <p className="holiday-description">尚未获取该年度节假日数据，列表可能不完整。</p>}
+                {adjustments.length ? <div className="holiday-table-wrap"><table className="holiday-annual-table"><thead><tr><th>日期</th><th>类型</th><th>调整原因</th><th>操作</th></tr></thead><tbody>
+                    {adjustments.map((day) => <tr key={day.date}><td>{day.date}</td><td>{day.isOffDay ? "休息日" : "工作日"}</td><td>{(day.source === "official" && !day.isOffDay ? day.label.replace(/补班$/, "") : day.label) || "—"}</td><td>{day.isManual && <button type="button" className="holiday-restore" aria-label={`恢复 ${day.date}`} disabled={saving || !!yearSnapshot.manualError} onClick={() => void restore(day.date)}>恢复</button>}</td></tr>)}
+                </tbody></table></div> : <p className="holiday-description">{yearSnapshot.hasAnnouncement && !yearSnapshot.manualError ? "本年度暂无调整日期。" : "当前没有已知的调整日期。"}</p>}
+            </>}
+            </div>
+        </section>
         </JuDialog>
     </section>;
 }

@@ -195,6 +195,81 @@ pub fn holiday_set_overrides(
     write.and(rebuilt.map(|_| ()))
 }
 
+/// Resolve a civil date using manual overrides, cached announcements, and the
+/// default weekday/weekend rule. Read failures are returned instead of
+/// silently treating potentially stale data as authoritative.
+pub fn is_workday(app: &AppHandle, date: &str) -> Result<bool, String> {
+    parse_date(date)?;
+    let dir = directory(app)?;
+    let _guard = STORAGE_LOCK.lock().map_err(|e| e.to_string())?;
+    is_workday_in_directory(&dir, date)
+}
+
+pub(crate) fn is_workday_in_directory(dir: &Path, date: &str) -> Result<bool, String> {
+    parse_date(date)?;
+    Ok(!resolve_day(date, &current_index(dir)?)?.is_off_day)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToggleSelection {
+    date: String,
+    is_manual: bool,
+}
+
+fn toggle_overrides(
+    dir: &Path,
+    selections: &[ToggleSelection],
+    expected_is_off_day: bool,
+    remark: &str,
+) -> Result<(), String> {
+    if selections.is_empty() {
+        return Err("请选择要调整的日期".into());
+    }
+    let mut overrides = load_overrides(dir)?;
+    let index = build_index(&announcements(dir)?, &overrides)?;
+    let mut seen = HashSet::new();
+    for selected in selections {
+        parse_date(&selected.date)?;
+        if !seen.insert(&selected.date) {
+            return Err(format!("日期重复：{}", selected.date));
+        }
+        let current = resolve_day(&selected.date, &index)?;
+        if current.is_off_day != expected_is_off_day || current.is_manual != selected.is_manual {
+            return Err(format!("{} 的状态已更改，请重新选择日期", selected.date));
+        }
+    }
+    for selected in selections {
+        if selected.is_manual {
+            overrides.remove(&selected.date);
+        } else {
+            overrides.insert(
+                selected.date.clone(),
+                Override {
+                    is_off_day: !expected_is_off_day,
+                    remark: remark.to_owned(),
+                },
+            );
+        }
+    }
+    mark_dirty(dir)?;
+    write_json(&dir.join("overrides.json"), &overrides)?;
+    rebuild(dir).map_err(|e| format!("调整已保存，但索引更新失败：{e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn holiday_toggle_overrides(
+    app: AppHandle,
+    selections: Vec<ToggleSelection>,
+    expected_is_off_day: bool,
+    remark: String,
+) -> Result<(), String> {
+    let dir = directory(&app)?;
+    let _guard = STORAGE_LOCK.lock().map_err(|e| e.to_string())?;
+    toggle_overrides(&dir, &selections, expected_is_off_day, &remark)
+}
+
 struct FetchGuard(i32);
 impl FetchGuard {
     fn acquire(year: i32) -> Result<Self, String> {
@@ -527,6 +602,93 @@ mod tests {
         assert!(manual.is_off_day && manual.is_manual);
         assert_eq!(manual.label, "");
         assert_eq!(manual.official_year, Some(2026));
+    }
+
+    #[test]
+    fn toggles_new_and_manual_entries_together_and_restores_official_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        write_json(
+            &dir.join("2026.json"),
+            &json!({"year":2026,"days":[
+                {"date":"2026-01-01","name":"元旦","isOffDay":true}
+            ]}),
+        )
+        .unwrap();
+        write_json(
+            &dir.join("overrides.json"),
+            &BTreeMap::from([(
+                "2026-01-01".to_string(),
+                Override {
+                    is_off_day: false,
+                    remark: "旧".into(),
+                },
+            )]),
+        )
+        .unwrap();
+        let selections = [
+            ToggleSelection {
+                date: "2026-01-01".into(),
+                is_manual: true,
+            },
+            ToggleSelection {
+                date: "2026-01-02".into(),
+                is_manual: false,
+            },
+        ];
+        toggle_overrides(dir, &selections, false, "新").unwrap();
+        let saved = load_overrides(dir).unwrap();
+        assert!(!saved.contains_key("2026-01-01"));
+        assert_eq!(
+            saved["2026-01-02"],
+            Override {
+                is_off_day: true,
+                remark: "新".into()
+            }
+        );
+        let index = current_index(dir).unwrap();
+        assert_eq!(index["2026-01-01"].source, "official");
+        assert!(index["2026-01-01"].is_off_day);
+        let before = fs::read(dir.join("overrides.json")).unwrap();
+        assert!(toggle_overrides(dir, &selections, false, "错误").is_err());
+        assert_eq!(fs::read(dir.join("overrides.json")).unwrap(), before);
+    }
+
+    #[test]
+    fn toggle_rejects_stale_manual_source_without_modifying_any_date() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let old = BTreeMap::from([(
+            "2026-01-01".to_string(),
+            Override {
+                is_off_day: false,
+                remark: "历史记录".into(),
+            },
+        )]);
+        write_json(&dir.join("overrides.json"), &old).unwrap();
+        let selections = [
+            ToggleSelection {
+                date: "2026-01-02".into(),
+                is_manual: false,
+            },
+            ToggleSelection {
+                date: "2026-01-01".into(),
+                is_manual: false,
+            },
+        ];
+        assert!(toggle_overrides(dir, &selections, false, "新").is_err());
+        assert_eq!(load_overrides(dir).unwrap(), old);
+        let legacy = [ToggleSelection {
+            date: "2026-01-01".into(),
+            is_manual: true,
+        }];
+        toggle_overrides(dir, &legacy, false, "忽略").unwrap();
+        assert!(load_overrides(dir).unwrap().is_empty());
+        assert!(
+            !resolve_day("2026-01-01", &current_index(dir).unwrap())
+                .unwrap()
+                .is_off_day
+        );
     }
 
     #[test]

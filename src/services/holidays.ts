@@ -33,6 +33,7 @@ export async function getHolidayDay(date: string): Promise<DayInfo> {
     if (snapshot.manualError) throw new Error(snapshot.manualError);
     return snapshot.days[0];
 }
+/** Resolve a civil YYYY-MM-DD date using manual overrides, announcements, then the weekend rule. */
 export async function isWorkday(date: string): Promise<boolean> {
     return !(await getHolidayDay(date)).isOffDay;
 }
@@ -50,6 +51,8 @@ export async function getHolidayOverrides() {
 }
 export const setHolidayOverrides = (dates: string[], adjustment: HolidayOverride | null) =>
     invoke<void>("holiday_set_overrides", { dates, adjustment });
+export const toggleHolidayOverrides = (selections: { date: string; isManual: boolean }[], expectedIsOffDay: boolean, remark: string) =>
+    invoke<void>("holiday_toggle_overrides", { selections, expectedIsOffDay, remark });
 export const removeHolidayOverrides = (dates: string[]) => setHolidayOverrides(dates, null);
 export const fetchHolidayAnnouncement = (year: number) =>
     invoke<void>("holiday_fetch", { year });
