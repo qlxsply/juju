@@ -79,3 +79,5 @@ src-tauri/icons/*
 .env
 .env.*
 !.env.example
+
+opencode.jsonc
