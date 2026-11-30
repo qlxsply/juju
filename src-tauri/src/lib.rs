@@ -19,7 +19,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, Position, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use toto::{TotoHistoryItem, TotoHoliday, TotoItem};
 
 struct LauncherShortcutStatus {
@@ -475,7 +475,7 @@ fn save_app_settings(
     let next_tools = active_tool_shortcuts(&settings.tool_global_shortcuts);
     let next_launcher = normalize_shortcut(&settings.leader_shortcut);
     let shortcut_changed = normalize_shortcut(&previous.leader_shortcut) != next_launcher;
-    let should_register = shortcut_changed;
+    let should_register = shortcut_changed || previous_registered.is_none();
 
     if should_register {
         if let Some(shortcut) = &previous_registered {
@@ -562,13 +562,27 @@ fn active_tool_shortcuts(shortcuts: &BTreeMap<String, String>) -> BTreeMap<Strin
 
 fn normalize_shortcut(shortcut: &str) -> String {
     shortcut
-        .chars()
-        .filter(|character| !character.is_whitespace())
-        .collect()
+        .split('+')
+        .map(|part| {
+            let part = part.trim();
+            if part.eq_ignore_ascii_case("win") {
+                "Super"
+            } else {
+                part
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 fn shortcuts_match(left: &str, right: &str) -> bool {
-    normalize_shortcut(left).eq_ignore_ascii_case(&normalize_shortcut(right))
+    match (
+        normalize_shortcut(left).parse::<Shortcut>(),
+        normalize_shortcut(right).parse::<Shortcut>(),
+    ) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
 }
 
 fn should_return_to_launcher_on_close(label: &str, preference: bool) -> bool {
@@ -1070,6 +1084,15 @@ mod shortcut_tests {
     fn shortcut_matching_ignores_display_spacing_and_case() {
         assert_eq!(normalize_shortcut("Ctrl + Alt + Space"), "Ctrl+Alt+Space");
         assert!(shortcuts_match("Ctrl + Alt + Space", "CTRL+ALT+SPACE"));
+        for configured in ["Ctrl+Alt+Shift+Q", "Ctrl+Alt+Shift+Space", "Win+Shift+T"] {
+            let parsed = normalize_shortcut(configured)
+                .parse::<super::Shortcut>()
+                .unwrap();
+            assert!(shortcuts_match(configured, &parsed.to_string()));
+        }
+        assert!(!shortcuts_match("Ctrl+Q", "Ctrl+Shift+Q"));
+        assert!(!shortcuts_match("Ctrl+Q", "Ctrl+W"));
+        assert!(!shortcuts_match("invalid", "invalid"));
     }
 
     #[test]

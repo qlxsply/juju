@@ -659,7 +659,7 @@ test("data and feedback components use individual showcase rows", async ({ page 
     ]);
     const data = design.locator("#data");
     const feedback = design.locator("#feedback");
-    await expect(data.locator(".showcase-example")).toHaveCount(5);
+    await expect(data.locator(".showcase-example")).toHaveCount(6);
     await expect(feedback.locator(".showcase-example")).toHaveCount(7);
     await expect(data.locator(".component-card")).toHaveCount(0);
     await expect(feedback.locator(".component-card")).toHaveCount(0);

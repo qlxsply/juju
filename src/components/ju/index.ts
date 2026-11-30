@@ -15,6 +15,8 @@ export { JuInput } from "./JuInput";
 export { JuIconButton } from "./JuIconButton";
 export { JuLoading } from "./JuLoading";
 export { JuOverflowText } from "./JuOverflowText";
+export { JuRelativeTime } from "./JuRelativeTime";
+export type { JuTimeLevel } from "./relative-time";
 export { JuPagination } from "./JuPagination";
 export { JuRadioGroup, type JuRadioOption } from "./JuRadioGroup";
 export { JuSearchInput } from "./JuSearchInput";

@@ -61,6 +61,23 @@ describe("TotoTaskList", () => {
         expect(grid.querySelectorAll("[tabindex]")).toHaveLength(0);
     });
 
+    it("switches the plan time with the keyboard without opening the item", async () => {
+        const user = userEvent.setup();
+        const onOpen = vi.fn();
+        const planned = { ...items[0], planned_at: "2020-01-01 12:00:00" };
+        render(<TotoTaskList items={[planned]} selectedId={planned.id} onSelect={() => {}} onOpen={onOpen} />);
+        const row = screen.getAllByRole("row")[1];
+        row.focus();
+        await user.keyboard("{ArrowRight}");
+        const time = within(row).getByRole("button", { name: /计划时间/ });
+        expect(time).toHaveFocus();
+        await user.keyboard("{Enter}");
+        expect(time).toHaveTextContent(planned.planned_at);
+        expect(onOpen).not.toHaveBeenCalled();
+        await user.keyboard("{Escape}");
+        expect(row).toHaveFocus();
+    });
+
     it("opens and copies truncated text without adding tab stops to the row", async () => {
         vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
             return this.classList.contains("ju-overflow-text") ? 200 : 0;

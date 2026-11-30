@@ -36,6 +36,7 @@ import {
     JuOverflowText,
     JuPagination,
     JuRadioGroup,
+    JuRelativeTime,
     JuSearchInput,
     JuSelect,
     JuSeparator,
@@ -62,6 +63,7 @@ import { SettingsPage as ReferenceSettingsPage } from "./components/shell/Settin
 import { TotoToolWindow } from "./components/tools/TotoToolWindow";
 import { TotoHistoryWindow } from "./components/tools/TotoHistoryWindow";
 import { TotoReminderWindow } from "./components/tools/TotoReminderWindow";
+import { totoPlanLevel } from "./components/tools/toto-plan-time";
 import { useWindowDrag } from "./hooks/useWindowDrag";
 import {
     chooseDataRoot,
@@ -848,6 +850,23 @@ function DesignSystemShowcase() {
                                     data={[{ name: "示例事项", notes: "表格列宽有限时，完整内容仍可展开查看并复制。" }]}
                                     getRowId={(row) => row.name}
                                 />
+                            </ShowcaseExample>
+                            <ShowcaseExample title="时间状态与相对时间" code="JuRelativeTime" description="等级由调用方判断；点击或使用键盘切换原时间与相对时间。示例使用固定时刻，便于比较边界。" wide>
+                                <div className="relative-time-demo">
+                                    {[
+                                        ["正常：超过 24 小时", 25 * 60],
+                                        ["提醒：恰好 24 小时", 24 * 60],
+                                        ["提醒：超过 2 小时", 121],
+                                        ["警告：恰好 2 小时", 120],
+                                        ["警告：不足 1 分钟", 0.5],
+                                        ["危险：恰好到时", 0],
+                                        ["危险：已超时", -1500],
+                                    ].map(([label, minutes]) => <div key={label}><span>{label}</span><JuRelativeTime
+                                        now={0} target={Number(minutes) * 60_000} original={`示例目标时间（${label}）`}
+                                        targetLabel="计划时间" getLevel={totoPlanLevel} /></div>)}
+                                    <div><span>未设置</span><JuRelativeTime target={null} original={null} getLevel={totoPlanLevel} /></div>
+                                    <div><span>仅危险显示相对时间</span><JuRelativeTime now={0} target={3600_000} original="示例原始时间" getLevel={totoPlanLevel} relativeFrom="danger" /></div>
+                                </div>
                             </ShowcaseExample>
                             <ShowcaseExample title="搜索输入" code="JuSearchInput" description="按名称筛选下方数据表格。">
                             <div className="table-toolbar">
