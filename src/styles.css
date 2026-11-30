@@ -3187,6 +3187,7 @@ h1 {
     flex: 1;
     overflow: auto;
     padding: 0 6px;
+    outline: none;
 }
 
 .json-document-row {
@@ -3205,8 +3206,18 @@ h1 {
 }
 
 .json-document-row.selected {
-    border-color: var(--primary);
     background: var(--primary-soft);
+    color: var(--primary);
+    box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.json-document-list:focus-visible {
+    outline: none;
+}
+
+.json-document-list:focus-visible .json-document-row.selected {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
 }
 
 .json-document-select {
@@ -3222,6 +3233,7 @@ h1 {
     color: inherit;
     text-align: left;
     cursor: pointer;
+    outline: none;
 }
 
 .json-document-select span {
@@ -3241,7 +3253,14 @@ h1 {
     border: 1px solid var(--focus-ring);
     border-radius: 4px;
     padding: 0 6px;
+    background: var(--background);
+    color: var(--foreground);
+    outline: none;
 }
+
+.json-rename { min-width: 0; flex: 1; padding: 4px 0; }
+.json-rename input[aria-invalid="true"] { border-color: var(--destructive); }
+.json-rename span { display: block; margin-top: 4px; color: var(--destructive); font-size: 11px; overflow-wrap: anywhere; }
 
 .json-compare-slots {
     display: flex;

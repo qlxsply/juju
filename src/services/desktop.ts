@@ -38,6 +38,11 @@ export async function getTimeContext(): Promise<TimeContext> {
     return invoke<TimeContext>("get_time_context");
 }
 
+export async function openDataDirectory(path: string): Promise<void> {
+    if (!isTauri()) throw new Error("浏览器模式无法打开本地目录。");
+    await invoke("open_data_directory", { path });
+}
+
 export interface TotoItem {
     id: string;
     content: string;
@@ -234,17 +239,24 @@ export async function openJsonDocument(id: string): Promise<JsonDocumentSnapshot
 export async function createJsonDocument(): Promise<JsonDocumentSnapshot> {
     if (isTauri()) return invoke<JsonDocumentSnapshot>("create_json_document");
     const docs = await listJsonDocuments();
-    const now = new Date().toISOString();
+    const date = new Date();
+    const now = date.toISOString();
+    const today = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}`;
+    const sequenceKey = "juju-json-sequence";
+    const sequence = JSON.parse(localStorage.getItem(sequenceKey) ?? "null") as { date: string; last: number } | null;
+    let next = sequence?.date === today ? sequence.last + 1 : 1;
+    while (docs.some((item) => item.fileName.toLowerCase() === `${today}-${next}.json`)) next++;
+    localStorage.setItem(sequenceKey, JSON.stringify({ date: today, last: next }));
     const document: JsonDocument = {
         id: crypto.randomUUID(),
-        fileName: `${now.slice(0, 10).replaceAll("-", "")}001.json`,
+        fileName: `${today}-${next}.json`,
         order: 0,
         createdAtUtc: now,
         updatedAtUtc: now,
         source: { kind: "created" },
     };
-    const next = [document, ...docs.map((item) => ({ ...item, order: item.order + 1 }))];
-    localStorage.setItem("juju-json-documents", JSON.stringify(next));
+    const updated = [document, ...docs.map((item) => ({ ...item, order: item.order + 1 }))];
+    localStorage.setItem("juju-json-documents", JSON.stringify(updated));
     localStorage.setItem(`juju-json-content-${document.id}`, "{}");
     return { document, content: "{}", revision: "{}" };
 }
@@ -276,7 +288,9 @@ export async function renameJsonDocument(id: string, name: string): Promise<Json
     const docs = await listJsonDocuments();
     const document = docs.find((item) => item.id === id);
     if (!document) throw new Error("文档不存在。");
-    document.fileName = name.endsWith(".json") ? name : `${name}.json`;
+    const fileName = /\.json$/i.test(name) ? name : `${name}.json`;
+    if (docs.some((item) => item.id !== id && item.fileName.toLowerCase() === fileName.toLowerCase())) throw new Error("同名文档已存在。");
+    document.fileName = fileName;
     localStorage.setItem("juju-json-documents", JSON.stringify(docs));
     return document;
 }

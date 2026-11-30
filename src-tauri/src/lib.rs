@@ -1071,6 +1071,41 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+#[tauri::command]
+fn open_data_directory(app: AppHandle, path: String) -> Result<(), String> {
+    let directory = std::path::Path::new(&path);
+    let settings = AppSettings::load(&app)?;
+    let root = std::path::Path::new(&settings.data_root);
+    let json = root.join("tools").join("json");
+    let toto = root.join("tools").join("toto");
+    let pending = settings
+        .pending_data_root
+        .as_deref()
+        .map(std::path::Path::new);
+    let is_tool = directory == json || directory == toto;
+    if !directory.is_absolute() || !(directory == root || Some(directory) == pending || is_tool) {
+        return Err("无法打开指定的目录。".into());
+    }
+    if is_tool {
+        std::fs::create_dir_all(directory).map_err(|error| format!("无法创建目录：{error}"))?;
+    }
+    if !directory.is_dir() {
+        return Err("目录不存在或无法访问。".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(directory)
+            .spawn()
+            .map_err(|error| format!("无法打开目录：{error}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("当前系统不支持打开目录。".into())
+    }
+}
+
 fn exit_app(app: &AppHandle) {
     match AppSettings::apply_pending_data_root(app) {
         Ok(()) => app.exit(0),
@@ -1199,6 +1234,7 @@ pub fn run() {
             holidays::holiday_toggle_overrides,
             holidays::holiday_fetch,
             get_time_context,
+            open_data_directory,
             load_app_settings,
             save_app_settings,
             schedule_demo_task,

@@ -5,7 +5,7 @@ import {
     BriefcaseBusiness,
     ChevronDown,
     CalendarDays,
-    Copy,
+    Folder,
     FileText,
     Keyboard,
     List,
@@ -35,6 +35,7 @@ import packageJson from "../../../package.json";
 import { useTimeContext } from "../date-time/time-context";
 import {
     chooseDataRoot,
+    openDataDirectory,
     loadTotoDefaultRemindMinutes,
     saveAppSettings,
     saveTotoDefaultRemindMinutes,
@@ -343,8 +344,8 @@ export function SettingsPage({
         const windowShortcuts: [string, string, string][] = [
             ["保存", "Save", "Alt+S"],
             ["格式化", "Format", "Alt+F"],
-            ["折叠全部", "FoldAll", "Alt+Q"],
-            ["展开全部", "UnfoldAll", "Alt+W"],
+            ["折叠", "FoldAll", "Alt+Q"],
+            ["展开", "UnfoldAll", "Alt+W"],
             ["新建", "New", "Alt+A"],
             ["逐层展开", "UnfoldLevel", "Alt+E"],
             ["复制压缩文本", "CopyMinified", "Ctrl+Shift+C"],
@@ -913,7 +914,9 @@ function PathRow({
     editable?: boolean;
     onChange?: (path: string) => void;
 }) {
+    const [error, setError] = useState("");
     return (
+        <>
         <div className="setting-row setting-row--path">
             <div className="setting-label path-label">
                 <span className="path-name">{editable ? "根目录" : "数据目录"}</span>
@@ -921,10 +924,15 @@ function PathRow({
             </div>
             <div className="setting-control">
                 <JuIconButton
-                    label="复制路径"
-                    onClick={() => void navigator.clipboard?.writeText(path)}
+                    label="打开目录"
+                    title="在文件资源管理器中打开目录"
+                    disabled={!path}
+                    onClick={() => {
+                        setError("");
+                        void openDataDirectory(path).catch((reason: unknown) => setError(String(reason)));
+                    }}
                 >
-                    <Copy size={19} />
+                    <Folder size={19} strokeWidth={1.8} aria-hidden="true" />
                 </JuIconButton>
                 {editable && (
                     <JuIconButton
@@ -940,6 +948,8 @@ function PathRow({
                 )}
             </div>
         </div>
+        {error && <p className="settings-error" role="alert">{error}</p>}
+        </>
     );
 }
 

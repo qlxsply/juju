@@ -1,5 +1,5 @@
 use crate::settings::AppSettings;
-use chrono::Utc;
+use chrono::{Local, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
@@ -116,7 +116,7 @@ pub fn open(app: &AppHandle, id: &str) -> Result<JsonDocumentSnapshot, String> {
 
 pub fn create(app: &AppHandle) -> Result<JsonDocumentSnapshot, String> {
     let (directory, mut metadata) = read_metadata(app)?;
-    let today = Utc::now().format("%Y%m%d").to_string();
+    let today = Local::now().format("%Y%m%d").to_string();
     if metadata.sequence.date != today {
         metadata.sequence = Sequence {
             date: today.clone(),
@@ -125,7 +125,7 @@ pub fn create(app: &AppHandle) -> Result<JsonDocumentSnapshot, String> {
     }
     let mut next = metadata.sequence.last + 1;
     let file_name = loop {
-        let candidate = format!("{today}{next:03}.json");
+        let candidate = format!("{today}-{next}.json");
         next += 1;
         if !directory.join(&candidate).exists() {
             break candidate;
@@ -194,11 +194,19 @@ pub fn rename(app: &AppHandle, id: &str, name: &str) -> Result<JsonDocument, Str
         .position(|item| item.id == id)
         .ok_or_else(|| "文档不存在。".to_string())?;
     let file_name = normalize_name(name)?;
+    let previous = metadata.documents[index].file_name.clone();
+    if file_name == previous {
+        return Ok(metadata.documents[index].clone());
+    }
     let target = directory.join(&file_name);
-    if target.exists() {
+    if metadata
+        .documents
+        .iter()
+        .any(|document| document.id != id && document.file_name.eq_ignore_ascii_case(&file_name))
+        || (target.exists() && !previous.eq_ignore_ascii_case(&file_name))
+    {
         return Err("同名文档已存在。".into());
     }
-    let previous = metadata.documents[index].file_name.clone();
     fs::rename(directory.join(&previous), &target).map_err(|error| error.to_string())?;
     metadata.documents[index].file_name = file_name;
     metadata.documents[index].updated_at_utc = Utc::now().to_rfc3339();
