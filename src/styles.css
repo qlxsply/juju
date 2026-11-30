@@ -3823,25 +3823,20 @@ body:has(.toto-reminder-window),
     gap: 8px;
 }
 
-.toto-review-content h3 {
-    margin: 0 0 8px;
-    color: var(--foreground);
-    font-size: 12px;
+html:has(.toto-review-window), body:has(.toto-review-window), #root:has(.toto-review-window) {
+    min-width: 0;
+    height: 100%;
+    overflow: hidden;
 }
-
-.toto-review-content ul {
-    display: grid;
-    gap: 6px;
-    margin: 0 0 16px;
-    padding-left: 21px;
-    color: var(--foreground);
-    font-size: 12px;
-}
-
-.toto-review-content p {
-    color: var(--muted-foreground);
-    font-size: 12px;
-}
+.toto-review-window { height: 100%; overflow-y: auto; overflow-x: hidden; background: var(--background); }
+.toto-review-section + .toto-review-section { margin-top: var(--space-4); }
+.toto-review-section h3 { margin: 0; padding: var(--space-3); color: var(--foreground); font-size: var(--font-size-md); }
+.toto-review-section h3.toto-review-title-success { color: var(--success); }
+.toto-review-section h3.toto-review-title-destructive { color: var(--destructive); }
+.toto-review-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.toto-review-table th:last-child { width: 160px; }
+.toto-review-table th, .toto-review-table td { height: 42px; white-space: nowrap; }
+.toto-review-table td:first-child { min-width: 0; }
 
 @media (max-width: 760px) {
     .launcher-content {

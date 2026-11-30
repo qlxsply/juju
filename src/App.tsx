@@ -398,34 +398,31 @@ function TotoDailyReviewWindow() {
         void loadTotoDailyReview(query.get("date") ?? "", query.get("kind") ?? "")
             .then(setReview).catch((reason: unknown) => setError(String(reason)));
     }, []);
-    if (error) return <div role="alert">{error}</div>;
-    return <TotoDailyReviewDialog review={review} onClose={() => void closeCurrentToolWindow()} />;
+    return <main className="toto-review-window" tabIndex={0} aria-label="每日盘点事项">
+        {error ? <p role="alert">{error}</p> : !review ? <p role="status">正在读取盘点事项…</p> : <>
+            <TotoReviewList title={review.kind === "work_end" ? "未完成事项" : "进行中事项"} tone={review.kind === "work_end" ? "destructive" : "success"} timeLabel="计划时间"
+                items={review.activeItems.map((item) => ({ id: item.id, content: item.content, time: item.planned_at }))} />
+            {review.kind === "work_end" && <TotoReviewList title="已完成事项" tone="success" timeLabel="完成时间"
+                items={review.finishedItems.map((item) => ({ id: item.id, content: item.content, time: item.ended_at }))} />}
+        </>}
+    </main>;
 }
 
-function TotoDailyReviewDialog({
-    review,
-    onClose,
-}: {
-    review: TotoDailyReview | null;
-    onClose: () => void;
+function TotoReviewList({ title, tone, timeLabel, items }: {
+    title: string;
+    tone: "success" | "destructive";
+    timeLabel: string;
+    items: { id: string; content: string; time: string | null }[];
 }) {
-    return (
-        <JuDialog
-            title={review?.kind === "work_start" ? "开始盘点" : "结束复盘"}
-            description={review?.date ?? ""}
-            open={review !== null}
-            onOpenChange={(open) => { if (!open) onClose(); }}
-            footer={<JuButton onClick={onClose}>关闭</JuButton>}
-        >
-            {review && (
-                <div className="toto-review-content">
-                    <h3>进行中事项</h3>
-                    {review.activeItems.length ? <ul>{review.activeItems.map((item) => <li key={item.id}>{item.content}{item.planned_at ? ` — ${item.planned_at}` : ""}</li>)}</ul> : <p>暂无进行中事项。</p>}
-                    {review.kind === "work_end" && <><h3>今日已完成</h3>{review.finishedItems.length ? <ul>{review.finishedItems.map((item) => <li key={item.id}>{item.content}</li>)}</ul> : <p>今日暂无已完成事项。</p>}</>}
-                </div>
-            )}
-        </JuDialog>
-    );
+    return <section className="toto-review-section" aria-label={title}>
+        <h3 className={`toto-review-title-${tone}`}>{title}</h3>
+        <table className="ju-table toto-review-table">
+            <thead><tr><th scope="col">事项内容</th><th scope="col">{timeLabel}</th></tr></thead>
+            <tbody>{items.length ? items.map((item) => <tr key={item.id}>
+                <td><JuOverflowText text={item.content} /></td><td>{item.time || "—"}</td>
+            </tr>) : <tr><td className="ju-table-empty" colSpan={2}>暂无{title}。</td></tr>}</tbody>
+        </table>
+    </section>;
 }
 
 function DesignSystemShowcase() {

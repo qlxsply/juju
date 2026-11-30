@@ -3,6 +3,8 @@
 .holiday-toolbar { justify-content: space-between; }
 .settings-window .holiday-page .holiday-toolbar { padding: 0; }
 .holiday-actions > .ju-button:first-child { width: 64px; flex: none; }
+.holiday-button-label { display: inline-block; color: inherit; text-align: center; text-shadow: none; }
+.holiday-page .ju-button[data-holiday-pending]:disabled { background: var(--surface); color: var(--foreground); }
 .holiday-controls { flex-wrap: nowrap; gap: var(--space-1); }
 .holiday-month { min-width: 92px; text-align: center; font-size: var(--font-size-md); white-space: nowrap; }
 .holiday-alerts { position: absolute; inset: -32px 0 auto; height: 32px; overflow: auto; }
