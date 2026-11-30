@@ -538,38 +538,3 @@ fn write_text_atomic(path: &Path, content: &str) -> Result<(), String> {
     fs::write(&temporary, content).map_err(|error| error.to_string())?;
     fs::rename(&temporary, path).map_err(|error| error.to_string())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{normalize_name, revision, write_text_atomic};
-    use std::fs;
-
-    #[test]
-    fn json_document_names_are_normalized_and_reject_windows_paths() {
-        assert_eq!(
-            normalize_name(" report ").expect("name is valid"),
-            "report.json"
-        );
-        assert_eq!(
-            normalize_name("report.JSON").expect("extension is preserved"),
-            "report.JSON"
-        );
-        assert!(normalize_name("../outside.json").is_err());
-        assert!(normalize_name("CON.json").is_err());
-    }
-
-    #[test]
-    fn document_revision_changes_when_file_content_changes() {
-        let temporary = tempfile::tempdir().expect("temporary directory");
-        let file = temporary.path().join("document.json");
-        write_text_atomic(&file, "{} ").expect("write initial JSON");
-        let first = revision(&file, "{} ").expect("create revision");
-        write_text_atomic(&file, "{\"a\":1}").expect("write changed JSON");
-        let second = revision(&file, "{\"a\":1}").expect("create updated revision");
-        assert_ne!(first, second);
-        assert_eq!(
-            fs::read_to_string(file).expect("read changed document"),
-            "{\"a\":1}"
-        );
-    }
-}

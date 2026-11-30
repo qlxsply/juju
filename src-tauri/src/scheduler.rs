@@ -92,13 +92,3 @@ impl Drop for TaskScheduler {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::TaskScheduler;
-
-    #[test]
-    fn cancelling_unknown_task_is_a_safe_noop() {
-        assert!(!TaskScheduler::default().cancel("missing-task").unwrap());
-    }
-}

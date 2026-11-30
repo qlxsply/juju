@@ -551,4 +551,3 @@ pub fn resolve_day(date: &str, index: &BTreeMap<String, DayInfo>) -> Result<DayI
         official_is_off_day: None,
     })
 }
-

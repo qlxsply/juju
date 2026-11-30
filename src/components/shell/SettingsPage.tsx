@@ -4,10 +4,8 @@ import { isTauri } from "@tauri-apps/api/core";
 import {
     BriefcaseBusiness,
     ChevronDown,
-    CalendarClock,
     CalendarDays,
     Copy,
-    FileJson,
     FileText,
     Keyboard,
     List,
@@ -30,7 +28,9 @@ import {
     JuTimePicker,
 } from "../ju";
 import type { AppSettings } from "../../services/desktop";
-import jujuIcon from "../../../src-tauri/icons/icon.ico";
+import jujuIcon from "../../assets/icons/juju.png";
+import jsonIcon from "../../assets/icons/json/64x64.png";
+import totoIcon from "../../assets/icons/toto/64x64.png";
 import packageJson from "../../../package.json";
 import { useTimeContext } from "../date-time/time-context";
 import {
@@ -69,9 +69,9 @@ const appNavigation: { id: PageId; label: string; icon: LucideIcon }[] = [
     { id: "updates", label: "更新与版本", icon: RefreshCw },
 ];
 
-const toolNavigation: { id: "json" | "toto" | "echo" | "kairos"; label: string; color: string; icon?: LucideIcon }[] = [
-    { id: "json" as const, label: "JSON 格式化", color: "var(--tool-json)", icon: FileJson },
-    { id: "toto" as const, label: "ToTo 日程", color: "var(--tool-toto)", icon: CalendarClock },
+const toolNavigation: { id: "json" | "toto" | "echo" | "kairos"; label: string; color: string; icon?: LucideIcon; image?: string }[] = [
+    { id: "json" as const, label: "JSON 格式化", color: "var(--tool-json)", image: jsonIcon },
+    { id: "toto" as const, label: "ToTo 日程", color: "var(--tool-toto)", image: totoIcon },
     { id: "echo" as const, label: "EchoHttp", color: "var(--tool-echo)", icon: Puzzle },
     { id: "kairos" as const, label: "Kairos", color: "var(--tool-kairos)", icon: Puzzle },
 ];
@@ -779,13 +779,13 @@ export function SettingsPage({
                                             }
                                             onClick={() => setPage(tool.id)}
                                         >
-                                            <Icon
+                                            {tool.image ? <img className="settings-tool-icon" src={tool.image} width={17} height={17} alt="" /> : <Icon
                                                 className="settings-tool-icon"
                                                 size={17}
                                                 strokeWidth={1.8}
                                                 style={{ color: tool.color }}
                                                 aria-hidden="true"
-                                            />
+                                            />}
                                             {tool.label}
                                         </JuButton>
                                     })}

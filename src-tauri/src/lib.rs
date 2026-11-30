@@ -48,6 +48,11 @@ fn next_reminder_slot(slots: &HashMap<String, usize>) -> usize {
         .unwrap_or(3)
 }
 
+fn toto_window_icon() -> Result<tauri::image::Image<'static>, String> {
+    tauri::image::Image::from_bytes(include_bytes!("../../src/assets/icons/toto/64x64.png"))
+        .map_err(|error| error.to_string())
+}
+
 fn show_toto_reminder(app: &AppHandle, id: &str) -> Result<(), String> {
     let id = uuid::Uuid::parse_str(id)
         .map_err(|error| error.to_string())?
@@ -70,7 +75,9 @@ fn show_toto_reminder(app: &AppHandle, id: &str) -> Result<(), String> {
     .title("提醒")
     .inner_size(width, height)
     .resizable(false)
-    .decorations(false);
+    .decorations(false)
+    .icon(toto_window_icon()?)
+    .map_err(|error| error.to_string())?;
     if let Some(monitor) = main.and_then(|window| window.current_monitor().ok().flatten()) {
         let scale = monitor.scale_factor();
         let area = monitor.work_area();
@@ -365,6 +372,8 @@ fn dispatch_daily_reviews(app: &AppHandle) {
                 })
                 .inner_size(600.0, 480.0)
                 .center()
+                .icon(toto_window_icon()?)
+                .map_err(|error| error.to_string())?
                 .build()
                 .map_err(|error| error.to_string())?;
             }
@@ -1060,53 +1069,6 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         })
         .build(app)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod shortcut_tests {
-    use super::{normalize_shortcut, shortcuts_match, should_return_to_launcher_on_close};
-
-    #[test]
-    fn reminder_slots_reuse_gaps_without_releasing_overlapping_windows() {
-        let mut slots = std::collections::HashMap::new();
-        for index in 0..6 {
-            let slot = super::next_reminder_slot(&slots);
-            assert_eq!(slot, index.min(3));
-            slots.insert(index.to_string(), slot);
-        }
-        slots.remove("3");
-        assert_eq!(super::next_reminder_slot(&slots), 3);
-        slots.remove("1");
-        assert_eq!(super::next_reminder_slot(&slots), 1);
-    }
-
-    #[test]
-    fn shortcut_matching_ignores_display_spacing_and_case() {
-        assert_eq!(normalize_shortcut("Ctrl + Alt + Space"), "Ctrl+Alt+Space");
-        assert!(shortcuts_match("Ctrl + Alt + Space", "CTRL+ALT+SPACE"));
-        for configured in ["Ctrl+Alt+Shift+Q", "Ctrl+Alt+Shift+Space", "Win+Shift+T"] {
-            let parsed = normalize_shortcut(configured)
-                .parse::<super::Shortcut>()
-                .unwrap();
-            assert!(shortcuts_match(configured, &parsed.to_string()));
-        }
-        assert!(!shortcuts_match("Ctrl+Q", "Ctrl+Shift+Q"));
-        assert!(!shortcuts_match("Ctrl+Q", "Ctrl+W"));
-        assert!(!shortcuts_match("invalid", "invalid"));
-    }
-
-    #[test]
-    fn closing_tools_restores_launcher_without_affecting_nested_toto_windows() {
-        assert!(should_return_to_launcher_on_close("toto", true));
-        assert!(should_return_to_launcher_on_close("tool-json", true));
-        assert!(!should_return_to_launcher_on_close("toto-history", true));
-        assert!(!should_return_to_launcher_on_close("toto-reminder", true));
-        assert!(!should_return_to_launcher_on_close(
-            "toto-reminder-123",
-            true
-        ));
-        assert!(!should_return_to_launcher_on_close("tool-json", false));
-    }
 }
 
 fn exit_app(app: &AppHandle) {

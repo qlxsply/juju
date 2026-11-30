@@ -1739,7 +1739,6 @@ h1 {
 .ju-field > .ju-field-message.is-info { display: none; }
 .ju-field:focus-within > .ju-field-message.is-info { display: inline; }
 
-.design-system-tool-icon { color: var(--primary); }
 
 .ju-search-input input[type="search"]::-webkit-search-cancel-button {
     -webkit-appearance: none;

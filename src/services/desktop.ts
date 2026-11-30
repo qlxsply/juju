@@ -4,6 +4,9 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { parseTotoQuickEntry } from "./toto-quick-entry";
+import jsonIcon from "../assets/icons/json/64x64.png";
+import totoIcon from "../assets/icons/toto/64x64.png";
+import designIcon from "../assets/icons/design/64x64.png";
 
 export interface AppSettings {
     startAtLogin: boolean;
@@ -474,6 +477,16 @@ async function openTauriWindow(label: string, url: string, title: string) {
         webviewWindow.once("tauri://created", () => resolve());
         webviewWindow.once("tauri://error", (event) => reject(event.payload));
     });
+    const icon = label === "tool-json" ? jsonIcon : label === "tool-design-system" ? designIcon : label === "toto" || label === "toto-history" ? totoIcon : null;
+    if (icon) {
+        try {
+            const response = await fetch(icon);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            await webviewWindow.setIcon(new Uint8Array(await response.arrayBuffer()));
+        } catch (error) {
+            console.error("无法设置工具窗口图标", error);
+        }
+    }
     if (label === "toto" || (label.startsWith("tool-") && label !== "tool-json")) {
         await webviewWindow.onCloseRequested((event) => {
             event.preventDefault();

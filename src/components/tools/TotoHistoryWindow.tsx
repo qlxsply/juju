@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
-import { CalendarClock, X } from "lucide-react";
+import { X } from "lucide-react";
+import totoIcon from "../../assets/icons/toto/64x64.png";
 import { Temporal } from "@js-temporal/polyfill";
 import { JuButton, JuDataTable, JuDialog, JuInput, JuSelect, JuPresetDateRangePicker, JuOverflowText, JuText } from "../ju";
 import { presetDateRange } from "../date-time/date-range-presets";
@@ -146,7 +147,7 @@ export function TotoHistoryWindow() {
     return (
         <div className="toto-history-window">
             <header className="toto-tool-header draggable-titlebar" onMouseDown={startWindowDrag}>
-                <div className="toto-tool-brand"><CalendarClock size={19} /><strong>ToTo 历史事项</strong></div>
+                <div className="toto-tool-brand"><img src={totoIcon} width={19} height={19} alt="" /><strong>ToTo 历史事项</strong></div>
                 <JuButton size="compact" variant="ghost" onMouseDown={(event) => event.stopPropagation()} onClick={() => void close()}><X size={16} /> 关闭</JuButton>
             </header>
             <div className="toto-history-filterbar">

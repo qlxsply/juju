@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { CalendarClock, ClipboardList, Plus, RefreshCw, Settings2, X } from "lucide-react";
+import { ClipboardList, Plus, RefreshCw, Settings2, X } from "lucide-react";
+import totoIcon from "../../assets/icons/toto/64x64.png";
 import { Temporal } from "@js-temporal/polyfill";
 import {
     JuButton,
@@ -35,23 +36,20 @@ type ItemDialogMode = "add" | "edit" | "detail" | "complete" | "cancel" | null;
 
 const quickEntryHint = [
     "完整语法：[事项内容] @计划时间@提前提醒分钟",
-    "普通内容可不加方括号；内容包含 @ 时使用方括号。",
-    "[确认邮箱test@gamil.com] @1600",
-    "[[这是事项内容] @1700 → 事项内容以 [ 开头",
+    "普通内容可不加方括号，内容包含 @ [ ] 时使用方括号",
     "",
     "绝对时间",
     "HHmm（当天） · ddHHmm（本月）",
     "MMddHHmm（本年） · yyyyMMddHHmm",
-    "+HHmm（每个 +：一天，如 ++1600）",
+    "+HHmm（每个 +：一天）",
     "W星期HHmm（每个 W：一周；星期 1–7 为周一至周日）",
-    "WHHmm（下一周的同一星期）；W 不区分大小写。",
+    "WHHmm（下一周的同一星期），W 不区分大小写",
     "",
     "相对时间（H、M 不区分大小写）",
     "H小时M分钟 · H小时 · M分钟",
-    "例如 H2M30、h2、m45",
     "",
     "提醒时间",
-    "@提前分钟：可省略或留空，使用设置中的默认提前分钟。",
+    "@提前分钟：可省略或留空，使用设置中的默认提前分钟",
 ].join("\n");
 
 export function TotoToolWindow() {
@@ -312,7 +310,7 @@ export function TotoToolWindow() {
     return (
         <div className="toto-tool-window">
             <header className="toto-tool-header draggable-titlebar" onMouseDown={startWindowDrag}>
-                <div className="toto-tool-brand"><CalendarClock size={19} /><strong>ToTo 日程</strong></div>
+                <div className="toto-tool-brand"><img src={totoIcon} width={19} height={19} alt="" /><strong>ToTo 日程</strong></div>
                 <div className="toto-tool-actions">
                     <JuButton size="compact" onClick={openAdd}><Plus size={15} /> 新增</JuButton>
                     <JuButton size="compact" variant="outline" onClick={() => void openTotoHistoryWindow()}><ClipboardList size={15} /> 历史</JuButton>

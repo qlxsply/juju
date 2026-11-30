@@ -6,7 +6,6 @@ import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Temporal } from "@js-temporal/polyfill";
 import {
     ArrowLeftRight,
-    CalendarClock,
     Clock3,
     Database,
     Ellipsis,
@@ -15,7 +14,10 @@ import {
     Save,
     Settings as SettingsIcon,
 } from "lucide-react";
-import jujuIcon from "../src-tauri/icons/icon.ico";
+import jujuIcon from "./assets/icons/juju.png";
+import jsonIcon from "./assets/icons/json/64x64.png";
+import totoIcon from "./assets/icons/toto/64x64.png";
+import designIcon from "./assets/icons/design/64x64.png";
 import {
     JuBadge,
     JuButton,
@@ -458,19 +460,6 @@ function DesignSystemShowcase() {
     const mode = useThemeStore((state) => state.mode);
     const setMode = useThemeStore((state) => state.setMode);
 
-    useEffect(() => {
-        if (!isTauri()) return;
-        let disposed = false;
-        const logo = document.querySelector<SVGSVGElement>(".design-system-tool-icon");
-        if (!logo) return;
-        void createToolWindowIcon(logo)
-            .then((icon) => {
-                if (!disposed) return getCurrentWindow().setIcon(icon);
-            })
-            .catch(() => undefined);
-        return () => { disposed = true; };
-    }, []);
-
     const showNotification = () => {
         setShowToast(true);
         window.setTimeout(() => setShowToast(false), 2500);
@@ -478,8 +467,6 @@ function DesignSystemShowcase() {
 
     return (
         <div className="showcase-shell design-system-workbench">
-            <Palette className="design-system-tool-icon sr-only" size={20} aria-hidden="true" />
-
             <div className="showcase-body">
                 <aside className="showcase-sidebar" aria-label="工作台目录">
                     <nav aria-label="设计系统导航">
@@ -949,33 +936,6 @@ function DesignSystemShowcase() {
     );
 }
 
-async function createToolWindowIcon(source: SVGSVGElement): Promise<Uint8Array> {
-    const svg = source.cloneNode(true) as SVGSVGElement;
-    svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    svg.setAttribute("width", "64");
-    svg.setAttribute("height", "64");
-    svg.setAttribute("stroke", getComputedStyle(source).color);
-    svg.removeAttribute("class");
-    const image = new Image();
-    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));
-    try {
-        image.src = url;
-        await image.decode();
-        const canvas = document.createElement("canvas");
-        canvas.width = 64;
-        canvas.height = 64;
-        const context = canvas.getContext("2d");
-        if (!context) throw new Error("无法生成工作台图标。");
-        context.drawImage(image, 0, 0, 64, 64);
-        const blob = await new Promise<Blob>((resolve, reject) => {
-            canvas.toBlob((result) => result ? resolve(result) : reject(new Error("无法编码工作台图标。")), "image/png");
-        });
-        return new Uint8Array(await blob.arrayBuffer());
-    } finally {
-        URL.revokeObjectURL(url);
-    }
-}
-
 function Launcher({
     settings,
     notice,
@@ -996,14 +956,14 @@ function Launcher({
             id: "json",
             title: "JSON 格式化",
             key: settings.toolKeys.json ?? "J",
-            icon: <JsonToolIcon />,
+            icon: <img src={jsonIcon} width={23} height={23} alt="" />,
             iconClass: "tool-json",
         },
         {
             id: "toto",
             title: "ToTo 日程",
             key: settings.toolKeys.toto ?? "T",
-            icon: <CalendarClock size={23} />,
+            icon: <img src={totoIcon} width={23} height={23} alt="" />,
             iconClass: "tool-toto",
         },
         {
@@ -1031,7 +991,7 @@ function Launcher({
             id: "design-system",
             title: "设计系统工作台",
             key: settings.toolKeys["design-system"] ?? "D",
-            icon: <Palette size={23} />,
+            icon: <img src={designIcon} width={23} height={23} alt="" />,
             iconClass: "tool-design",
         },
     ];
@@ -1176,25 +1136,6 @@ function Launcher({
                 </div>
             )}
         </div>
-    );
-}
-
-function JsonToolIcon() {
-    return (
-        <svg
-            width="23"
-            height="23"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-        >
-            <rect x="5" y="2" width="14" height="20" rx="2" />
-            <path d="M9 8c-2 0-2 2-2 4s0 4 2 4m6-8c2 0 2 2 2 4s0 4-2 4M11 9h2m-2 6h2" />
-        </svg>
     );
 }
 

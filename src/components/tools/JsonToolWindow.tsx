@@ -23,6 +23,7 @@ import Editor, { DiffEditor, loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import "monaco-editor/language/json/monaco.contribution.js";
 import "../../monaco";
+import jsonIcon from "../../assets/icons/json/64x64.png";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
 import { JuButton, JuIconButton } from "../ju";
 import type { AppSettings, JsonDocument, JsonDocumentSnapshot } from "../../services/desktop";
@@ -416,7 +417,7 @@ export function JsonToolWindow({ settings }: { settings: AppSettings }) {
     return (
         <div className="json-tool-window" onDragOver={(event) => event.preventDefault()} onDrop={(event) => void handleDrop(event)}>
             <header className="json-toolbar draggable-titlebar" onMouseDown={startDragging}>
-                <div className="json-brand"><FileText size={19} /> <strong>JSON 格式化</strong></div>
+                <div className="json-brand"><img src={jsonIcon} width={19} height={19} alt="" /> <strong>JSON 格式化</strong></div>
                 <div className="json-toolbar-actions">
                     <JuButton variant="outline" onClick={() => void create()}><FilePlus2 size={15} /> 新建</JuButton>
                     <JuButton variant="outline" onClick={() => void importNativeFiles()}><FolderInput size={15} /> 导入</JuButton>
