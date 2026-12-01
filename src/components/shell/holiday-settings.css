@@ -9,7 +9,7 @@
 .holiday-month { min-width: 92px; text-align: center; font-size: var(--font-size-md); white-space: nowrap; }
 .holiday-alerts { position: absolute; inset: -32px 0 auto; height: 32px; overflow: auto; }
 .holiday-alerts p { margin: 0; font-size: var(--font-size-sm); }
-.holiday-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
+.holiday-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); user-select: none; }
 .holiday-weekday { text-align: center; color: var(--muted-foreground); font-size: var(--font-size-sm); padding-block: var(--space-1); }
 .holiday-day, .holiday-day-placeholder { height: 44px; min-width: 0; }
 .holiday-day { position: relative; display: grid; place-items: center; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--foreground); font: inherit; cursor: pointer; }

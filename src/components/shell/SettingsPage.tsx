@@ -47,6 +47,7 @@ import {
 } from "../../services/desktop";
 import { useThemeStore } from "../../design-system/theme-store";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
+import { useWindowEscape } from "../../hooks/useWindowEscape";
 import { HolidaySettingsPage } from "./HolidaySettingsPage";
 
 type PageId =
@@ -118,6 +119,7 @@ export function SettingsPage({
     const [dailyEndDraft, setDailyEndDraft] = useState("");
     const setThemeMode = useThemeStore((state) => state.setMode);
     const startWindowDrag = useWindowDrag();
+    useWindowEscape(onBack);
 
     useEffect(() => {
         void loadTotoSettings()
@@ -878,6 +880,13 @@ function ValidatedNumberSetting({
             value={draft}
             error={error}
             onChange={(event) => setDraft(event.currentTarget.value)}
+            onKeyDown={(event) => {
+                if (event.key !== "Escape" || (draft === String(value) && !error)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setDraft(String(value));
+                setError("");
+            }}
             onBlur={commit}
         />
     );
@@ -982,6 +991,10 @@ function ShortcutRow({
     const capture = (event: KeyboardEvent<HTMLInputElement>) => {
         event.preventDefault();
         event.stopPropagation();
+        if (event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+            setOpen(false);
+            return;
+        }
         if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) return;
         const modifiers = [
             event.ctrlKey ? "Ctrl" : "",
@@ -1108,11 +1121,15 @@ function TotoReminderMinutes({
 }) {
     const [value, setValue] = useState("5");
     const [error, setError] = useState("");
+    const savedValue = useRef("5");
     useEffect(() => {
         let active = true;
         void loadTotoDefaultRemindMinutes()
             .then((minutes) => {
-                if (active) setValue(String(minutes));
+                if (active) {
+                    savedValue.current = String(minutes);
+                    setValue(String(minutes));
+                }
             })
             .catch((reason: unknown) => {
                 if (active) setError(String(reason));
@@ -1124,6 +1141,7 @@ function TotoReminderMinutes({
     const save = async () => {
         try {
             await saveTotoDefaultRemindMinutes(Number(value));
+            savedValue.current = value;
             onSaved(Number(value));
             setError("");
         } catch (reason) {
@@ -1140,6 +1158,13 @@ function TotoReminderMinutes({
                 step={1}
                 value={value}
                 onChange={(event) => setValue(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                    if (event.key !== "Escape" || (value === savedValue.current && !error)) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setValue(savedValue.current);
+                    setError("");
+                }}
                 onBlur={() => void save()}
             />
             {error && <p className="settings-error">{error}</p>}

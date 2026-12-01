@@ -78,13 +78,22 @@ export function HolidaySettingsPage({ onMessage }: { onMessage: (message: string
         if (sourceOffDay === null) setSourceOffDay(day.isOffDay);
         setChosen(new Map(chosen).set(day.date, day.isManual));
     };
-    const cancel = () => {
+    const cancel = useCallback(() => {
         setBatch(false);
         setChosen(new Map());
         setSourceOffDay(null);
         setRemark("");
         window.setTimeout(() => editRef.current?.querySelector<HTMLButtonElement>("[data-holiday-adjust]")?.focus(), 0);
-    };
+    }, []);
+    useEffect(() => {
+        const onCancel = (event: Event) => {
+            if (!batch) return;
+            event.preventDefault();
+            if (!saving) cancel();
+        };
+        window.addEventListener("juju:cancel-active-operation", onCancel);
+        return () => window.removeEventListener("juju:cancel-active-operation", onCancel);
+    }, [batch, saving, cancel]);
     const move = (delta: number) => {
         const date = first.add({ months: delta });
         if (date.year < 2 || date.year > 9998) return;

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState, type CSSProperties, t
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useWindowEscape } from "./hooks/useWindowEscape";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Temporal } from "@js-temporal/polyfill";
 import {
@@ -430,6 +431,7 @@ function TotoReviewList({ title, tone, timeLabel, items }: {
 }
 
 function DesignSystemShowcase() {
+    useWindowEscape(() => { void closeCurrentToolWindow().catch((error: unknown) => console.error("无法关闭设计系统工作台：", error)); });
     const [showToast, setShowToast] = useState(false);
     const [menuAction, setMenuAction] = useState("");
     const [category, setCategory] = useState("general");
