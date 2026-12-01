@@ -244,18 +244,27 @@ pub fn delete(app: &AppHandle, id: &str) -> Result<(), String> {
 
 pub fn reorder(app: &AppHandle, id: &str, order: usize) -> Result<Vec<JsonDocument>, String> {
     let (directory, mut metadata) = read_metadata(app)?;
-    let current = metadata
-        .documents
+    reorder_documents(&mut metadata.documents, id, order)?;
+    write_metadata(&directory, &metadata)?;
+    Ok(metadata.documents)
+}
+
+fn reorder_documents(
+    documents: &mut Vec<JsonDocument>,
+    id: &str,
+    order: usize,
+) -> Result<(), String> {
+    normalize_orders(documents);
+    let current = documents
         .iter()
         .position(|item| item.id == id)
         .ok_or_else(|| "文档不存在。".to_string())?;
-    let document = metadata.documents.remove(current);
-    metadata
-        .documents
-        .insert(order.min(metadata.documents.len()), document);
-    normalize_orders(&mut metadata.documents);
-    write_metadata(&directory, &metadata)?;
-    Ok(metadata.documents)
+    let document = documents.remove(current);
+    documents.insert(order.min(documents.len()), document);
+    for (index, document) in documents.iter_mut().enumerate() {
+        document.order = index;
+    }
+    Ok(())
 }
 
 pub fn import(app: &AppHandle, paths: Vec<String>) -> Result<Vec<JsonDocument>, String> {
@@ -479,6 +488,51 @@ fn normalize_orders(documents: &mut [JsonDocument]) {
     documents.sort_by_key(|item| item.order);
     for (order, document) in documents.iter_mut().enumerate() {
         document.order = order;
+    }
+}
+
+#[cfg(test)]
+mod reorder_tests {
+    use super::{normalize_orders, reorder_documents, JsonDocument, JsonDocumentSource};
+
+    fn documents() -> Vec<JsonDocument> {
+        ["a", "b", "c"]
+            .iter()
+            .enumerate()
+            .map(|(order, id)| JsonDocument {
+                id: id.to_string(),
+                file_name: format!("{id}.json"),
+                order,
+                created_at_utc: String::new(),
+                updated_at_utc: String::new(),
+                source: JsonDocumentSource {
+                    kind: "created".into(),
+                    original_file_name: None,
+                },
+            })
+            .collect()
+    }
+
+    #[test]
+    fn reordered_documents_keep_their_new_order_after_reload_normalization() {
+        let mut items = documents();
+        reorder_documents(&mut items, "a", 2).unwrap();
+        normalize_orders(&mut items);
+        assert_eq!(
+            items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            ["b", "c", "a"]
+        );
+        assert_eq!(
+            items.iter().map(|item| item.order).collect::<Vec<_>>(),
+            [0, 1, 2]
+        );
+        reorder_documents(&mut items, "a", 0).unwrap();
+        normalize_orders(&mut items);
+        assert_eq!(
+            items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+        assert!(reorder_documents(&mut items, "missing", 0).is_err());
     }
 }
 

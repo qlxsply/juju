@@ -3138,6 +3138,8 @@ h1 {
 }
 
 .json-document-sidebar {
+    --json-compare-accent: #68518e;
+    --json-compare-soft: #eee9f7;
     display: flex;
     width: 240px;
     min-width: 190px;
@@ -3145,6 +3147,11 @@ h1 {
     flex-direction: column;
     border-right: 1px solid var(--border);
     background: var(--surface);
+}
+
+:root[data-theme="dark"] .json-document-sidebar {
+    --json-compare-accent: #cbb5e8;
+    --json-compare-soft: #3a304a;
 }
 
 .json-file-heading {
@@ -3158,6 +3165,15 @@ h1 {
 .json-file-heading span {
     color: var(--muted-foreground);
     font-size: 11px;
+}
+
+.json-file-heading-title { display: flex; align-items: center; gap: 8px; }
+.json-file-heading .json-compare-mode-label {
+    padding: 2px 6px;
+    border-radius: var(--radius-control);
+    background: var(--json-compare-soft);
+    color: var(--json-compare-accent);
+    font-size: 10px;
 }
 
 .json-filter {
@@ -3199,6 +3215,7 @@ h1 {
     border: 1px solid transparent;
     border-radius: 6px;
     color: var(--foreground);
+    user-select: none;
 }
 
 .json-document-row:hover {
@@ -3211,13 +3228,29 @@ h1 {
     box-shadow: inset 3px 0 0 var(--primary);
 }
 
-.json-document-list:focus-visible {
-    outline: none;
+.json-document-row.compare-selected {
+    background: var(--json-compare-soft);
+    color: var(--json-compare-accent);
+    box-shadow: inset 3px 0 0 var(--json-compare-accent);
 }
 
-.json-document-list:focus-visible .json-document-row.selected {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
+.json-document-row { position: relative; }
+.json-document-row.dragging { opacity: 0.5; }
+.json-document-row.drop-before::before,
+.json-document-row.drop-after::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--primary);
+    pointer-events: none;
+}
+.json-document-row.drop-before::before { top: -2px; }
+.json-document-row.drop-after::after { bottom: -2px; }
+
+.json-document-list[tabindex]:focus-visible {
+    outline: none;
 }
 
 .json-document-select {
@@ -3262,27 +3295,25 @@ h1 {
 .json-rename input[aria-invalid="true"] { border-color: var(--destructive); }
 .json-rename span { display: block; margin-top: 4px; color: var(--destructive); font-size: 11px; overflow-wrap: anywhere; }
 
-.json-compare-slots {
-    display: flex;
-    gap: 3px;
-}
-
-.json-compare-slots button {
+.json-document-select .json-compare-badge {
+    display: inline-flex;
     width: 22px;
     height: 22px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
     border: var(--border-width) var(--border-style) var(--border);
     border-radius: var(--radius-control);
-    background: var(--background);
-    color: var(--muted-foreground);
+    border-color: var(--json-compare-accent);
+    background: var(--json-compare-soft);
+    color: var(--json-compare-accent);
     font-size: 10px;
-    cursor: pointer;
 }
 
-.json-compare-slots button.active {
-    border-color: var(--primary);
-    background: var(--primary-soft);
-    color: var(--primary);
-}
+.json-document-row.compare-unavailable,
+.json-document-row.compare-unavailable .json-document-select { cursor: not-allowed; }
+.json-document-row.compare-unavailable:hover { background: transparent; }
 
 .json-sidebar-actions {
     height: 38px;
@@ -3304,6 +3335,30 @@ h1 {
     flex-direction: column;
     overflow: hidden;
 }
+
+.json-editor-session {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+}
+
+.json-editor-session[hidden] { display: none; }
+
+.json-compare-empty {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--muted-foreground);
+    text-align: center;
+}
+
+.json-compare-empty p { margin: 0; }
 
 .json-editor-heading {
     height: 38px;
@@ -3358,34 +3413,10 @@ h1 {
 }
 
 .json-diff-view {
-    display: grid;
-    min-height: 0;
-    flex: 1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.json-diff-view section {
     display: flex;
     min-width: 0;
-    flex-direction: column;
-    border-right: 1px solid var(--border);
-}
-
-.json-diff-view h3 {
-    margin: 0;
-    padding: 11px 14px;
-    border-bottom: 1px solid var(--border);
-    font-size: 11px;
-}
-
-.json-diff-view pre {
     min-height: 0;
     flex: 1;
-    overflow: auto;
-    margin: 0;
-    padding: 12px;
-    font-family: Consolas, monospace;
-    font-size: 12px;
 }
 
 .json-status-bar {

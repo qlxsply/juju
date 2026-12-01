@@ -81,7 +81,6 @@ const jsonShortcutContexts = [
     ["Save", "Format", "FoldAll", "UnfoldAll", "New", "UnfoldLevel", "CopyMinified", "CopyFile", "EnterDiff"],
     ["Save", "Format", "FoldAll", "UnfoldAll", "New", "UnfoldLevel", "CopyMinified", "CopyFile", "EnterDiff", "CopyText"],
     ["Save", "Format", "FoldAll", "UnfoldAll", "New", "UnfoldLevel", "CopyMinified", "CopyFile", "EnterDiff", "Rename", "Delete"],
-    ["ExitDiff"],
 ];
 
 function canonicalShortcut(value: string) {
@@ -303,7 +302,6 @@ export function SettingsPage({
             CopyMinified: "Ctrl+Shift+C",
             CopyFile: "Ctrl+Alt+Shift+C",
             EnterDiff: "Alt+D",
-            ExitDiff: "Escape",
             Rename: "Alt+R",
             Delete: "Delete",
             ...((value.shortcuts ?? {}) as Record<string, string>),
@@ -333,6 +331,7 @@ export function SettingsPage({
         const validateJsonShortcut = (command: string, candidate: string) => {
             const canonical = canonicalShortcut(candidate);
             if (!canonical || canonical === "none") return null;
+            if (canonical === "f5" || canonical === "escape" || canonical === "esc") return "F5 和 Esc 已由工具保留。";
             return jsonShortcutContexts
                 .filter((context) => context.includes(command))
                 .some((context) => context.some((other) =>
@@ -428,9 +427,6 @@ export function SettingsPage({
                 {renderShortcutGroup("文件列表快捷键", [
                     ["重命名", "Rename", "Alt+R"],
                     ["删除", "Delete", "Delete"],
-                ])}
-                {renderShortcutGroup("对比模式快捷键", [
-                    ["退出对比", "ExitDiff", "Escape"],
                 ])}
             </>
         );
