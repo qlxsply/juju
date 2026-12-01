@@ -3060,6 +3060,49 @@ h1 {
     margin-top: -8px;
 }
 
+.tool-order-list {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+}
+.tool-order-row {
+    position: relative;
+    display: flex;
+    min-height: 48px;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 12px;
+}
+.tool-order-row + .tool-order-row { border-top: 1px solid var(--border); }
+.tool-order-icon { display: flex; flex: none; align-items: center; }
+.tool-order-name { flex: 1; }
+.tool-order-handle {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--muted-foreground);
+    cursor: grab;
+    touch-action: none;
+}
+.tool-order-handle:active { cursor: grabbing; }
+.tool-order-handle:disabled { cursor: wait; }
+.tool-order-row.drop-before::before,
+.tool-order-row.drop-after::after {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: 2px;
+    background: var(--primary);
+    content: "";
+    pointer-events: none;
+}
+.tool-order-row.drop-before::before { top: 0; }
+.tool-order-row.drop-after::after { bottom: 0; }
+
 .json-tool-window {
     display: flex;
     width: 100%;

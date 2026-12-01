@@ -22,9 +22,43 @@ pub struct AppSettings {
     pub return_to_launcher_on_tool_close: bool,
     pub launcher_timeout_milliseconds: u32,
     pub leader_shortcut: String,
+    pub tool_order: Vec<String>,
+    pub tool_enabled: BTreeMap<String, bool>,
     pub tool_keys: BTreeMap<String, String>,
     pub tool_global_shortcuts: BTreeMap<String, String>,
     pub tool_settings: BTreeMap<String, serde_json::Value>,
+}
+
+#[cfg(test)]
+mod tool_order_tests {
+    use super::AppSettings;
+
+    #[test]
+    fn old_settings_default_to_registration_order() {
+        let settings: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(settings.tool_order.is_empty());
+        assert!(settings.tool_enabled.is_empty());
+    }
+
+    #[test]
+    fn tool_enabled_round_trips_without_losing_unknown_tools() {
+        let settings: AppSettings =
+            serde_json::from_str(r#"{"toolEnabled":{"toto":false,"future-tool":false}}"#).unwrap();
+        let serialized = serde_json::to_value(settings).unwrap();
+        assert_eq!(serialized["toolEnabled"]["toto"], false);
+        assert_eq!(serialized["toolEnabled"]["future-tool"], false);
+    }
+
+    #[test]
+    fn tool_order_round_trips_unknown_ids() {
+        let settings: AppSettings =
+            serde_json::from_str(r#"{"toolOrder":["toto","future-tool","json"]}"#).unwrap();
+        let serialized = serde_json::to_value(settings).unwrap();
+        assert_eq!(
+            serialized["toolOrder"],
+            serde_json::json!(["toto", "future-tool", "json"])
+        );
+    }
 }
 
 impl Default for AppSettings {
@@ -41,6 +75,8 @@ impl Default for AppSettings {
             return_to_launcher_on_tool_close: false,
             launcher_timeout_milliseconds: 2000,
             leader_shortcut: "Ctrl+Alt+Space".into(),
+            tool_order: Vec::new(),
+            tool_enabled: BTreeMap::new(),
             tool_keys: BTreeMap::from([
                 ("json".into(), "J".into()),
                 ("toto".into(), "T".into()),

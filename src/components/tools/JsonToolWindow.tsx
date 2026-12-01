@@ -28,6 +28,7 @@ import "../../monaco";
 import jsonIcon from "../../assets/icons/json/64x64.png";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
 import { JuButton, JuIconButton, JuTooltip } from "../ju";
+import { toolCloseCoordinator } from "../../services/tool-close";
 import type { AppSettings, JsonDocument, JsonDocumentSnapshot } from "../../services/desktop";
 import {
     chooseJsonImportFiles,
@@ -191,6 +192,19 @@ export function JsonToolWindow({ settings }: { settings: AppSettings }) {
             if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
         };
     }, [autosaveDelay, content, current, save, status]);
+
+    useEffect(() => toolCloseCoordinator.register("json", async (reason) => {
+        if (status === "正在保存…") return false;
+        if (status === "已保存" && (!currentRef.current || currentRef.current.content === contentRef.current)) return true;
+        if (await save()) return true;
+        if (reason !== "window" && isTauri()) {
+            const window = getCurrentWindow();
+            await window.show();
+            await window.unminimize();
+            await window.setFocus();
+        }
+        return window.confirm("文档尚未保存，仍要关闭 JSON 工具吗？");
+    }), [save, status]);
 
     useEffect(() => {
         if (!current || status !== "已保存") return;
@@ -527,9 +541,6 @@ export function JsonToolWindow({ settings }: { settings: AppSettings }) {
     };
 
     const close = async () => {
-        if (status !== "已保存" && !(await save())) {
-            if (!window.confirm("文档尚未保存，仍要关闭 JSON 工具吗？")) return;
-        }
         await closeCurrentToolWindow();
     };
 

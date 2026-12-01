@@ -18,6 +18,7 @@ import { TotoTaskList } from "./TotoTaskList";
 import { totoCurrentWallTime, totoPickerValueToWallTime, totoReminderFromPlan, totoWallTimeToPickerValue } from "./toto-date-time";
 import type { TotoItem, TotoQuickPreview, TotoToolSettings } from "../../services/desktop";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
+import { toolCloseCoordinator } from "../../services/tool-close";
 import { useTimeContext } from "../date-time/time-context";
 import {
     addTotoQuickItem,
@@ -259,6 +260,28 @@ export function TotoToolWindow() {
         setTarget(item);
         setMode("detail");
     };
+
+    useEffect(() => toolCloseCoordinator.register("toto", async (reason) => {
+        if (busyRef.current) {
+            setError("正在保存事项，请稍后再关闭。");
+            return false;
+        }
+        const changed = mode === "add" ? !!quickInput.trim()
+            : mode === "edit" && target ? content !== target.content || notes !== target.notes
+                || usePlan !== (target.planned_at !== null)
+                || (usePlan && `${planDate} ${planTime}` !== target.planned_at?.slice(0, 16))
+                || useReminder !== (target.reminder_at !== null)
+                || (useReminder && `${reminderDate} ${reminderTime}` !== target.reminder_at?.slice(0, 16))
+            : (mode === "complete" || mode === "cancel") && !!target && notes !== target.notes;
+        if (!changed) return true;
+        if (reason !== "window" && isTauri()) {
+            const window = getCurrentWindow();
+            await window.show();
+            await window.unminimize();
+            await window.setFocus();
+        }
+        return window.confirm("事项尚有未保存的更改，仍要关闭 ToTo 吗？");
+    }), [content, mode, notes, planDate, planTime, quickInput, reminderDate, reminderTime, target, usePlan, useReminder]);
 
     const close = useCallback(async () => {
         await closeCurrentToolWindow();

@@ -1,14 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import { useWindowEscape } from "./hooks/useWindowEscape";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Temporal } from "@js-temporal/polyfill";
 import {
-    ArrowLeftRight,
-    Clock3,
-    Database,
     Ellipsis,
     Palette,
     Plus,
@@ -16,9 +14,8 @@ import {
     Settings as SettingsIcon,
 } from "lucide-react";
 import jujuIcon from "./assets/icons/juju.png";
-import jsonIcon from "./assets/icons/json/64x64.png";
-import totoIcon from "./assets/icons/toto/64x64.png";
-import designIcon from "./assets/icons/design/64x64.png";
+import { orderedTools, toolCatalog } from "./tools/catalog";
+import { toolCloseCoordinator } from "./services/tool-close";
 import {
     JuBadge,
     JuButton,
@@ -187,28 +184,54 @@ function AppContent() {
     });
     const [notice, setNotice] = useState("");
     const [settingsWindowOpen, setSettingsWindowOpen] = useState(false);
+    const closingRef = useRef(false);
     const [appSettings, setAppSettings] =
         useState<AppSettings>(defaultAppSettings);
 
+    useEffect(() => {
+        if (!isTauri()) return;
+        let active = true;
+        const stops: (() => void)[] = [];
+        const track = (stop: () => void) => { if (active) stops.push(stop); else stop(); };
+        const window = getCurrentWindow();
+        void window.listen<{ requestId: string; reason: "exit" | "disable" }>("app:prepare-tool-close", async ({ payload }) => {
+            let allowed = false;
+            try {
+                const requiresGuard = nativeLabel === "tool-json" || nativeLabel === "toto";
+                allowed = (!requiresGuard || toolCloseCoordinator.hasGuards()) && await toolCloseCoordinator.prepare(payload.reason);
+                if (allowed) document.documentElement.inert = true;
+            } catch (error) {
+                console.error("工具关闭检测失败：", error);
+            }
+            await invoke("complete_tool_close_check", { requestId: payload.requestId, allowed }).catch((error: unknown) => {
+                document.documentElement.inert = false;
+                console.error("无法响应工具关闭检测：", error);
+            });
+        }).then(track);
+        void window.listen("app:exit-check-started", () => {
+            closingRef.current = true;
+            if (nativeLabel === "main" || nativeLabel === "settings") document.documentElement.inert = true;
+        }).then(track);
+        void window.listen("app:request-tool-window-close", () => {
+            if (!closingRef.current) void closeCurrentToolWindow().catch((error: unknown) => console.error("无法关闭工具窗口：", error));
+        }).then(track);
+        void window.listen("app:exit-check-cancelled", () => { closingRef.current = false; document.documentElement.inert = false; }).then(track);
+        return () => { active = false; stops.forEach((stop) => stop()); document.documentElement.inert = false; };
+    }, [nativeLabel]);
+
     const launchTool = useCallback(async (toolId: string) => {
         const tool = toolId.toLowerCase();
-        const titles: Record<string, string> = {
-            json: "JSON 格式化",
-            echo: "EchoHttp",
-            echohttp: "EchoHttp",
-            kairos: "Kairos",
-            mysqlschema: "MySQL Schema",
-            "design-system": "设计系统工作台",
-        };
+        if (closingRef.current || appSettings.toolEnabled?.[tool === "echohttp" ? "echo" : tool] === false) return;
+        const title = tool === "echohttp" ? "EchoHttp" : toolCatalog.find((item) => item.id === tool)?.title;
         try {
             if (isTauri()) await hideMainWindow();
             if (tool === "toto") await openTotoToolWindow();
-            else await openToolWindow(tool, titles[tool] ?? tool);
+            else await openToolWindow(tool, title ?? tool);
         } catch (reason) {
             setNotice(`无法打开 ${toolId}：${String(reason)}`);
             if (isTauri()) await showMainWindow().catch(() => undefined);
         }
-    }, []);
+    }, [appSettings.toolEnabled]);
 
     useEffect(() => {
         let active = true;
@@ -953,50 +976,10 @@ function Launcher({
     onSelectTool: (toolId: string) => void;
     onDismissNotice: () => void;
 }) {
-    const toolRows = [
-        {
-            id: "json",
-            title: "JSON 格式化",
-            key: settings.toolKeys.json ?? "J",
-            icon: <img src={jsonIcon} width={23} height={23} alt="" />,
-            iconClass: "tool-json",
-        },
-        {
-            id: "toto",
-            title: "ToTo 日程",
-            key: settings.toolKeys.toto ?? "T",
-            icon: <img src={totoIcon} width={23} height={23} alt="" />,
-            iconClass: "tool-toto",
-        },
-        {
-            id: "echo",
-            title: "EchoHttp",
-            key: settings.toolKeys.echo ?? "E",
-            icon: <ArrowLeftRight size={23} />,
-            iconClass: "tool-echo",
-        },
-        {
-            id: "kairos",
-            title: "Kairos",
-            key: settings.toolKeys.kairos ?? "K",
-            icon: <Clock3 size={23} />,
-            iconClass: "tool-kairos",
-        },
-        {
-            id: "mysqlschema",
-            title: "MySQL Schema",
-            key: settings.toolKeys.mysqlschema ?? "M",
-            icon: <Database size={23} />,
-            iconClass: "tool-mysql",
-        },
-        {
-            id: "design-system",
-            title: "设计系统工作台",
-            key: settings.toolKeys["design-system"] ?? "D",
-            icon: <img src={designIcon} width={23} height={23} alt="" />,
-            iconClass: "tool-design",
-        },
-    ];
+    const toolRows = orderedTools(settings.toolOrder ?? []).filter((tool) => settings.toolEnabled?.[tool.id] !== false).map((tool) => ({
+        ...tool,
+        key: settings.toolKeys[tool.id] ?? tool.defaultKey,
+    }));
 
     const startWindowDrag = useWindowDrag();
 
@@ -1040,8 +1023,8 @@ function Launcher({
             )
                 return;
             const tool = Object.entries(settings.toolKeys).find(
-                ([, key]) =>
-                    key.toLocaleLowerCase() === event.key.toLocaleLowerCase(),
+                ([id, key]) =>
+                    settings.toolEnabled?.[id] !== false && key.toLocaleLowerCase() === event.key.toLocaleLowerCase(),
             )?.[0];
             if (!tool) return;
             event.preventDefault();
@@ -1049,7 +1032,7 @@ function Launcher({
         };
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [onSelectTool, settings.toolKeys]);
+    }, [onSelectTool, settings.toolKeys, settings.toolEnabled]);
 
     useEffect(() => {
         let dragging = false;

@@ -4,6 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { parseTotoQuickEntry } from "./toto-quick-entry";
+import { toolCloseCoordinator } from "./tool-close";
 import jsonIcon from "../assets/icons/json/64x64.png";
 import totoIcon from "../assets/icons/toto/64x64.png";
 import designIcon from "../assets/icons/design/64x64.png";
@@ -20,6 +21,8 @@ export interface AppSettings {
     returnToLauncherOnToolClose: boolean;
     launcherTimeoutMilliseconds: number;
     leaderShortcut: string;
+    toolOrder: string[];
+    toolEnabled: Record<string, boolean>;
     toolKeys: Record<string, string>;
     toolGlobalShortcuts: Record<string, string>;
     toolSettings: Record<string, Record<string, unknown>>;
@@ -78,6 +81,8 @@ export const defaultAppSettings: AppSettings = {
     returnToLauncherOnToolClose: false,
     launcherTimeoutMilliseconds: 2000,
     leaderShortcut: "Ctrl+Alt+Space",
+    toolOrder: [],
+    toolEnabled: {},
     toolKeys: {
         json: "J",
         toto: "T",
@@ -127,6 +132,14 @@ export async function saveAppSettings(settings: AppSettings): Promise<void> {
     } else {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings, null, 2));
     }
+}
+
+export async function setToolEnabled(id: string, enabled: boolean): Promise<AppSettings> {
+    if (isTauri()) return invoke<AppSettings>("set_tool_enabled", { id, enabled });
+    const settings = await loadAppSettings();
+    const next = { ...settings, toolEnabled: { ...settings.toolEnabled, [id]: enabled } };
+    await saveAppSettings(next);
+    return next;
 }
 
 export async function chooseDataRoot(): Promise<string | null> {
@@ -445,6 +458,7 @@ export async function openToolWindow(
 }
 
 export async function closeCurrentToolWindow(): Promise<void> {
+    if (!await toolCloseCoordinator.prepare("window")) return;
     if (!isTauri()) {
         window.close();
         return;
@@ -501,18 +515,11 @@ async function openTauriWindow(label: string, url: string, title: string) {
             console.error("无法设置工具窗口图标", error);
         }
     }
-    if (label === "toto" || (label.startsWith("tool-") && label !== "tool-json")) {
+    if (label === "toto" || label.startsWith("tool-")) {
         await webviewWindow.onCloseRequested((event) => {
             event.preventDefault();
-            // This listener runs in the window that created the child, so
-            // getCurrentWindow() would identify the opener, not the child.
-            void invoke("close_window_command", { label }).catch((reason: unknown) => console.error(reason));
-        });
-    }
-    if (label === "tool-json" && isTauri()) {
-        await webviewWindow.onCloseRequested((event) => {
-            event.preventDefault();
-            void invoke("close_window_command", { label }).catch((reason: unknown) => console.error(reason));
+            // The child owns its guard and must decide whether closing is safe.
+            void webviewWindow.emit("app:request-tool-window-close").catch((reason: unknown) => console.error(reason));
         });
     }
     if (rememberedPosition?.maximized || (!rememberedPosition && jsonSettings?.openMaximized === true)) await webviewWindow.maximize();

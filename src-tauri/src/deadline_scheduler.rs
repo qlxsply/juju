@@ -99,6 +99,37 @@ impl DeadlineScheduler {
         wake.notify_one();
         Ok(removed)
     }
+
+    /// Remove every pending task owned by an exact namespace.
+    #[allow(dead_code)]
+    pub fn cancel_namespace(&self, namespace: &str) -> Result<usize, String> {
+        let (lock, wake) = &*self.shared;
+        let mut queue = lock.lock().map_err(|_| "定时调度器不可用。".to_string())?;
+        let before = queue.tasks.len();
+        queue.tasks.retain(|(owner, _), _| owner != namespace);
+        let removed = before - queue.tasks.len();
+        wake.notify_one();
+        Ok(removed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DeadlineScheduler;
+    use chrono::{Duration, Utc};
+
+    #[test]
+    fn cancel_namespace_only_removes_exact_owner_tasks() {
+        let scheduler = DeadlineScheduler::new();
+        let future = Utc::now() + Duration::hours(1);
+        scheduler.schedule(future, "toto.item", "1", |_| {}).unwrap();
+        scheduler.schedule(future, "toto.item", "2", |_| {}).unwrap();
+        scheduler.schedule(future, "toto.retry", "1", |_| {}).unwrap();
+        assert_eq!(scheduler.cancel_namespace("toto.item").unwrap(), 2);
+        assert!(!scheduler.cancel("toto.item", "1").unwrap());
+        assert!(scheduler.cancel("toto.retry", "1").unwrap());
+        assert_eq!(scheduler.cancel_namespace("toto.item").unwrap(), 0);
+    }
 }
 
 fn run(shared: Arc<(Mutex<Queue>, Condvar)>) {

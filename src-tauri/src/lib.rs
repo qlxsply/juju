@@ -6,6 +6,9 @@ mod reminder_queue;
 mod scheduler;
 mod settings;
 mod toto;
+mod tool_close;
+mod tool_execution;
+mod tool_registry;
 
 use chrono::{Local, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Utc};
 use deadline_scheduler::DeadlineScheduler;
@@ -39,8 +42,19 @@ struct WindowPosition {
 struct WindowPositionStore(Arc<Mutex<HashMap<String, WindowPosition>>>);
 static TOTO_SYNC_LOCK: Mutex<()> = Mutex::new(());
 static DAILY_REVIEW_LOCK: Mutex<()> = Mutex::new(());
+static SETTINGS_TRANSACTION_LOCK: Mutex<()> = Mutex::new(());
 #[derive(Default)]
 struct ReminderWindows(Mutex<HashMap<String, usize>>);
+
+#[tauri::command]
+fn complete_tool_close_check(
+    window: tauri::WebviewWindow,
+    state: State<'_, tool_close::ToolCloseChecks>,
+    request_id: String,
+    allowed: bool,
+) -> Result<(), String> {
+    state.respond(&request_id, window.label(), allowed)
+}
 
 fn next_reminder_slot(slots: &HashMap<String, usize>) -> usize {
     (0..4)
@@ -106,6 +120,7 @@ fn show_toto_reminder(app: &AppHandle, id: &str) -> Result<(), String> {
 }
 
 fn queue_reminder_delivery(app: &AppHandle, id: &str, delay_seconds: i64) -> Result<(), String> {
+    let Some(epoch) = app.state::<tool_execution::ToolExecutionGate>().epoch()? else { return Ok(()); };
     let scheduler = app.state::<DeadlineScheduler>();
     let app = app.clone();
     scheduler.schedule(
@@ -113,6 +128,8 @@ fn queue_reminder_delivery(app: &AppHandle, id: &str, delay_seconds: i64) -> Res
         "toto.delivery",
         id,
         move |id| {
+            let gate = app.state::<tool_execution::ToolExecutionGate>();
+            let Ok(Some(_lease)) = gate.enter(epoch) else { return; };
             let result = toto::load_items(&app).and_then(|items| {
                 if items
                     .iter()
@@ -143,6 +160,7 @@ fn queue_reminder_delivery(app: &AppHandle, id: &str, delay_seconds: i64) -> Res
 }
 
 fn retry_toto_item(app: &AppHandle, id: &str) {
+    let Ok(Some(epoch)) = app.state::<tool_execution::ToolExecutionGate>().epoch() else { return; };
     let scheduler = app.state::<DeadlineScheduler>();
     let app = app.clone();
     if let Err(error) = scheduler.schedule(
@@ -150,6 +168,8 @@ fn retry_toto_item(app: &AppHandle, id: &str) {
         "toto.retry",
         id,
         move |id| {
+            let gate = app.state::<tool_execution::ToolExecutionGate>();
+            let Ok(Some(_lease)) = gate.enter(epoch) else { return; };
             let Ok(_guard) = TOTO_SYNC_LOCK.lock() else {
                 return;
             };
@@ -174,6 +194,7 @@ fn retry_toto_item(app: &AppHandle, id: &str) {
 }
 
 fn schedule_toto_item(app: &AppHandle, item: &TotoItem) -> Result<(), String> {
+    let Some(epoch) = app.state::<tool_execution::ToolExecutionGate>().epoch()? else { return Ok(()); };
     let scheduler = app.state::<DeadlineScheduler>();
     scheduler.cancel("toto.item", &item.id)?;
     if item.reminder_status != "未提醒" {
@@ -192,6 +213,8 @@ fn schedule_toto_item(app: &AppHandle, item: &TotoItem) -> Result<(), String> {
     let app = app.clone();
     let expected = value.to_owned();
     scheduler.schedule(at, "toto.item", &item.id, move |id| {
+        let gate = app.state::<tool_execution::ToolExecutionGate>();
+        let Ok(Some(_lease)) = gate.enter(epoch) else { return; };
         let Ok(_guard) = TOTO_SYNC_LOCK.lock() else {
             return;
         };
@@ -242,6 +265,7 @@ fn sync_reminder_window(app: &AppHandle, id: &str, pending: bool) {
 }
 
 fn watch_toto_items(app: &AppHandle) -> Result<(), String> {
+    let Some(epoch) = app.state::<tool_execution::ToolExecutionGate>().epoch()? else { return Ok(()); };
     let path = toto::items_path(app)?;
     let metadata = std::fs::metadata(&path).map_err(|error| error.to_string())?;
     let initial = toto::load_items(app)?;
@@ -254,6 +278,8 @@ fn watch_toto_items(app: &AppHandle) -> Result<(), String> {
         app.clone(),
         Duration::from_secs(3),
         move |app| {
+            let gate = app.state::<tool_execution::ToolExecutionGate>();
+            let Ok(Some(_lease)) = gate.enter(epoch) else { return; };
             let Ok(_guard) = TOTO_SYNC_LOCK.lock() else {
                 return;
             };
@@ -304,6 +330,7 @@ fn watch_toto_items(app: &AppHandle) -> Result<(), String> {
 }
 
 fn schedule_daily_reviews(app: &AppHandle) -> Result<(), String> {
+    let Some(epoch) = app.state::<tool_execution::ToolExecutionGate>().epoch()? else { return Ok(()); };
     let settings = toto::load_settings(app)?;
     let now = Local::now();
     let scheduler = app.state::<DeadlineScheduler>();
@@ -333,6 +360,8 @@ fn schedule_daily_reviews(app: &AppHandle) -> Result<(), String> {
             .with_timezone(&Utc);
         let app = app.clone();
         scheduler.schedule(at, "toto.daily", id, move |_| {
+            let gate = app.state::<tool_execution::ToolExecutionGate>();
+            let Ok(Some(_lease)) = gate.enter(epoch) else { return; };
             dispatch_daily_reviews(&app);
             if let Err(error) = schedule_daily_reviews(&app) {
                 log::warn!("Could not schedule Toto daily reviews: {error}");
@@ -384,12 +413,17 @@ fn dispatch_daily_reviews(app: &AppHandle) {
         log::warn!("Could not deliver Toto daily review: {error}");
     }
     if !matches!(result, Ok(false)) {
+        let Ok(Some(epoch)) = app.state::<tool_execution::ToolExecutionGate>().epoch() else { return; };
         let handle = app.clone();
         if let Err(error) = app.state::<DeadlineScheduler>().schedule(
             Utc::now() + chrono::Duration::seconds(30),
             "toto.daily",
             "delivery-retry",
-            move |_| dispatch_daily_reviews(&handle),
+            move |_| {
+                let gate = handle.state::<tool_execution::ToolExecutionGate>();
+                let Ok(Some(_lease)) = gate.enter(epoch) else { return; };
+                dispatch_daily_reviews(&handle);
+            },
         ) {
             log::warn!("Could not retry Toto daily review: {error}");
         }
@@ -397,11 +431,176 @@ fn dispatch_daily_reviews(app: &AppHandle) {
 }
 
 fn queue_daily_review_check(app: &AppHandle) -> Result<(), String> {
+    let Some(epoch) = app.state::<tool_execution::ToolExecutionGate>().epoch()? else { return Ok(()); };
     let handle = app.clone();
     app.state::<DeadlineScheduler>()
         .schedule(Utc::now(), "toto.daily", "check", move |_| {
+            let gate = handle.state::<tool_execution::ToolExecutionGate>();
+            let Ok(Some(_lease)) = gate.enter(epoch) else { return; };
             dispatch_daily_reviews(&handle);
         })
+}
+
+fn start_toto_background(app: &AppHandle, strict: bool) -> Result<(), String> {
+    app.state::<tool_execution::ToolExecutionGate>().enable()?;
+    toto::load_items(app)?;
+    toto::reconcile_active_history(app)?;
+    toto::archive_history(app)?;
+    for item in toto::load_items(app)? {
+        if let Err(error) = schedule_toto_item(app, &item) {
+            if strict { return Err(error); }
+            log::warn!("Could not schedule Toto item {}: {error}", item.id);
+        }
+        if item.reminder_status == "待确认" {
+            if let Err(error) = queue_reminder_delivery(app, &item.id, 0) {
+                if strict { return Err(error); }
+                log::warn!("Could not restore Toto reminder {}: {error}", item.id);
+            }
+        }
+    }
+    watch_toto_items(app)?;
+    if let Err(error) = schedule_daily_reviews(app) {
+        if strict { return Err(error); }
+        log::warn!("Could not schedule Toto daily reviews: {error}");
+    }
+    if let Err(error) = queue_daily_review_check(app) {
+        if strict { return Err(error); }
+        log::warn!("Could not check missed Toto daily reviews: {error}");
+    }
+    Ok(())
+}
+
+fn stop_toto_background(app: &AppHandle) -> Result<(), String> {
+    app.state::<tool_execution::ToolExecutionGate>().disable()?;
+    app.state::<TaskScheduler>().cancel("toto-file-watch")?;
+    for namespace in ["toto.item", "toto.retry", "toto.delivery", "toto.daily"] {
+        app.state::<DeadlineScheduler>().cancel_namespace(namespace)?;
+    }
+    Ok(())
+}
+
+fn tool_window_labels(app: &AppHandle, id: &str) -> Vec<String> {
+    let primary = format!("tool-{id}");
+    let tool = tool_registry::get(id);
+    let mut labels: Vec<_> = app.webview_windows().keys()
+        .filter(|label| label.as_str() == primary || tool.is_some_and(|tool| (tool.owns_extra_window)(label)))
+        .cloned().collect();
+    labels.sort();
+    labels
+}
+
+struct CloseWindowState {
+    visible: bool,
+    minimized: bool,
+    focused: bool,
+}
+
+fn capture_close_window_state(app: &AppHandle, label: &str) -> Result<CloseWindowState, String> {
+    let window = app.get_webview_window(label).ok_or_else(|| format!("窗口不存在：{label}"))?;
+    Ok(CloseWindowState {
+        visible: window.is_visible().map_err(|error| error.to_string())?,
+        minimized: window.is_minimized().map_err(|error| error.to_string())?,
+        focused: window.is_focused().map_err(|error| error.to_string())?,
+    })
+}
+
+fn restore_close_window_state(app: &AppHandle, label: &str, state: &CloseWindowState) -> Result<(), String> {
+    let window = app.get_webview_window(label).ok_or_else(|| format!("窗口已不存在：{label}"))?;
+    if !state.visible {
+        return window.hide().map_err(|error| error.to_string());
+    }
+    window.show().map_err(|error| error.to_string())?;
+    if state.minimized {
+        window.minimize().map_err(|error| error.to_string())?;
+    } else {
+        window.unminimize().map_err(|error| error.to_string())?;
+        if state.focused {
+            window.set_focus().map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSettings, String> {
+    let tool = tool_registry::get(id).ok_or("未知工具。")?;
+    let checks = app.state::<tool_close::ToolCloseChecks>();
+    if !checks.begin_exit() { return Err("另一个关闭或停用操作正在进行。".into()); }
+    let _ = app.emit("app:exit-check-started", ());
+    let result = (|| {
+        let _settings_guard = SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请稍后重试。")?;
+        let previous = load_app_settings(app.clone())?;
+        if previous.tool_enabled.get(id).copied().unwrap_or(true) == enabled { return Ok(previous); }
+        let labels = tool_window_labels(app, id);
+        let mut window_states = HashMap::new();
+        if !enabled {
+            for label in &labels {
+                window_states.insert(label.clone(), capture_close_window_state(app, label)?);
+            }
+            for label in &labels {
+                if !checks.check_window(app, label, "disable")? {
+                    return Err("工具关闭已取消，请处理未保存的内容后重试。".into());
+                }
+            }
+            if tool_window_labels(app, id) != labels {
+                return Err("工具窗口在关闭检查期间发生变化，请重试。".into());
+            }
+        }
+        let mut next = previous.clone();
+        next.tool_enabled.insert(id.into(), enabled);
+        let shortcuts = app.state::<LauncherShortcutStatus>();
+        if !enabled && let Some(stop) = tool.stop {
+            if let Err(error) = stop(app) {
+                return match tool.start.map(|start| start(app, false)) {
+                    Some(Err(rollback)) => Err(format!("{error}；恢复工具失败：{rollback}")),
+                    _ => Err(error),
+                };
+            }
+            if tool_window_labels(app, id) != labels {
+                if let Some(start) = tool.start { start(app, false)?; }
+                return Err("工具窗口在停止后台任务期间发生变化，请重试。".into());
+            }
+        }
+        let apply = (|| {
+            sync_tool_shortcuts(app, &shortcuts, active_tool_shortcuts(&next.tool_global_shortcuts, &next.tool_enabled))?;
+            AppSettings::save(app, &next)?;
+            if enabled && let Some(start) = tool.start { start(app, true)?; }
+            if !enabled {
+                tool_close::destroy_in_order(
+                    &labels,
+                    |label| {
+                        let window = app.get_webview_window(label).ok_or_else(|| "窗口已不存在。".to_string())?;
+                        window.destroy().map_err(|error| error.to_string())
+                    },
+                    |label| {
+                        let state = window_states.get(label).ok_or("未记录窗口状态。")?;
+                        restore_close_window_state(app, label, state)
+                    },
+                )?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = apply {
+            let mut failures = Vec::new();
+            if enabled && let Some(stop) = tool.stop && let Err(reason) = stop(app) { failures.push(reason); }
+            if let Err(reason) = AppSettings::save(app, &previous) { failures.push(reason); }
+            if let Err(reason) = sync_tool_shortcuts(app, &shortcuts, active_tool_shortcuts(&previous.tool_global_shortcuts, &previous.tool_enabled)) { failures.push(reason); }
+            if !enabled && let Some(start) = tool.start && let Err(reason) = start(app, false) { failures.push(reason); }
+            return if failures.is_empty() { Err(error) } else {
+                Err(format!("{error}；回滚失败：{}", failures.join("；")))
+            };
+        }
+        let _ = app.emit("app:settings-changed", next.clone());
+        Ok(next)
+    })();
+    let _ = app.emit("app:exit-check-cancelled", ());
+    checks.end_exit();
+    result
+}
+
+#[tauri::command]
+async fn set_tool_enabled(app: AppHandle, id: String, enabled: bool) -> Result<AppSettings, String> {
+    tauri::async_runtime::spawn_blocking(move || change_tool_enabled(&app, &id, enabled))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -468,9 +667,12 @@ fn load_app_settings(app: AppHandle) -> Result<AppSettings, String> {
 fn save_app_settings(
     app: AppHandle,
     status: State<'_, LauncherShortcutStatus>,
-    settings: AppSettings,
+    mut settings: AppSettings,
 ) -> Result<(), String> {
+    let _settings_guard = SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请稍后重试。")?;
     let previous = load_app_settings(app.clone())?;
+    // Lifecycle changes must go through set_tool_enabled, never a stale settings form.
+    settings.tool_enabled = previous.tool_enabled.clone();
     let previous_registered = status
         .launcher
         .lock()
@@ -481,7 +683,7 @@ fn save_app_settings(
         .lock()
         .map_err(|_| "快捷键状态不可用。".to_string())?
         .clone();
-    let next_tools = active_tool_shortcuts(&settings.tool_global_shortcuts);
+    let next_tools = active_tool_shortcuts(&settings.tool_global_shortcuts, &settings.tool_enabled);
     let next_launcher = normalize_shortcut(&settings.leader_shortcut);
     let shortcut_changed = normalize_shortcut(&previous.leader_shortcut) != next_launcher;
     let should_register = shortcut_changed || previous_registered.is_none();
@@ -559,11 +761,12 @@ fn cancel_scheduled_task(
     scheduler.cancel(&task_id)
 }
 
-fn active_tool_shortcuts(shortcuts: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+fn active_tool_shortcuts(shortcuts: &BTreeMap<String, String>, enabled: &BTreeMap<String, bool>) -> BTreeMap<String, String> {
     shortcuts
         .iter()
-        .filter(|(_, shortcut)| {
-            !shortcut.trim().is_empty() && !shortcut.eq_ignore_ascii_case("None")
+        .filter(|(tool, shortcut)| {
+            enabled.get(*tool).copied().unwrap_or(true)
+                && !shortcut.trim().is_empty() && !shortcut.eq_ignore_ascii_case("None")
         })
         .map(|(tool, shortcut)| (tool.clone(), normalize_shortcut(shortcut)))
         .collect()
@@ -1107,14 +1310,71 @@ fn open_data_directory(app: AppHandle, path: String) -> Result<(), String> {
 }
 
 fn exit_app(app: &AppHandle) {
-    match AppSettings::apply_pending_data_root(app) {
-        Ok(()) => app.exit(0),
-        Err(error) => {
-            log::error!("Could not apply pending data root: {error}");
-            let _ = app.emit("app:storage-error", error);
-            show_main(app);
-            let _ = request_settings_window(app);
+    if !app.state::<tool_close::ToolCloseChecks>().begin_exit() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _ = app.emit("app:exit-check-started", ());
+        let mut labels: Vec<_> = app.webview_windows().keys()
+            .filter(|label| label.as_str() != "main" && label.as_str() != "settings")
+            .cloned().collect();
+        labels.sort();
+        let checks = app.state::<tool_close::ToolCloseChecks>();
+        let mut error = None;
+        let mut allowed = true;
+        for label in &labels {
+            match checks.check_window(&app, label, "exit") {
+                Ok(true) => {}
+                Ok(false) => { allowed = false; break; }
+                Err(reason) => { error = Some(reason); allowed = false; break; }
+            }
         }
+        if allowed {
+            let mut current: Vec<_> = app.webview_windows().keys()
+                .filter(|label| label.as_str() != "main" && label.as_str() != "settings")
+                .cloned().collect();
+            current.sort();
+            if current != labels {
+                error = Some("退出检查期间工具窗口发生变化，请重新退出。".into());
+                allowed = false;
+            }
+        }
+        if allowed {
+            if let Err(reason) = AppSettings::apply_pending_data_root(&app) {
+                error = Some(reason);
+                allowed = false;
+            }
+        }
+        if allowed {
+            app.exit(0);
+        } else {
+            let _ = app.emit("app:exit-check-cancelled", ());
+            checks.end_exit();
+            if let Some(reason) = error {
+                log::error!("Could not exit Juju: {reason}");
+                let _ = app.emit("app:storage-error", reason);
+                show_main(&app);
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tool_activation_tests {
+    use super::active_tool_shortcuts;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn disabled_tools_do_not_register_shortcuts_and_others_default_enabled() {
+        let shortcuts = BTreeMap::from([
+            ("toto".to_string(), "Alt+T".to_string()),
+            ("json".to_string(), "Alt+J".to_string()),
+        ]);
+        let enabled = BTreeMap::from([("toto".to_string(), false)]);
+        let active = active_tool_shortcuts(&shortcuts, &enabled);
+        assert!(!active.contains_key("toto"));
+        assert_eq!(active.get("json").map(String::as_str), Some("Alt+J"));
     }
 }
 
@@ -1189,6 +1449,7 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
+                    if app.state::<tool_close::ToolCloseChecks>().is_busy() { return; }
                     if event.state() == ShortcutState::Pressed {
                         let shortcut = shortcut.to_string();
                         let status = app.try_state::<LauncherShortcutStatus>();
@@ -1228,6 +1489,8 @@ pub fn run() {
         .manage(TaskScheduler::default())
         .manage(DeadlineScheduler::new())
         .manage(ReminderWindows::default())
+        .manage(tool_close::ToolCloseChecks::default())
+        .manage(tool_execution::ToolExecutionGate::default())
         .invoke_handler(tauri::generate_handler![
             holidays::holiday_snapshot,
             holidays::holiday_set_overrides,
@@ -1237,6 +1500,7 @@ pub fn run() {
             open_data_directory,
             load_app_settings,
             save_app_settings,
+            set_tool_enabled,
             schedule_demo_task,
             cancel_scheduled_task,
             hide_main_window,
@@ -1244,6 +1508,7 @@ pub fn run() {
             open_settings_window_command,
             navigate_settings_window,
             close_window_command,
+            complete_tool_close_check,
             get_window_position,
             remember_window_position,
             load_toto_items,
@@ -1319,25 +1584,10 @@ pub fn run() {
                         .insert("toto".into(), hotkey.clone());
                 }
             }
-            toto::load_items(&app.handle().clone()).map_err(std::io::Error::other)?;
-            toto::reconcile_active_history(app.handle()).map_err(std::io::Error::other)?;
-            toto::archive_history(&app.handle().clone()).map_err(std::io::Error::other)?;
-            for item in toto::load_items(app.handle()).map_err(std::io::Error::other)? {
-                if let Err(error) = schedule_toto_item(app.handle(), &item) {
-                    log::warn!("Could not schedule Toto item {}: {error}", item.id);
+            for tool in tool_registry::TOOLS {
+                if settings.tool_enabled.get(tool.id).copied().unwrap_or(true) {
+                    if let Some(start) = tool.start { start(app.handle(), false).map_err(std::io::Error::other)?; }
                 }
-                if item.reminder_status == "待确认" {
-                    if let Err(error) = queue_reminder_delivery(app.handle(), &item.id, 0) {
-                        log::warn!("Could not restore Toto reminder {}: {error}", item.id);
-                    }
-                }
-            }
-            watch_toto_items(app.handle()).map_err(std::io::Error::other)?;
-            if let Err(error) = schedule_daily_reviews(app.handle()) {
-                log::warn!("Could not schedule Toto daily reviews: {error}");
-            }
-            if let Err(error) = queue_daily_review_check(app.handle()) {
-                log::warn!("Could not check missed Toto daily reviews: {error}");
             }
             let autostart = app.autolaunch();
             let autostart_enabled = autostart.is_enabled().map_err(std::io::Error::other)?;
@@ -1362,7 +1612,7 @@ pub fn run() {
             if let Err(error) = sync_tool_shortcuts(
                 &app.handle().clone(),
                 &app.state::<LauncherShortcutStatus>(),
-                active_tool_shortcuts(&settings.tool_global_shortcuts),
+                active_tool_shortcuts(&settings.tool_global_shortcuts, &settings.tool_enabled),
             ) {
                 log::warn!("Could not register one or more tool shortcuts: {error}");
             }

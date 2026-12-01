@@ -38,6 +38,7 @@ import {
     openDataDirectory,
     loadTotoDefaultRemindMinutes,
     saveAppSettings,
+    setToolEnabled,
     saveTotoDefaultRemindMinutes,
     setStartAtLogin,
     type TotoToolSettings,
@@ -49,6 +50,7 @@ import { useThemeStore } from "../../design-system/theme-store";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
 import { useWindowEscape } from "../../hooks/useWindowEscape";
 import { HolidaySettingsPage } from "./HolidaySettingsPage";
+import { ToolOrderSettings } from "./ToolOrderSettings";
 
 type PageId =
     | "general"
@@ -639,6 +641,7 @@ export function SettingsPage({
         }
         if (page === "display") {
             return (
+                <>
                 <SettingsSection title="外观与布局">
                     <SettingRow kind="select" label="应用主题">
                         <JuSelect
@@ -672,6 +675,16 @@ export function SettingsPage({
                         />
                     </SettingRow>
                 </SettingsSection>
+                <SettingsSection title="工具管理">
+                    <ToolOrderSettings order={settings.toolOrder ?? []} enabled={settings.toolEnabled ?? {}}
+                        onChange={(toolOrder) => commit({ ...settings, toolOrder })}
+                        onToggle={async (id, enabled) => {
+                            setError("");
+                            try { onSettingsChanged(await setToolEnabled(id, enabled)); }
+                            catch (reason) { setError(String(reason)); }
+                        }} />
+                </SettingsSection>
+                </>
             );
         }
         if (page === "updates") {
