@@ -67,6 +67,7 @@ import { totoPlanLevel } from "./components/tools/toto-plan-time";
 import { useWindowDrag } from "./hooks/useWindowDrag";
 import {
     chooseDataRoot,
+    checkForUpdates,
     isTauri,
     hideMainWindow,
     loadAppSettings,
@@ -187,6 +188,27 @@ function AppContent() {
     const closingRef = useRef(false);
     const [appSettings, setAppSettings] =
         useState<AppSettings>(defaultAppSettings);
+
+    useEffect(() => {
+        if (!isTauri() || nativeLabel !== "main") return;
+        let active = true;
+        let checking = false;
+        const check = () => {
+            if (checking) return;
+            const lastCheck = Number(localStorage.getItem("juju-last-update-check") ?? 0);
+            if (Number.isFinite(lastCheck) && Date.now() - lastCheck < 24 * 60 * 60 * 1000) return;
+            checking = true;
+            void checkForUpdates().then((update) => {
+                if (!active) return;
+                localStorage.setItem("juju-last-update-check", String(Date.now()));
+                if (update) setNotice((previous) => previous || `发现新版本 v${update.version}，请在“更新与版本”中查看。`);
+            }).catch((error: unknown) => console.warn("自动检查更新失败：", error))
+                .finally(() => { checking = false; });
+        };
+        const timer = window.setTimeout(check, 5000);
+        const interval = window.setInterval(check, 60 * 60 * 1000);
+        return () => { active = false; window.clearTimeout(timer); window.clearInterval(interval); };
+    }, [nativeLabel]);
 
     useEffect(() => {
         if (!isTauri()) return;

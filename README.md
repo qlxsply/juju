@@ -2,7 +2,7 @@
 
 juju 是一个面向 Windows 的开源桌面工具箱。它提供一个可用键盘操作的启动器，把常用工具集中在独立窗口中；数据保存在本机，方便查看和备份。
 
-> **项目状态：**当前已提供 JSON 格式化和 ToTo 日程的主要功能。EchoHttp、Kairos、MySQL Schema 是占位入口；设计系统工作台用于展示界面组件。安装器和发布流程仍在完善，**应用内自动更新尚未实现**。请以实际 Release 中提供的文件为准。
+> **项目状态：**当前已提供 JSON 格式化和 ToTo 日程的主要功能。EchoHttp、Kairos、MySQL Schema 是占位入口；设计系统工作台用于展示界面组件。应用内更新和安装器发布流程已接入，但尚未完成真实 Release 及跨版本 Windows 桌面验收；请以实际 Release 中提供的文件为准。
 
 ## 一、使用 juju
 
@@ -27,10 +27,10 @@ juju 是一个面向 Windows 的开源桌面工具箱。它提供一个可用键
 
 1. 打开 [GitHub Releases](https://github.com/qlxsply/juju/releases)，选择需要的正式版本。
 2. 若该版本提供 `*_x64-setup.exe`，下载并运行安装程序，按向导选择安装目录。缺少 WebView2 时先安装 Runtime，再重新运行安装程序。
-3. 若 Release 只有 `juju.exe`，它是独立程序而非安装包：下载后直接运行，Windows 可能提示确认来源。**当前 GitHub 工作流发布的是独立 EXE**，不保证每个版本都提供安装包。
+3. 若 Release 只有 `juju.exe`，它是独立程序而非安装包：下载后直接运行，Windows 可能提示确认来源。更新后的 GitHub 工作流计划生成带更新签名的安装包草稿；此流程尚未实际发布验证，以 Release 中实际提供的文件为准。
 4. 初次运行后，可从启动器进入工具；安装版还可使用安装过程创建的桌面或开始菜单快捷方式。
 
-当前安装器仅完成部分本地验证：默认安装目录可能与应用数据目录重合，卸载时的“删除应用数据”保护尚未实现。使用安装器前建议手动选择与 `%LOCALAPPDATA%\juju` 不同的程序目录，**卸载时不要选择删除应用数据**，并提前备份重要文件。自动更新尚不可用，请自行查看 Releases 并确认新版本发布说明。
+当前安装器仅完成部分本地验证：默认安装目录可能与应用数据目录重合，卸载时的“删除应用数据”保护尚未实现。使用安装器前建议手动选择与 `%LOCALAPPDATA%\juju` 不同的程序目录，**卸载时不要选择删除应用数据**，并提前备份重要文件。应用可自动或手动检查更新；在“更新与版本”检查到新版后，可选择“下载并安装”。更新会验证签名并在安装前检查工具窗口，但完整跨版本升级仍待验收。
 
 ### 日常使用
 
@@ -127,6 +127,7 @@ pnpm build
 pnpm rust:check
 cargo test --manifest-path src-tauri/Cargo.toml --lib -j 1
 node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs
+node --test scripts/create-update-manifest.test.mjs
 ```
 
 可另运行 `pnpm format:check` 和 `pnpm rust:fmt:check` 检查格式；仓库既有格式问题应与本次修改区分。构建可能提示较大的前端分块，这不是安装包生成成功的证明。
@@ -142,9 +143,19 @@ pnpm exec tauri build --bundles nsis --target x86_64-pc-windows-msvc
 ```
 
 - 第一条命令输出 `artifacts/juju.exe`。
-- 第二条命令通常输出到 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`，文件名含版本和 `x64-setup.exe`；以命令实际输出为准。它与 GitHub 工作流共享项目的 Tauri/前端配置，但**当前工作流仍只发布独立 EXE**。
+- 第二条命令通常输出到 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`，文件名含版本和 `x64-setup.exe`；以命令实际输出为准。GitHub 工作流使用同一安装器配置并额外生成更新签名；新流程尚未实际发布验证。
 - 本地安装器使用当前源码配置的版本，不会自动从 Git tag 修改版本。默认未签名；不要把它误认为官方签名更新包。由于当前安装器的卸载数据保护尚未完成，测试请使用独立测试账户或虚拟机，并先备份数据。
 - `pnpm tauri:build` 也使用 `--no-bundle`，不会生成安装包。
+
+### GitHub 发布签名
+
+推送 `juju_vx.y.z` tag 会触发 Windows 安装包构建，并创建 Release 草稿；发布工作流使用 `production` 环境中的 `RELEASE_SIGNING_PRIVATE_KEY` 作为 Tauri 签名私钥。如果生成密钥时设置了密码，还需设置 `RELEASE_SIGNING_PRIVATE_KEY_PASSWORD`；无密码时可不设置。私钥不能提交到仓库或发送给其他人，应另行安全备份。
+
+客户端的 Tauri 更新公钥来自仓库根目录的 `juju.key.pub`：应用构建时嵌入该文件，发布前的签名验证也使用同一文件。替换该文件并提交后，后续构建会使用新公钥；GitHub `production` 环境中的私钥也必须与之匹配，否则发布校验失败。
+
+**更换密钥不会改变已安装客户端的信任公钥。** 已发布的客户端无法仅因为仓库文件被替换，就接受新私钥签名的更新。要平滑轮换，需要提前设计由旧密钥授权的过渡版本或提供手动安装新版本的方式；私钥丢失后无法用原信任链向旧客户端推送新密钥。不要将公钥设计为可由网络或普通本地文件直接替换的运行时配置。
+
+Tauri 更新签名不同于 Windows Authenticode 代码签名。此发布链路尚需真实 GitHub Release 和 Windows 升级验证；草稿不会供正式用户更新。
 
 ## 三、参与开发
 

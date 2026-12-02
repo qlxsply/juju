@@ -10,6 +10,7 @@ mod tool_close;
 mod tool_execution;
 mod logging;
 mod tool_registry;
+mod update_check;
 
 use chrono::{Local, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Utc};
 use deadline_scheduler::DeadlineScheduler;
@@ -1310,6 +1311,28 @@ fn open_data_directory(app: AppHandle, path: String) -> Result<(), String> {
     }
 }
 
+fn active_tool_window_labels(app: &AppHandle) -> Vec<String> {
+    let mut labels: Vec<_> = app.webview_windows().keys()
+        .filter(|label| label.as_str() != "main" && label.as_str() != "settings")
+        .cloned().collect();
+    labels.sort();
+    labels
+}
+
+fn prepare_tool_windows_for_exit(app: &AppHandle) -> Result<bool, String> {
+    let labels = active_tool_window_labels(app);
+    let checks = app.state::<tool_close::ToolCloseChecks>();
+    if !tool_close::check_in_order(
+        &labels,
+        |label| checks.check_window(app, label, "exit"),
+        || active_tool_window_labels(app),
+    )? {
+        return Ok(false);
+    }
+    AppSettings::apply_pending_data_root(app)?;
+    Ok(true)
+}
+
 fn exit_app(app: &AppHandle) {
     if !app.state::<tool_close::ToolCloseChecks>().begin_exit() {
         return;
@@ -1317,42 +1340,14 @@ fn exit_app(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let _ = app.emit("app:exit-check-started", ());
-        let mut labels: Vec<_> = app.webview_windows().keys()
-            .filter(|label| label.as_str() != "main" && label.as_str() != "settings")
-            .cloned().collect();
-        labels.sort();
         let checks = app.state::<tool_close::ToolCloseChecks>();
-        let mut error = None;
-        let mut allowed = true;
-        for label in &labels {
-            match checks.check_window(&app, label, "exit") {
-                Ok(true) => {}
-                Ok(false) => { allowed = false; break; }
-                Err(reason) => { error = Some(reason); allowed = false; break; }
-            }
-        }
-        if allowed {
-            let mut current: Vec<_> = app.webview_windows().keys()
-                .filter(|label| label.as_str() != "main" && label.as_str() != "settings")
-                .cloned().collect();
-            current.sort();
-            if current != labels {
-                error = Some("退出检查期间工具窗口发生变化，请重新退出。".into());
-                allowed = false;
-            }
-        }
-        if allowed {
-            if let Err(reason) = AppSettings::apply_pending_data_root(&app) {
-                error = Some(reason);
-                allowed = false;
-            }
-        }
-        if allowed {
+        let result = prepare_tool_windows_for_exit(&app);
+        if matches!(result, Ok(true)) {
             app.exit(0);
         } else {
             let _ = app.emit("app:exit-check-cancelled", ());
             checks.end_exit();
-            if let Some(reason) = error {
+            if let Err(reason) = result {
                 log::error!("Could not exit juju: {reason}");
                 let _ = app.emit("app:storage-error", reason);
                 show_main(&app);
@@ -1443,6 +1438,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().pubkey(update_check::public_key()).build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -1487,7 +1483,10 @@ pub fn run() {
         .manage(ReminderWindows::default())
         .manage(tool_close::ToolCloseChecks::default())
         .manage(tool_execution::ToolExecutionGate::default())
+        .manage(update_check::UpdateOperation::default())
         .invoke_handler(tauri::generate_handler![
+            update_check::check_for_updates,
+            update_check::install_update,
             logging::open_log_directory,
             holidays::holiday_snapshot,
             holidays::holiday_set_overrides,

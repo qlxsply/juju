@@ -6,6 +6,23 @@ use tauri::{AppHandle, Emitter, Manager};
 
 type Pending = HashMap<String, (String, mpsc::Sender<bool>)>;
 
+/// All windows must agree and the observed window set must remain stable.
+pub fn check_in_order(
+    labels: &[String],
+    mut check: impl FnMut(&str) -> Result<bool, String>,
+    current_labels: impl FnOnce() -> Vec<String>,
+) -> Result<bool, String> {
+    for label in labels {
+        if !check(label)? {
+            return Ok(false);
+        }
+    }
+    if current_labels() != labels {
+        return Err("退出检查期间工具窗口发生变化，请重新退出。".into());
+    }
+    Ok(true)
+}
+
 /// Stop at the first failure; only the window whose destruction failed is restored.
 pub fn destroy_in_order(
     labels: &[String],
@@ -83,7 +100,7 @@ impl ToolCloseChecks {
 
 #[cfg(test)]
 mod tests {
-    use super::{ToolCloseChecks, destroy_in_order};
+    use super::{ToolCloseChecks, check_in_order, destroy_in_order};
     use std::cell::RefCell;
     use std::sync::mpsc;
 
@@ -105,6 +122,26 @@ mod tests {
         assert!(!checks.begin_exit());
         checks.end_exit();
         assert!(checks.begin_exit());
+    }
+
+    #[test]
+    fn close_check_stops_on_veto_or_error() {
+        let labels = ["a", "b", "c"].map(String::from);
+        let visited = RefCell::new(Vec::new());
+        let result = check_in_order(&labels, |label| {
+            visited.borrow_mut().push(label.to_owned());
+            Ok(label != "b")
+        }, || panic!("veto must not inspect or close further windows"));
+        assert_eq!(result.unwrap(), false);
+        assert_eq!(*visited.borrow(), ["a", "b"]);
+        assert!(check_in_order(&labels, |_| Err("检查失败".into()), || Vec::new()).is_err());
+    }
+
+    #[test]
+    fn close_check_rejects_window_set_changes() {
+        let labels = ["a", "b"].map(String::from);
+        assert!(check_in_order(&labels, |_| Ok(true), || vec!["a".into()]).is_err());
+        assert!(check_in_order(&labels, |_| Ok(true), || labels.to_vec()).unwrap());
     }
 
     #[test]

@@ -35,6 +35,8 @@ import packageJson from "../../../package.json";
 import { useTimeContext } from "../date-time/time-context";
 import {
     chooseDataRoot,
+    checkForUpdates,
+    installUpdate,
     openDataDirectory,
     openLogDirectory,
     loadTotoDefaultRemindMinutes,
@@ -116,6 +118,10 @@ export function SettingsPage({
     const [appGroupOpen, setAppGroupOpen] = useState(true);
     const [toolGroupOpen, setToolGroupOpen] = useState(true);
     const [error, setError] = useState("");
+    const [checkingUpdate, setCheckingUpdate] = useState(false);
+    const [updateMessage, setUpdateMessage] = useState("尚未检查更新。");
+    const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+    const [installingUpdate, setInstallingUpdate] = useState(false);
     const [totoSettings, setTotoSettings] =
         useState<TotoToolSettings>(defaultTotoToolSettings);
     const [dailyStartDraft, setDailyStartDraft] = useState("");
@@ -132,6 +138,18 @@ export function SettingsPage({
                 setDailyEndDraft(loaded.daily_review_end_time ?? "");
             })
             .catch((reason: unknown) => setError(String(reason)));
+    }, []);
+
+    useEffect(() => {
+        if (!isTauri()) return;
+        let active = true;
+        let unlisten: (() => void) | undefined;
+        void listen<{ downloaded: number; total: number | null }>("app:update-progress", ({ payload }) => {
+            const amount = (payload.downloaded / 1024 / 1024).toFixed(1);
+            const total = payload.total ? ` / ${(payload.total / 1024 / 1024).toFixed(1)} MB` : " MB";
+            setUpdateMessage(`正在下载更新：${amount}${total}`);
+        }).then((stop) => { if (active) unlisten = stop; else stop(); });
+        return () => { active = false; unlisten?.(); };
     }, []);
 
     useEffect(() => {
@@ -700,11 +718,34 @@ export function SettingsPage({
                     </SettingsSection>
                     <SettingsSection title="软件更新">
                         <SettingRow kind="info" label="更新与版本">
-                            <span className="muted-copy">
-                                自动更新不在当前实现范围内
+                            <span className="muted-copy" role="status">
+                                {updateMessage}
                             </span>
                         </SettingRow>
                     </SettingsSection>
+                    <JuButton size="compact" variant="outline" loading={checkingUpdate} disabled={installingUpdate}
+                        onClick={() => {
+                            setCheckingUpdate(true);
+                            setUpdateVersion(null);
+                            setUpdateMessage("正在检查更新…");
+                            void checkForUpdates().then((update) => {
+                                setUpdateVersion(update?.version ?? null);
+                                setUpdateMessage(update
+                                    ? `发现新版本 v${update.version}。`
+                                    : "当前已是最新正式版本。");
+                            }).catch((reason: unknown) => {
+                                setUpdateMessage(`检查失败：${String(reason)}`);
+                            }).finally(() => setCheckingUpdate(false));
+                        }}>检查更新</JuButton>
+                    {updateVersion && <JuButton size="compact" loading={installingUpdate} disabled={checkingUpdate}
+                        onClick={() => {
+                            if (!window.confirm(`即将下载并安装 v${updateVersion}，安装前会检查并关闭工具窗口。继续吗？`)) return;
+                            setInstallingUpdate(true);
+                            setUpdateMessage("正在准备下载更新…");
+                            void installUpdate(updateVersion).catch((reason: unknown) => {
+                                setUpdateMessage(`更新未完成：${String(reason)}`);
+                            }).finally(() => setInstallingUpdate(false));
+                        }}>下载并安装</JuButton>}
                     <SettingsSection title="故障排查">
                         <SettingRow kind="info" label="应用日志">
                             <JuButton size="compact" variant="ghost" onClick={() => {

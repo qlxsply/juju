@@ -1,4 +1,4 @@
-name: Release Windows executable
+name: Build Windows release draft
 
 on:
   push:
@@ -10,8 +10,9 @@ permissions:
 
 jobs:
   release-win64:
-    name: Build and publish win-x64 executable
+    name: Build signed win-x64 installer
     runs-on: windows-latest
+    environment: production
 
     steps:
       - name: Check out source
@@ -47,16 +48,49 @@ jobs:
       - name: Apply tag version in CI checkout
         run: node scripts/apply-release-version.mjs $env:GITHUB_REF_NAME
 
-      - name: Build executable
+      - name: Lint frontend
+        run: pnpm lint
+
+      - name: Test release scripts
+        run: node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs scripts/create-update-manifest.test.mjs
+
+      - name: Test Rust library
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -j 1
+
+      - name: Test signature verification
+        run: cargo test --manifest-path src-tauri/Cargo.toml --example verify_release -j 1
+
+      - name: Validate signing configuration
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            throw "Missing production environment secret RELEASE_SIGNING_PRIVATE_KEY; refusing to publish an unsigned update."
+          }
+
+      - name: Build signed installer
         env:
           juju_RELEASE_SOURCEMAP: "1"
-        run: pnpm package:exe
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri/tauri.release.conf.json
 
       - name: Archive frontend build and source maps
         shell: pwsh
         run: |
           $archive = "artifacts/juju_v${{ steps.tag.outputs.version }}_frontend-dist-and-sourcemaps.zip"
           Compress-Archive -Path artifacts/frontend-dist/* -DestinationPath $archive
+          $installer = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/juju_${{ steps.tag.outputs.version }}_x64-setup.exe"
+          $signature = "$installer.sig"
+          if (!(Test-Path -LiteralPath $installer) -or !(Test-Path -LiteralPath $signature)) {
+            throw "Signed installer or signature is missing."
+          }
+          cargo run --manifest-path src-tauri/Cargo.toml --example verify_release -- $installer $signature '${{ steps.tag.outputs.version }}'
+          if ($LASTEXITCODE -ne 0) { throw "Update signature does not match the configured public key or version." }
+          node scripts/create-update-manifest.mjs $env:GITHUB_REF_NAME $installer $signature artifacts/latest.json
+          if ($LASTEXITCODE -ne 0) { throw "Update manifest generation failed." }
+          Copy-Item -LiteralPath $installer, $signature -Destination artifacts
           @{ version = '${{ steps.tag.outputs.version }}'; tag = $env:GITHUB_REF_NAME; commit = $env:GITHUB_SHA; run = $env:GITHUB_RUN_ID } |
             ConvertTo-Json | Set-Content -Encoding utf8 artifacts/build-info.json
 
@@ -65,8 +99,11 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: juju ${{ steps.tag.outputs.version }}
+          draft: true
           generate_release_notes: true
           files: |
-            artifacts/juju.exe
+            artifacts/juju_${{ steps.tag.outputs.version }}_x64-setup.exe
+            artifacts/juju_${{ steps.tag.outputs.version }}_x64-setup.exe.sig
+            artifacts/latest.json
             artifacts/juju_v${{ steps.tag.outputs.version }}_frontend-dist-and-sourcemaps.zip
             artifacts/build-info.json

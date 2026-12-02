@@ -472,6 +472,16 @@ export async function openLogDirectory(): Promise<void> {
     await invoke("open_log_directory");
 }
 
+export async function checkForUpdates(): Promise<{ version: string } | null> {
+    if (!isTauri()) throw new Error("请在桌面应用中检查更新。");
+    return invoke<{ version: string } | null>("check_for_updates");
+}
+
+export async function installUpdate(version: string): Promise<void> {
+    if (!isTauri()) throw new Error("请在桌面应用中安装更新。");
+    await invoke("install_update", { version });
+}
+
 async function openTauriWindow(label: string, url: string, title: string) {
     const jsonSettings = label === "tool-json"
         ? (await loadAppSettings()).toolSettings.json ?? {}
