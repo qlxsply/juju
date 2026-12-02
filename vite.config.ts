@@ -6,6 +6,9 @@ import { defineConfig } from "vite";
 export default defineConfig({
     plugins: [react(), tailwindcss()],
     clearScreen: false,
+    build: {
+        sourcemap: process.env.JUJU_RELEASE_SOURCEMAP === "1" ? "hidden" : false,
+    },
     resolve: {
         alias: {
             "@": fileURLToPath(new URL("./src", import.meta.url)),

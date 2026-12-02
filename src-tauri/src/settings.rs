@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 const SETTINGS_FILE: &str = "config.json";
-const LEGACY_SETTINGS_FILE: &str = "app-settings.json";
 const DATA_ROOT_POINTER: &str = "data-location.json";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -31,7 +30,8 @@ pub struct AppSettings {
 
 #[cfg(test)]
 mod tool_order_tests {
-    use super::AppSettings;
+    use super::{AppSettings, DATA_ROOT_POINTER, resolve_data_root};
+    use std::fs;
 
     #[test]
     fn old_settings_default_to_registration_order() {
@@ -58,6 +58,28 @@ mod tool_order_tests {
             serialized["toolOrder"],
             serde_json::json!(["toto", "future-tool", "json"])
         );
+    }
+
+    #[test]
+    fn data_root_defaults_inside_app_data_and_honors_external_pointer() {
+        let root = std::env::temp_dir().join(format!("juju-settings-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let external = root.join("external");
+        assert_eq!(resolve_data_root(&root).unwrap(), root.join("data"));
+        let pointer = serde_json::json!({ "dataRoot": external }).to_string();
+        fs::write(root.join(DATA_ROOT_POINTER), pointer).unwrap();
+        assert_eq!(resolve_data_root(&root).unwrap(), external);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn invalid_data_root_pointer_is_not_silently_replaced() {
+        let root = std::env::temp_dir().join(format!("juju-settings-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join(DATA_ROOT_POINTER), r#"{"dataRoot":"relative"}"#).unwrap();
+        assert!(resolve_data_root(&root).is_err());
+        assert!(root.join(DATA_ROOT_POINTER).exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }
 
@@ -105,8 +127,6 @@ impl AppSettings {
         let mut settings = if path.exists() {
             let contents = fs::read_to_string(&path).map_err(|error| error.to_string())?;
             serde_json::from_str::<Self>(&contents).map_err(|error| error.to_string())?
-        } else if let Some(legacy) = read_legacy_settings(app)? {
-            legacy
         } else {
             Self::default()
         };
@@ -161,7 +181,9 @@ impl AppSettings {
 
         settings.pending_data_root = None;
         Self::save_to_path(&old_root.join(SETTINGS_FILE), &settings)?;
-        let pointer = install_directory()?.join(DATA_ROOT_POINTER);
+        let directory = app_data_directory(app)?;
+        fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+        let pointer = directory.join(DATA_ROOT_POINTER);
         let contents = serde_json::to_string_pretty(&DataRootPointer {
             data_root: new_root.to_string_lossy().into_owned(),
         })
@@ -208,8 +230,11 @@ struct DataRootPointer {
     data_root: String,
 }
 
-pub fn default_data_root() -> Result<PathBuf, String> {
-    Ok(install_directory()?.join("data"))
+pub fn app_data_directory(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .local_data_dir()
+        .map(|path| path.join("Juju"))
+        .map_err(|error| format!("无法定位应用数据目录：{error}"))
 }
 
 pub fn default_json_tool_settings() -> serde_json::Value {
@@ -426,16 +451,12 @@ fn merge_json_settings(
     Ok(serde_json::Value::Object(defaults.clone()))
 }
 
-fn install_directory() -> Result<PathBuf, String> {
-    std::env::current_exe()
-        .map_err(|error| error.to_string())?
-        .parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| "无法定位 Juju 安装目录。".to_string())
+fn current_data_root(app: &AppHandle) -> Result<PathBuf, String> {
+    resolve_data_root(&app_data_directory(app)?)
 }
 
-fn current_data_root(app: &AppHandle) -> Result<PathBuf, String> {
-    let pointer = install_directory()?.join(DATA_ROOT_POINTER);
+fn resolve_data_root(app_data: &Path) -> Result<PathBuf, String> {
+    let pointer = app_data.join(DATA_ROOT_POINTER);
     if pointer.exists() {
         let contents = fs::read_to_string(pointer).map_err(|error| error.to_string())?;
         let pointer: DataRootPointer =
@@ -447,28 +468,7 @@ fn current_data_root(app: &AppHandle) -> Result<PathBuf, String> {
         return Ok(root);
     }
 
-    // Keep data written by the earlier Tauri preview when no install-root pointer exists yet.
-    if let Some(legacy) = read_legacy_settings(app)? {
-        let legacy_root = PathBuf::from(legacy.data_root);
-        if legacy_root.is_absolute() && legacy_root.join("juju.json").exists() {
-            return Ok(legacy_root);
-        }
-    }
-    default_data_root()
-}
-
-fn read_legacy_settings(app: &AppHandle) -> Result<Option<AppSettings>, String> {
-    let Ok(directory) = app.path().app_config_dir() else {
-        return Ok(None);
-    };
-    let path = directory.join(LEGACY_SETTINGS_FILE);
-    if !path.exists() {
-        return Ok(None);
-    }
-    let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
-    serde_json::from_str(&contents)
-        .map(Some)
-        .map_err(|error| error.to_string())
+    Ok(app_data.join("data"))
 }
 
 fn validate_pending_data_root(target: &Path, source: &Path) -> Result<(), String> {

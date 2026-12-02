@@ -467,6 +467,11 @@ export async function closeCurrentToolWindow(): Promise<void> {
     await invoke("close_window_command", { label: current.label });
 }
 
+export async function openLogDirectory(): Promise<void> {
+    if (!isTauri()) throw new Error("当前环境无法打开日志目录。");
+    await invoke("open_log_directory");
+}
+
 async function openTauriWindow(label: string, url: string, title: string) {
     const jsonSettings = label === "tool-json"
         ? (await loadAppSettings()).toolSettings.json ?? {}

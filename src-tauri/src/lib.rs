@@ -8,6 +8,7 @@ mod settings;
 mod toto;
 mod tool_close;
 mod tool_execution;
+mod logging;
 mod tool_registry;
 
 use chrono::{Local, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Utc};
@@ -1481,17 +1482,13 @@ pub fn run() {
                 })
                 .build(),
         )
-        .plugin(
-            tauri_plugin_log::Builder::default()
-                .level(log::LevelFilter::Info)
-                .build(),
-        )
         .manage(TaskScheduler::default())
         .manage(DeadlineScheduler::new())
         .manage(ReminderWindows::default())
         .manage(tool_close::ToolCloseChecks::default())
         .manage(tool_execution::ToolExecutionGate::default())
         .invoke_handler(tauri::generate_handler![
+            logging::open_log_directory,
             holidays::holiday_snapshot,
             holidays::holiday_set_overrides,
             holidays::holiday_toggle_overrides,
@@ -1541,6 +1538,7 @@ pub fn run() {
             copy_json_document_file
         ])
         .setup(|app| {
+            logging::initialize(app.handle());
             holidays::start_background(app.handle());
             app.manage(WindowPositionStore::default());
             if let Ok(directory) = app.path().app_config_dir() {

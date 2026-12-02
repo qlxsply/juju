@@ -36,6 +36,7 @@ import { useTimeContext } from "../date-time/time-context";
 import {
     chooseDataRoot,
     openDataDirectory,
+    openLogDirectory,
     loadTotoDefaultRemindMinutes,
     saveAppSettings,
     setToolEnabled,
@@ -702,6 +703,13 @@ export function SettingsPage({
                             <span className="muted-copy">
                                 自动更新不在当前实现范围内
                             </span>
+                        </SettingRow>
+                    </SettingsSection>
+                    <SettingsSection title="故障排查">
+                        <SettingRow kind="info" label="应用日志">
+                            <JuButton size="compact" variant="ghost" onClick={() => {
+                                void openLogDirectory().catch((reason: unknown) => setError(String(reason)));
+                            }}>打开日志目录</JuButton>
                         </SettingRow>
                     </SettingsSection>
                 </>

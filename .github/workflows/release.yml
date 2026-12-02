@@ -21,10 +21,9 @@ jobs:
         id: tag
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF_NAME -cnotmatch '^juju_v(?<version>\d+\.\d+\.\d+)$') {
-            throw "Invalid release tag '$env:GITHUB_REF_NAME'. Expected juju_vx.y.z, for example juju_v2.0.0."
-          }
-          "version=$($Matches.version)" >> $env:GITHUB_OUTPUT
+          $version = node scripts/release-version.mjs $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE -ne 0) { throw "Invalid release tag." }
+          "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -45,8 +44,21 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Apply tag version in CI checkout
+        run: node scripts/apply-release-version.mjs $env:GITHUB_REF_NAME
+
       - name: Build executable
+        env:
+          JUJU_RELEASE_SOURCEMAP: "1"
         run: pnpm package:exe
+
+      - name: Archive frontend build and source maps
+        shell: pwsh
+        run: |
+          $archive = "artifacts/juju_v${{ steps.tag.outputs.version }}_frontend-dist-and-sourcemaps.zip"
+          Compress-Archive -Path artifacts/frontend-dist/* -DestinationPath $archive
+          @{ version = '${{ steps.tag.outputs.version }}'; tag = $env:GITHUB_REF_NAME; commit = $env:GITHUB_SHA; run = $env:GITHUB_RUN_ID } |
+            ConvertTo-Json | Set-Content -Encoding utf8 artifacts/build-info.json
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
@@ -54,4 +66,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: juju ${{ steps.tag.outputs.version }}
           generate_release_notes: true
-          files: artifacts/Juju.exe
+          files: |
+            artifacts/Juju.exe
+            artifacts/juju_v${{ steps.tag.outputs.version }}_frontend-dist-and-sourcemaps.zip
+            artifacts/build-info.json
