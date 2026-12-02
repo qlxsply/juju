@@ -106,7 +106,7 @@ interface DemoRow {
 }
 
 const demoRows: DemoRow[] = [
-    { name: "Juju 设计系统", category: "基础能力", status: "Ready" },
+    { name: "juju 设计系统", category: "基础能力", status: "Ready" },
     { name: "Toto 提醒", category: "工具", status: "Planned" },
     { name: "JSON 文档", category: "工具", status: "Planned" },
 ];
@@ -666,7 +666,7 @@ function DesignSystemShowcase() {
                         <div className="showcase-example-list form-examples">
                             <ShowcaseExample title="文本输入" code="JuInput" description="输入普通文本，支持提示、只读和校验状态。">
                             <JuInput label="名称" placeholder="输入名称" hint="名称仅用于本地显示" />
-                            <JuInput label="只读字段" value="Juju Desktop" readOnly />
+                            <JuInput label="只读字段" value="juju Desktop" readOnly />
                             <JuInput label="禁用输入" placeholder="不可编辑" disabled />
                             <JuInput label="必填输入" placeholder="请输入" required />
                             <JuInput label="警告示例" defaultValue="即将达到限制" warning="接近长度上限" />
@@ -1187,7 +1187,7 @@ export function LegacySettingsPage({
             const selected = await chooseDataRoot();
             if (selected) update("dataRoot", selected);
             else if (!isTauri())
-                setError("选择数据目录需要在 Juju 桌面应用中操作。");
+                setError("选择数据目录需要在 juju 桌面应用中操作。");
         } catch (reason) {
             setError(`选择数据目录失败：${String(reason)}`);
         }
@@ -1307,7 +1307,7 @@ export function LegacySettingsPage({
                                 </JuButton>
                             </div>
                             <p className="muted-copy">
-                                切换目录只更新 Juju
+                                切换目录只更新 juju
                                 使用的位置，不会复制旧目录数据。应用设置以 JSON
                                 明文保存在用户配置目录。
                             </p>
@@ -1357,7 +1357,7 @@ function DemoToolWindow() {
             <main className="tool-window-content">
                 <p className="eyebrow">WINDOW LIFECYCLE DEMO</p>
                 <h1>这是一个独立工具窗口</h1>
-                <p>关闭此窗口会销毁它；Juju 主进程和托盘继续运行。</p>
+                <p>关闭此窗口会销毁它；juju 主进程和托盘继续运行。</p>
                 <JuStatusBar>
                     <span>窗口 label：demo-tool</span>
                     <span>关闭后可从 Launcher 重建</span>
@@ -1392,7 +1392,7 @@ function PlaceholderToolWindow({ toolId }: { toolId: string }) {
                 </JuButton>
             </header>
             <main className="tool-window-content">
-                <p className="eyebrow">JUJU TOOL</p>
+                <p className="eyebrow">juju TOOL</p>
                 <h1>{title} 正在开发中</h1>
                 <p>
                     工具入口和窗口生命周期已接入，业务功能按开发计划逐步完成。
@@ -1891,7 +1891,7 @@ export function LegacyTotoWindow({ settings }: { settings: AppSettings }) {
                 <footer className="toto-footer">
                     <JuStatusBar>
                         <span>
-                            数据以 UTF-8 BOM CSV 明文保存在 Juju 数据目录
+                            数据以 UTF-8 BOM CSV 明文保存在 juju 数据目录
                         </span>
                         <span>按计划时间排序</span>
                     </JuStatusBar>

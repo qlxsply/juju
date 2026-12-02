@@ -7,7 +7,7 @@ export default defineConfig({
     plugins: [react(), tailwindcss()],
     clearScreen: false,
     build: {
-        sourcemap: process.env.JUJU_RELEASE_SOURCEMAP === "1" ? "hidden" : false,
+        sourcemap: process.env.juju_RELEASE_SOURCEMAP === "1" ? "hidden" : false,
     },
     resolve: {
         alias: {

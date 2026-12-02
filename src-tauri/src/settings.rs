@@ -233,7 +233,7 @@ struct DataRootPointer {
 pub fn app_data_directory(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .local_data_dir()
-        .map(|path| path.join("Juju"))
+        .map(|path| path.join("juju"))
         .map_err(|error| format!("无法定位应用数据目录：{error}"))
 }
 

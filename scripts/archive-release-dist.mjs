@@ -2,7 +2,7 @@ import { cp, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 // Tauri executes this immediately after its one frontend build. CI archives the
-// exact generated files before removing maps from the assets embedded in Juju.
+// exact generated files before removing maps from the assets embedded in juju.
 async function removeMaps(directory) {
     let count = 0;
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -17,7 +17,7 @@ async function removeMaps(directory) {
     return count;
 }
 
-if (process.env.JUJU_RELEASE_SOURCEMAP === "1") {
+if (process.env.juju_RELEASE_SOURCEMAP === "1") {
     if (process.env.CI !== "true") throw new Error("发布产物归档只能在 CI 中运行。");
     const source = join(process.cwd(), "dist");
     const destination = join(process.cwd(), "artifacts", "frontend-dist");

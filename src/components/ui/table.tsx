@@ -1,4 +1,4 @@
-// shadcn/ui Table composition, adapted to Juju's existing CSS and scroll container.
+// shadcn/ui Table composition, adapted to juju's existing CSS and scroll container.
 import type { ComponentProps } from "react";
 
 export function Table(props: ComponentProps<"table">) {

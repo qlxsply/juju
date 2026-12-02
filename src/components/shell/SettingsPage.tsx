@@ -628,13 +628,13 @@ export function SettingsPage({
                             const pending = path === settings.dataRoot ? null : path;
                             update("pendingDataRoot", pending);
                             if (pending) {
-                                onMessage("新数据目录将在 Juju 退出后生效；不会复制旧目录数据。");
+                                onMessage("新数据目录将在 juju 退出后生效；不会复制旧目录数据。");
                             }
                         }}
                     />
                     {settings.pendingDataRoot && (
                         <p className="settings-description">
-                            新目录将在退出 Juju 后应用，不会复制当前目录中的文件。
+                            新目录将在退出 juju 后应用，不会复制当前目录中的文件。
                         </p>
                     )}
                 </SettingsSection>

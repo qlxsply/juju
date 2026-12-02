@@ -1,10 +1,10 @@
 !include "LogicLib.nsh"
 !include "x64.nsh"
 
-; Fail before copying application files. Juju does not install WebView2.
+; Fail before copying application files. juju does not install WebView2.
 !macro NSIS_HOOK_PREINSTALL
   ${IfNot} ${RunningX64}
-    MessageBox MB_ICONSTOP "Juju 需要 Windows 10 1809 或更新版本的 64 位系统。"
+    MessageBox MB_ICONSTOP "juju 需要 Windows 10 1809 或更新版本的 64 位系统。"
     Abort
   ${EndIf}
 
@@ -13,7 +13,7 @@
   SetRegView 32
   ${If} $0 == ""
   ${OrIf} $0 < 17763
-    MessageBox MB_ICONSTOP "Windows 版本过低或无法确认系统版本。Juju 需要 Windows 10 1809（版本 17763）或更新版本。"
+    MessageBox MB_ICONSTOP "Windows 版本过低或无法确认系统版本。juju 需要 Windows 10 1809（版本 17763）或更新版本。"
     Abort
   ${EndIf}
 
@@ -24,7 +24,7 @@
   ${OrIf} $0 == "0.0.0.0"
     ${If} $1 == ""
     ${OrIf} $1 == "0.0.0.0"
-      MessageBox MB_ICONSTOP "缺少 Microsoft Edge WebView2 Runtime，Juju 无法安装和运行。请从微软官网下载并安装该组件，然后重新运行安装程序。"
+      MessageBox MB_ICONSTOP "缺少 Microsoft Edge WebView2 Runtime，juju 无法安装和运行。请从微软官网下载并安装该组件，然后重新运行安装程序。"
       Abort
     ${EndIf}
   ${EndIf}

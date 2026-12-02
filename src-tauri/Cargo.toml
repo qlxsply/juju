@@ -1,8 +1,8 @@
 [package]
 name = "juju-desktop"
 version = "0.1.0"
-description = "Juju desktop toolbox"
-authors = ["Juju contributors"]
+description = "juju desktop toolbox"
+authors = ["juju contributors"]
 edition = "2024"
 rust-version = "1.90"
 

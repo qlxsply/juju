@@ -1,67 +1,206 @@
-# Juju Desktop
+# juju
 
-Juju 是使用 Rust、Tauri 2、React、TypeScript、Vite、Tailwind CSS v4、shadcn/ui 和 Zustand 构建的 Windows 桌面工具箱。
+juju 是一个面向 Windows 的开源桌面工具箱。它提供一个可用键盘操作的启动器，把常用工具集中在独立窗口中；数据保存在本机，方便查看和备份。
 
-## 开发环境
+> **项目状态：**当前已提供 JSON 格式化和 ToTo 日程的主要功能。EchoHttp、Kairos、MySQL Schema 是占位入口；设计系统工作台用于展示界面组件。安装器和发布流程仍在完善，**应用内自动更新尚未实现**。请以实际 Release 中提供的文件为准。
 
-- Windows 11
-- Node.js 20.19+（或 22.12+）
-- pnpm 12.3.4
-- Rust stable，目标 `x86_64-pc-windows-msvc`
-- Visual Studio C++ Build Tools 和 Windows SDK
-- WebView2 Runtime
+## 一、使用 juju
 
-## 安装与运行
+### 功能
+
+| 入口 | 用途 | 说明 |
+| --- | --- | --- |
+| [JSON 格式化](docs/json/README.md) | 本地 JSON 文件管理、编辑、格式化和文本对比 | 支持自动保存、外部修改冲突提示、导入与复制 |
+| [ToTo 日程](docs/toto/README.md) | 记录事项、安排提醒和查看历史 | 支持快速新增、事项提醒、每日盘点与复盘 |
+| 设计系统工作台 | 查看 juju 的界面组件 | 面向设计和开发参考 |
+| EchoHttp、Kairos、MySQL Schema | 预留工具入口 | 当前为占位页面，不代表已有对应业务功能 |
+
+启动器支持鼠标、方向键和工具单键；可在设置中调整工具顺序、启用状态、外观和快捷键。关闭启动器通常只隐藏窗口；需要彻底退出时，从系统托盘选择退出。
+
+### 系统要求
+
+- Windows x64；安装器按 Windows 10 1809（内部版本 17763）及以上进行检查，低版本及不同系统环境仍需实际验证。
+- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。安装器不会替用户安装它；缺少时请先从 Microsoft 官网下载安装。
+- 使用者**不需要**安装 Node.js、Rust 或 Visual Studio；这些只用于从源码构建。
+
+### 下载与安装
+
+1. 打开 [GitHub Releases](https://github.com/qlxsply/juju/releases)，选择需要的正式版本。
+2. 若该版本提供 `*_x64-setup.exe`，下载并运行安装程序，按向导选择安装目录。缺少 WebView2 时先安装 Runtime，再重新运行安装程序。
+3. 若 Release 只有 `juju.exe`，它是独立程序而非安装包：下载后直接运行，Windows 可能提示确认来源。**当前 GitHub 工作流发布的是独立 EXE**，不保证每个版本都提供安装包。
+4. 初次运行后，可从启动器进入工具；安装版还可使用安装过程创建的桌面或开始菜单快捷方式。
+
+当前安装器仅完成部分本地验证：默认安装目录可能与应用数据目录重合，卸载时的“删除应用数据”保护尚未实现。使用安装器前建议手动选择与 `%LOCALAPPDATA%\juju` 不同的程序目录，**卸载时不要选择删除应用数据**，并提前备份重要文件。自动更新尚不可用，请自行查看 Releases 并确认新版本发布说明。
+
+### 日常使用
+
+1. 默认按 `Ctrl+Alt+Space` 显示或隐藏启动器，也可使用系统托盘。
+2. 点击工具，或在启动器中按 `J` 打开 JSON、按 `T` 打开 ToTo；也可以按上下方向键选择后回车。快捷键可在设置中调整。
+3. 点击启动器右上角设置按钮。**显示设置**可排序和启停工具；停用会隐藏入口并停止该工具的相关后台工作，设置和数据仍保留。正在编辑或关闭检测失败时，停用可能被取消。
+4. 工具的详细操作和默认快捷键见 [JSON 使用说明](docs/json/README.md)与 [ToTo 使用说明](docs/toto/README.md)。
+
+### 数据、日志与备份
+
+默认应用数据位于 `%LOCALAPPDATA%\juju`：
+
+```text
+%LOCALAPPDATA%\juju\
+├── data-location.json       # 设置了其他业务数据根目录时的指针
+├── logs\                    # 应用日志
+└── data\                    # 默认业务数据根目录
+    ├── juju.json            # 数据根目录标记
+    ├── config.json          # 应用设置
+    ├── holidays\            # 工作日/节假日数据
+    └── tools\
+        ├── json\
+        └── toto\
+```
+
+实际业务根目录可在“设置 → 存储设置”中查看或更改；更改在退出后生效，**不会自动复制旧目录数据**。请在更改前备份当前根目录，必要时自行复制并核对数据；外部根目录不一定位于上面的 `data` 中。可通过“设置 → 更新与版本 → 打开日志目录”查看日志；日志目录不能写入时会降级为标准错误输出。
+
+应用设置、JSON 文档、ToTo CSV 和日志均为本地文件，不应假定有云端同步或自动备份。关闭相关工具并正常退出应用后，再备份实际业务根目录及 `%LOCALAPPDATA%\juju` 中的指针和日志。
+
+### 遇到问题
+
+- 无法启动：确认系统和 WebView2 Runtime，尝试从可信的 Release 重新下载。未进行 Windows 代码签名的版本可能出现 SmartScreen 提示，请自行核对来源。
+- 无法保存：检查数据目录是否可写、磁盘空间以及错误提示；JSON 的外部修改冲突不要直接覆盖，先备份需要保留的内容。
+- 无法唤出：检查系统托盘和启动器快捷键，确认快捷键没有被其他软件占用。
+- 报告问题：请提供 juju 版本、Windows 版本、复现步骤和必要日志；提交前删除文档内容、个人信息和其他敏感数据。
+
+## 二、获取源码与本地构建
+
+本节命令以 Windows PowerShell、仓库根目录为例。联网获取依赖和构建工具时，请使用官方来源；公司网络或代理可能影响下载。
+
+### 获取源码
+
+安装 [Git for Windows](https://git-scm.com/download/win)，运行安装程序并保留命令行 Git 支持。重新打开 PowerShell，验证并克隆：
+
+```powershell
+git --version
+git clone https://github.com/qlxsply/juju.git
+cd juju
+```
+
+也可从 GitHub 下载源码 ZIP 并解压，但需要 Git 才能方便地切换 tag、追踪修改和参与贡献。
+
+### 安装构建依赖
+
+| 组件 | 作用 | 获取、安装和验证 |
+| --- | --- | --- |
+| Node.js | 运行 TypeScript、Vite 和前端构建工具 | 从 [Node.js 官网](https://nodejs.org/)安装 Windows LTS。项目要求 Node.js 20.19+ 或 22.12+，建议使用 Node.js 22。新开终端执行 `node --version` 和 `npm --version`。 |
+| pnpm 12.3.4 | 按锁文件安装前端依赖并运行项目脚本 | 使用 Node 安装环境中的 Corepack：`corepack enable`，再执行 `corepack prepare pnpm@12.3.4 --activate`；新开终端运行 `pnpm --version`。如当前 Node 不含 Corepack，请按 [pnpm 安装文档](https://pnpm.io/installation)安装指定版本。 |
+| Rust stable 和 Cargo | 编译 Tauri 后端与 Windows 应用 | 从 [rustup](https://rustup.rs/) 安装 Rust，选择 MSVC 工具链。重新打开终端执行 `rustc --version`、`cargo --version`。项目声明最低 Rust 1.90；若锁定依赖要求更高版本，请使用当前 stable。 |
+| MSVC C++ Build Tools 和 Windows SDK | 为 Rust/Tauri 链接 Windows 原生程序 | 在 [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) 安装器中选择“使用 C++ 的桌面开发”，并安装 Windows SDK。安装完成后可使用 Visual Studio Installer 检查工作负载；在开发者 PowerShell 中运行 `where.exe link` 验证链接器。 |
+| WebView2 Runtime | Tauri Windows 应用的界面运行时 | 从 [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) 安装 Evergreen Runtime。可在 Windows“已安装的应用”中检查，或运行下方注册表命令；实际启动应用是进一步验证。 |
+| NSIS | 生成 Windows 安装向导 | Tauri 打包 NSIS 时会按需下载和验证其打包工具；首次打包需要网络。通常无需单独安装。 |
+
+Rust 安装后确保目标架构存在：
+
+```powershell
+rustup default stable
+rustup target add x86_64-pc-windows-msvc
+rustup target list --installed
+```
+
+检查 WebView2 Runtime 的机器级或当前用户注册信息；至少一项存在且 `pv` 非空、非 `0.0.0.0` 才表示检测到运行时：
+
+```powershell
+Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | Select-Object pv
+Get-ItemProperty 'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | Select-Object pv
+```
+
+安装锁定依赖并启动开发版：
 
 ```powershell
 pnpm install --frozen-lockfile
 pnpm tauri:dev
 ```
 
-## 检查
+`pnpm dev` 只启动前端 Vite 服务器，适合查看界面；浏览器模式有本地模拟实现，不能替代 Windows 原生窗口、文件、快捷键和提醒测试。
+
+### 检查与测试
 
 ```powershell
 pnpm typecheck
 pnpm lint
-pnpm format:check
 pnpm build
 pnpm rust:check
-pnpm rust:fmt:check
+cargo test --manifest-path src-tauri/Cargo.toml --lib -j 1
+node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs
 ```
 
-## 打包
+可另运行 `pnpm format:check` 和 `pnpm rust:fmt:check` 检查格式；仓库既有格式问题应与本次修改区分。构建可能提示较大的前端分块，这不是安装包生成成功的证明。
+
+### 本地生成 EXE 和安装包
 
 ```powershell
+# 单独可执行文件，不含安装向导
 pnpm package:exe
+
+# Windows x64 NSIS 安装包
+pnpm exec tauri build --bundles nsis --target x86_64-pc-windows-msvc
 ```
 
-此命令生成独立 Windows 可执行文件，不生成 MSI/NSIS 安装包。
+- 第一条命令输出 `artifacts/juju.exe`。
+- 第二条命令通常输出到 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`，文件名含版本和 `x64-setup.exe`；以命令实际输出为准。它与 GitHub 工作流共享项目的 Tauri/前端配置，但**当前工作流仍只发布独立 EXE**。
+- 本地安装器使用当前源码配置的版本，不会自动从 Git tag 修改版本。默认未签名；不要把它误认为官方签名更新包。由于当前安装器的卸载数据保护尚未完成，测试请使用独立测试账户或虚拟机，并先备份数据。
+- `pnpm tauri:build` 也使用 `--no-bundle`，不会生成安装包。
 
-### 计划中的 Windows 安装包与发布
+## 三、参与开发
 
-Windows x64 安装包、自动更新和本地安装包构建流程尚未实现。当前请勿将上面的 `pnpm package:exe` 视为安装包构建命令。
+### 技术架构
 
-完整设计和验收要求见 [Windows 安装、发布与更新方案](docs/windows-release-update-plan.md)。实现后，本节将补充经验证的本地安装包构建命令、版本指定方式、产物路径及签名说明，使开发者可以自行构建用于安装的功能等价包。官方更新签名需要受保护的发布私钥，本地构建不需要也不应获取该私钥。
+```text
+Windows 用户
+    │
+    ├── Tauri 窗口 / 托盘 / 全局快捷键 / 系统通知
+    │       └── Rust：命令、设置、文件、ToTo 业务与调度
+    │
+    └── WebView2：React + TypeScript
+            ├── 启动器、设置和工具窗口
+            ├── ju 组件、shadcn/ui 基础组件、主题
+            └── desktop.ts：Tauri 命令与浏览器模式边界
+```
 
-计划仅在推送符合 `juju_vx.y.z` 格式的 tag 时触发 GitHub 安装包发布流程；例如 `juju_v3.5.2` 对应版本 `v3.5.2`。目前现有发布流水线仍只发布独立 EXE。
+Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 JSON 编辑，Rust 负责本地数据、系统集成和后台任务。ToTo 的定时调度在后端，不依赖工具窗口一直打开。Vite 构建前端资源并由 Tauri 嵌入应用。需要原生能力的操作通过 Tauri 命令和权限配置完成。
 
-## 项目结构
+### 目录与关键文件
 
-- `src/`：React 前端与组件
-- `src-tauri/`：Rust/Tauri 后端、能力配置与应用资源
-- `scripts/`：构建辅助脚本
+| 路径 | 内容 |
+| --- | --- |
+| `src/App.tsx` | 启动器、视图路由、窗口关闭事件桥接及设计系统工作台 |
+| `src/tools/` | 前端工具目录与工具顺序合并 |
+| `src/components/tools/` | JSON、ToTo 及其子窗口 |
+| `src/components/shell/` | 设置、工具排序/开关、节假日设置 |
+| `src/components/ju/`、`src/components/ui/` | juju 公共组件与底层 UI 组件 |
+| `src/design-system/`、`src/styles.css` | 主题、设计令牌与样式 |
+| `src/services/desktop.ts` | 前端类型、Tauri 命令封装和浏览器模式 |
+| `src/services/tool-close.ts` | WebView 内可选的安全关闭检测 |
+| `src-tauri/src/lib.rs` | Tauri 组合根、命令注册、窗口与生命周期协调 |
+| `src-tauri/src/tool_registry.rs` | 后端内置工具登记、生命周期和附属窗口归属 |
+| `src-tauri/src/settings.rs` | 应用与工具设置、数据根目录 |
+| `src-tauri/src/json_documents.rs`、`toto.rs` | JSON 与 ToTo 文件存储和业务 |
+| `src-tauri/src/deadline_scheduler.rs`、`scheduler.rs`、`tool_execution.rs` | 定时任务和工具执行门禁 |
+| `src-tauri/src/tool_close.rs`、`logging.rs` | 跨窗口关闭协调和日志 |
+| `src-tauri/tauri.conf.json`、`capabilities/` | 应用、打包与窗口权限 |
+| `src-tauri/windows/installer-hooks.nsh` | NSIS 安装器前置检查和扩展 |
+| `scripts/`、`.github/workflows/release.yml` | 测试、产物、版本和当前 Release 流程 |
+| `assets/icon-sources/` | 图标原始文件；`pnpm icons:generate` 生成项目图标 |
 
-## 工作日判断
+### 定制与新增工具
 
-前端可使用 `src/services/holidays.ts` 提供的 `isWorkday(date)` 和
-`getHolidayDay(date)`；Rust 后端可使用 `juju_desktop_lib::holidays::is_workday(app, date)`。
-日期使用 `YYYY-MM-DD` 民用日期，不包含时区或时间。
+当前是**显式登记的内置工具**，不是自动发现或第三方插件系统。增加工具时，至少检查以下位置，按需修改，不要只添加启动器图标：
 
-判断优先级为手动调整、已获取的节假日公告、默认周末规则。手动设置无法读取等错误会
-返回给调用方，不会静默忽略；未获取公告的日期使用默认周末规则。ToTo 的每日事项盘点
-在启用「仅工作日提醒」时使用同一规则，读取失败时暂不弹窗并由调度器重试。
+1. 在 `src/tools/catalog.tsx` 注册稳定的工具 ID、名称、默认单键和图标；ID 应在前后端一致。
+2. 实现工具窗口组件，在 `src/App.tsx` 的视图路由中接入；通过 `src/services/desktop.ts` 的窗口打开逻辑创建窗口，确认窗口标签、标题和默认尺寸。
+3. 在 `src-tauri/src/tool_registry.rs` 登记同一 ID；有后台工作时提供启动/停止函数，有额外窗口时登记归属。设置默认值和快捷键按需同步 `src-tauri/src/settings.rs` 与 `src/services/desktop.ts`。
+4. 若需要原生窗口能力，检查 `src-tauri/capabilities/` 是否覆盖新窗口标签，按最小权限增加所需权限。不要因为窗口能在浏览器预览中出现就假设 Tauri 权限已配置。
+5. 需要文件或系统能力时，把 Rust 逻辑放在合适模块，在 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册命令，并在 `src/services/desktop.ts` 封装类型和错误。验证路径、权限及来自前端的数据。
+6. 有未保存内容时，在窗口中通过 `toolCloseCoordinator` 注册可取消的关闭检测；禁用、应用退出和普通关闭都应保护用户数据。后台任务需要支持停止、等待在途任务和重新启用恢复，不能只隐藏启动器入口。
+7. 为设置、旧配置默认值、启停、异常及关闭路径增加测试；运行上方检查，并在 Windows 实际验证窗口、快捷键和后台行为。涉及数据或发布流程的变更还需测试失败和恢复路径。
 
-## 图标资源
+工具显示顺序和启用状态有持久化配置；不要改动既有工具 ID 或直接覆盖用户数据。与发布、签名和更新有关的待实施设计见 [Windows 安装、发布与更新方案](docs/windows-release-update-plan.md)。
 
-`assets/icon-sources/` 保存 Juju、JSON、ToTo 和设计系统工作台的原始 PNG。替换原图后运行
-`pnpm icons:generate`，重新生成应用打包图标及界面、工具窗口使用的图标。
+## 许可证
+
+本项目以仓库中的 [LICENSE](LICENSE) 为准。

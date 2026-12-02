@@ -27,7 +27,7 @@ pub fn initialize(app: &AppHandle) {
         .rotation_strategy(RotationStrategy::KeepSome(5))
         .build();
     match app.plugin(plugin) {
-        Ok(()) => log::info!("Juju {} started", app.package_info().version),
+        Ok(()) => log::info!("juju {} started", app.package_info().version),
         Err(error) => eprintln!("日志初始化失败：{error}"),
     }
 }

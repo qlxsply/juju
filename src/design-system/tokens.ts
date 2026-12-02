@@ -85,7 +85,7 @@ export const layoutTokenDetails: Record<string, { usage: string; example: string
     "--font-size-lg": { usage: "大号正文和强调内容", example: "font-size", label: "大号正文 Aa 123" },
     "--font-size-xl": { usage: "小标题和分组标题", example: "font-size", label: "小标题 Aa 123" },
     "--font-size-2xl": { usage: "页面主要标题", example: "font-size", label: "页面标题 Aa 123" },
-    "--font-family": { usage: "应用的默认字体族", example: "font-family", label: "字体示例 Juju 123" },
+    "--font-family": { usage: "应用的默认字体族", example: "font-family", label: "字体示例 juju 123" },
     "--font-weight-normal": { usage: "常规正文与说明文字", example: "font-weight", label: "常规字重 Aa 123" },
     "--font-weight-semibold": { usage: "标题与需要强调的文字", example: "font-weight", label: "强调字重 Aa 123" },
     "--line-height-tight": { usage: "紧凑标题与短文本的行高", example: "line-height", label: "紧凑行高" },

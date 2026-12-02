@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Juju",
+  "productName": "juju",
   "version": "0.1.0",
   "identifier": "com.qlxsply.juju",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Juju",
+        "title": "juju",
         "width": 750,
         "height": 464,
         "minWidth": 750,

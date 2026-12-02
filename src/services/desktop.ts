@@ -147,7 +147,7 @@ export async function chooseDataRoot(): Promise<string | null> {
     const selected = await open({
         directory: true,
         multiple: false,
-        title: "选择 Juju 数据目录",
+        title: "选择 juju 数据目录",
     });
     return typeof selected === "string" ? selected : null;
 }
@@ -230,7 +230,7 @@ export async function openSettingsWindow(section?: string): Promise<void> {
         const url = section
             ? `/?window=settings&section=${encodeURIComponent(section)}`
             : "/?window=settings";
-        await openTauriWindow("settings", url, "Juju 设置");
+        await openTauriWindow("settings", url, "juju 设置");
     } else {
         const query = section ? `&section=${encodeURIComponent(section)}` : "";
         window.open(`/?window=settings${query}`, "juju-settings", "width=860,height=590");
@@ -395,7 +395,7 @@ export async function openDemoToolWindow(): Promise<void> {
         await openTauriWindow(
             "demo-tool",
             "/?window=tool",
-            "Juju 工具窗口演示",
+            "juju 工具窗口演示",
         );
     } else {
         window.open("/?window=tool", "juju-demo-tool", "width=640,height=440");

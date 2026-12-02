@@ -19,7 +19,7 @@ export class ErrorBoundary extends Component<
     }
 
     componentDidCatch(error: Error, info: ErrorInfo) {
-        console.error("Juju UI render error", error, info.componentStack);
+        console.error("juju UI render error", error, info.componentStack);
     }
 
     render() {
@@ -36,10 +36,10 @@ export class ErrorBoundary extends Component<
                         >
                             !
                         </div>
-                        <p className="eyebrow">JUJU DESKTOP</p>
+                        <p className="eyebrow">juju DESKTOP</p>
                         <h1 id="error-title">界面暂时无法显示</h1>
                         <p className="welcome-copy">
-                            Juju
+                            juju
                             遇到了界面错误。请重新启动应用；如果问题持续，请查看应用日志。
                         </p>
                     </section>

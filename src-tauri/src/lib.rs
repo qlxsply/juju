@@ -1225,7 +1225,7 @@ fn toggle_main(app: &AppHandle) {
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "显示 Juju", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "显示 juju", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let exit = MenuItem::with_id(app, "exit", "退出", true, None::<&str>)?;
@@ -1233,7 +1233,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("Juju");
+        .tooltip("juju");
 
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
@@ -1353,7 +1353,7 @@ fn exit_app(app: &AppHandle) {
             let _ = app.emit("app:exit-check-cancelled", ());
             checks.end_exit();
             if let Some(reason) = error {
-                log::error!("Could not exit Juju: {reason}");
+                log::error!("Could not exit juju: {reason}");
                 let _ = app.emit("app:storage-error", reason);
                 show_main(&app);
             }
@@ -1622,5 +1622,5 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while building Juju desktop application");
+        .expect("error while building juju desktop application");
 }

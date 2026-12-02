@@ -52,7 +52,7 @@ impl TaskScheduler {
             let _ = app
                 .notification()
                 .builder()
-                .title("Juju 后台任务")
+                .title("juju 后台任务")
                 .body("演示任务已到期。")
                 .show();
             let _ = app.emit("scheduler:task-fired", task_id.clone());

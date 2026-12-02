@@ -14,7 +14,7 @@ test("archives the exact frontend build and removes maps only from embedded asse
         await writeFile(join(root, "dist", "assets", "app.js.map"), "mapping");
         execFileSync(process.execPath, [fileURLToPath(new URL("./archive-release-dist.mjs", import.meta.url))], {
             cwd: root,
-            env: { ...process.env, CI: "true", JUJU_RELEASE_SOURCEMAP: "1" },
+            env: { ...process.env, CI: "true", juju_RELEASE_SOURCEMAP: "1" },
         });
         assert.equal(await readFile(join(root, "artifacts", "frontend-dist", "assets", "app.js.map"), "utf8"), "mapping");
         assert.equal(await readFile(join(root, "dist", "assets", "app.js"), "utf8"), "compiled");

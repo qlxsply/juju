@@ -10,7 +10,7 @@ const source = join(
     "release",
     "juju-desktop.exe",
 );
-const destination = join(desktopRoot, "artifacts", "Juju.exe");
+const destination = join(desktopRoot, "artifacts", "juju.exe");
 
 await mkdir(dirname(destination), { recursive: true });
 await copyFile(source, destination);
