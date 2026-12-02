@@ -52,7 +52,7 @@ jobs:
         run: pnpm lint
 
       - name: Test release scripts
-        run: node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs scripts/create-update-manifest.test.mjs
+        run: node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs scripts/create-update-manifest.test.mjs scripts/prepare-release-config.test.mjs
 
       - name: Test Rust library
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib -j 1
@@ -64,9 +64,25 @@ jobs:
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
             throw "Missing production environment secret RELEASE_SIGNING_PRIVATE_KEY; refusing to publish an unsigned update."
+          }
+          $config = Join-Path $env:RUNNER_TEMP "juju-updater-config.json"
+          node scripts/prepare-release-config.mjs $config
+          if ($LASTEXITCODE -ne 0) { throw "Invalid updater public key or release configuration." }
+          "JUJU_RELEASE_CONFIG=$config" >> $env:GITHUB_ENV
+
+          $probe = Join-Path $env:RUNNER_TEMP "juju-signing-probe"
+          [System.IO.File]::WriteAllText($probe, "juju release signing preflight")
+          try {
+            pnpm exec tauri signer sign --app-version '${{ steps.tag.outputs.version }}' $probe
+            if ($LASTEXITCODE -ne 0) { throw "Could not sign the preflight payload. Check the private key and password." }
+            cargo run --manifest-path src-tauri/Cargo.toml --example verify_release -- $probe "$probe.sig" '${{ steps.tag.outputs.version }}'
+            if ($LASTEXITCODE -ne 0) { throw "The signing private key does not match juju.key.pub, or the signed version is invalid." }
+          } finally {
+            Remove-Item -LiteralPath $probe, "$probe.sig" -ErrorAction SilentlyContinue
           }
 
       - name: Build signed installer
@@ -74,7 +90,7 @@ jobs:
           juju_RELEASE_SOURCEMAP: "1"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis --config src-tauri/tauri.release.conf.json
+        run: pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis --config $env:JUJU_RELEASE_CONFIG
 
       - name: Archive frontend build and source maps
         shell: pwsh
