@@ -143,13 +143,13 @@ pnpm exec tauri build --bundles nsis --target x86_64-pc-windows-msvc
 ```
 
 - 第一条命令输出 `artifacts/juju.exe`。
-- 第二条命令通常输出到 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`，文件名含版本和 `x64-setup.exe`；以命令实际输出为准。GitHub 工作流使用同一安装器配置并额外生成更新签名；新流程尚未实际发布验证。
+- 第二条命令通常输出到 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`，文件名含版本和 `x64-setup.exe`；以命令实际输出为准。GitHub 工作流使用同一安装器配置并额外生成更新签名。
 - 本地安装器使用当前源码配置的版本，不会自动从 Git tag 修改版本。默认未签名；不要把它误认为官方签名更新包。由于当前安装器的卸载数据保护尚未完成，测试请使用独立测试账户或虚拟机，并先备份数据。
 - `pnpm tauri:build` 也使用 `--no-bundle`，不会生成安装包。
 
 ### GitHub 发布签名
 
-推送 `juju_vx.y.z` tag 会触发 Windows 安装包构建，并创建 Release 草稿；发布工作流使用 `production` 环境中的 `RELEASE_SIGNING_PRIVATE_KEY` 作为 Tauri 签名私钥。如果生成密钥时设置了密码，还需设置 `RELEASE_SIGNING_PRIVATE_KEY_PASSWORD`；无密码时可不设置。私钥不能提交到仓库或发送给其他人，应另行安全备份。
+推送 `juju_vx.y.z` tag 会触发 Windows 安装包构建；所有检查通过后工作流会**自动正式发布 Release**，无需手动发布草稿。发布工作流使用 `production` 环境中的 `RELEASE_SIGNING_PRIVATE_KEY` 作为 Tauri 签名私钥。如果生成密钥时设置了密码，还需设置 `RELEASE_SIGNING_PRIVATE_KEY_PASSWORD`；无密码时可不设置。私钥不能提交到仓库或发送给其他人，应另行安全备份。
 
 `main` 分支的 **Warm Rust dependency cache** 工作流会预下载 Cargo 依赖，发布时按 `Cargo.lock` 复用该缓存；也可在 GitHub Actions 页面手动运行。缓存只包含下载的依赖，不包含编译产物或签名密钥，单个缓存原始大小超过 1 GiB 时不会保存。发布构建限制为单任务编译以降低内存占用，因此即使命中缓存仍需编译。缓存未预热、依赖变化或缓存过期时，发布仍可正常进行，但需要重新下载依赖。不同标签的缓存不能互相复用。
 
@@ -157,7 +157,21 @@ pnpm exec tauri build --bundles nsis --target x86_64-pc-windows-msvc
 
 **更换密钥不会改变已安装客户端的信任公钥。** 已发布的客户端无法仅因为仓库文件被替换，就接受新私钥签名的更新。要平滑轮换，需要提前设计由旧密钥授权的过渡版本或提供手动安装新版本的方式；私钥丢失后无法用原信任链向旧客户端推送新密钥。不要将公钥设计为可由网络或普通本地文件直接替换的运行时配置。
 
-Tauri 更新签名不同于 Windows Authenticode 代码签名。此发布链路尚需真实 GitHub Release 和 Windows 升级验证；草稿不会供正式用户更新。
+Tauri 更新签名不同于 Windows Authenticode 代码签名。
+
+### 本地预发布检查
+
+在 Windows 上提交要发布的代码后运行，例如：
+
+```powershell
+pnpm release:check juju_v3.0.1
+```
+
+该命令从当前 `HEAD` 创建独立的临时源码快照，按标签注入版本，并执行与 GitHub 工作流相同的依赖安装、Lint、发布脚本测试、Rust 测试、签名检查、NSIS 打包、安装包和版本签名验证、更新清单生成及前端产物归档。它不会创建 Git 标签、上传文件或发布 Release。工作区未提交的修改和未跟踪文件不会包含在快照中；存在这些文件时会显示警告。请确保检查的 `HEAD` 与随后推送的标签指向同一提交。
+
+预发布会生成独立的**临时测试密钥**，不会读取或使用本机的正式签名私钥。签名私钥在正常退出或报错时删除；若进程被强制终止，请检查输出所示的临时目录。检查成功后，产物保存在命令输出的临时目录中，包含源码快照和构建缓存，可能占用较多磁盘空间，可在不再需要时手动删除。
+
+**本地生成的安装包、签名和更新清单仅供测试，不能上传或用于正式更新。** 本地测试不能验证 GitHub 环境中的正式私钥、Secret、发布权限、标签保护或 GitHub 服务状态，也不能保证与 GitHub 运行器的工具链完全一致。正式发布仍需从包含目标提交的标签触发 GitHub 工作流。
 
 ## 三、参与开发
 
