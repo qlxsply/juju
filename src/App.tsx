@@ -257,7 +257,7 @@ function AppContent() {
                 ? new LogicalSize(860, 590)
                 : view === "showcase"
                   ? new LogicalSize(1040, 760)
-                  : new LogicalSize(750, 398);
+                  : new LogicalSize(750, 464);
         void getCurrentWindow()
             .setSize(size)
             .catch(() => undefined);
@@ -1001,7 +1001,8 @@ function Launcher({
                         ? 0
                         : (currentIndex + offset + rows.length) % rows.length;
                 event.preventDefault();
-                rows[nextIndex].focus();
+                rows[nextIndex].focus({ preventScroll: true });
+                rows[nextIndex].scrollIntoView({ block: "nearest" });
                 return;
             }
             if (event.key === "Escape" && isTauri()) {
