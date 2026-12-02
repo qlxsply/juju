@@ -1,0 +1,57 @@
+name: Warm Rust dependency cache
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  warm-cache:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Restore Cargo downloads
+        id: cargo-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-downloads-v1-${{ runner.os }}-x64-${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      - name: Set up Rust
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Download locked dependencies
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        run: cargo fetch --locked --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+
+      - name: Check cache size
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        id: cache-size
+        shell: pwsh
+        run: |
+          $paths = @("$HOME/.cargo/registry/index", "$HOME/.cargo/registry/cache", "$HOME/.cargo/git/db")
+          $bytes = (Get-ChildItem -Path $paths -File -Recurse -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+          if ($null -eq $bytes) { $bytes = 0 }
+          Write-Host "Cargo download cache: $([math]::Round($bytes / 1MB, 1)) MiB"
+          "save=$($bytes -gt 0 -and $bytes -le 1GB)" >> $env:GITHUB_OUTPUT
+
+      - name: Save Cargo downloads
+        if: steps.cargo-cache.outputs.cache-hit != 'true' && steps.cache-size.outputs.save == 'True'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
