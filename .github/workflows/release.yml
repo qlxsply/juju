@@ -63,7 +63,7 @@ jobs:
         run: pnpm lint
 
       - name: Test release scripts
-        run: node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs scripts/create-update-manifest.test.mjs scripts/prepare-release-config.test.mjs
+        run: node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs scripts/create-update-manifest.test.mjs scripts/prepare-release-config.test.mjs scripts/tauri-empty-password.test.mjs scripts/preflight-release.test.mjs
 
       - name: Test Rust library
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib -j 1

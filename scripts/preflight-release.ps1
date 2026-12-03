@@ -28,6 +28,19 @@ if ($LASTEXITCODE -ne 0 -or !$version) {
 
 $revision = & git -C $root rev-parse --verify "HEAD^{commit}"
 if ($LASTEXITCODE -ne 0) { throw "无法读取当前 Git 提交。" }
+# The running driver must match the code archived below. Otherwise it may call
+# helpers or tests that do not exist in HEAD, or validate a different release.
+& git -C $root diff --quiet $revision -- scripts/preflight-release.ps1
+if ($LASTEXITCODE -eq 1) {
+    throw "预发布脚本与 HEAD 不一致（包括已暂存或未暂存的修改）。请先提交预发布脚本及其依赖，再运行检查；检查只使用 HEAD。"
+}
+if ($LASTEXITCODE -ne 0) { throw "无法比较预发布脚本与 HEAD。" }
+foreach ($required in @("scripts/tauri-empty-password.mjs", "scripts/tauri-empty-password.test.mjs", "scripts/preflight-release.test.mjs")) {
+    & git -C $root cat-file -e "${revision}:$required" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw "HEAD 缺少预发布所需文件：$required。请先提交相关文件后再运行检查。"
+    }
+}
 $changes = & git -C $root status --porcelain
 if ($LASTEXITCODE -ne 0) { throw "无法读取 Git 工作区状态。" }
 if ($changes) {
@@ -65,7 +78,7 @@ try {
 
     Write-Host "`n[2/7] 前端检查与发布脚本测试"
     Invoke-Checked "pnpm" @("lint")
-    Invoke-Checked "node" @("--test", "scripts/tool-close.test.mjs", "scripts/tool-order.test.mjs", "scripts/release-version.test.mjs", "scripts/apply-release-version.test.mjs", "scripts/archive-release-dist.test.mjs", "scripts/create-update-manifest.test.mjs", "scripts/prepare-release-config.test.mjs")
+    Invoke-Checked "node" @("--test", "scripts/tool-close.test.mjs", "scripts/tool-order.test.mjs", "scripts/release-version.test.mjs", "scripts/apply-release-version.test.mjs", "scripts/archive-release-dist.test.mjs", "scripts/create-update-manifest.test.mjs", "scripts/prepare-release-config.test.mjs", "scripts/tauri-empty-password.test.mjs", "scripts/preflight-release.test.mjs")
 
     Write-Host "`n[3/7] Rust 测试"
     Invoke-Checked "cargo" @("test", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "-j", "1")
@@ -86,15 +99,14 @@ try {
         Remove-Item -LiteralPath $keyOutput, $keyError -ErrorAction SilentlyContinue
     }
     $env:TAURI_SIGNING_PRIVATE_KEY = [System.IO.File]::ReadAllText($privateKey)
-    $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
     Copy-Item -LiteralPath "$privateKey.pub" -Destination (Join-Path $source "juju.key.pub") -Force
     Invoke-Checked "node" @("scripts/prepare-release-config.mjs", $config)
     [System.IO.File]::WriteAllText($probe, "juju release signing preflight")
-    Invoke-Checked "pnpm" @("exec", "tauri", "signer", "sign", "--app-version", $version, $probe)
+    Invoke-Checked "node" @("scripts/tauri-empty-password.mjs", "signer", "sign", "--app-version", $version, $probe)
     Invoke-Checked "cargo" @("run", "--manifest-path", "src-tauri/Cargo.toml", "--example", "verify_release", "--", $probe, "$probe.sig", $version)
 
     Write-Host "`n[5/7] 构建测试签名的 NSIS 安装包"
-    Invoke-Checked "pnpm" @("exec", "tauri", "build", "--target", "x86_64-pc-windows-msvc", "--bundles", "nsis", "--config", $config)
+    Invoke-Checked "node" @("scripts/tauri-empty-password.mjs", "build", "--target", "x86_64-pc-windows-msvc", "--bundles", "nsis", "--config", $config)
 
     Write-Host "`n[6/7] 校验安装包、签名及更新清单"
     $installer = Join-Path $source "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/juju_${version}_x64-setup.exe"
