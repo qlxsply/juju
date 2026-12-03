@@ -41,10 +41,10 @@ export class ErrorBoundary extends Component<
                         >
                             !
                         </div>
-                        <p className="eyebrow">juju DESKTOP</p>
+                        <p className="eyebrow">JuJu DESKTOP</p>
                         <h1 id="error-title">界面暂时无法显示</h1>
                         <p className="welcome-copy">
-                            juju
+                            JuJu
                             遇到了界面错误。请重新启动应用；如果问题持续，请查看应用日志。
                         </p>
                     </section>

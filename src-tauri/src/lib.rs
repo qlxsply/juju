@@ -21,9 +21,8 @@ use settings::AppSettings;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalPosition, Manager, Position, State, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, Position, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use toto::{TotoHistoryItem, TotoHoliday, TotoItem};
@@ -46,6 +45,7 @@ struct WindowPositionStore(Arc<Mutex<HashMap<String, WindowPosition>>>);
 static TOTO_SYNC_LOCK: Mutex<()> = Mutex::new(());
 static DAILY_REVIEW_LOCK: Mutex<()> = Mutex::new(());
 static SETTINGS_TRANSACTION_LOCK: Mutex<()> = Mutex::new(());
+static TRAY_MENU_LOCK: Mutex<()> = Mutex::new(());
 #[derive(Default)]
 struct ReminderWindows(Mutex<HashMap<String, usize>>);
 
@@ -1384,32 +1384,30 @@ fn toggle_main(app: &AppHandle) {
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "显示 juju", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    let exit = MenuItem::with_id(app, "exit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &settings, &separator, &exit])?;
     let mut builder = TrayIconBuilder::new()
-        .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("juju");
+        .tooltip("JuJu");
 
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
 
     builder
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "show" => show_main(app),
-            "settings" => {
-                if let Err(error) = request_settings_window(app) {
-                    log::error!("Could not open the settings window: {error}");
-                }
-            }
-            "exit" => exit_app(app),
-            _ => {}
-        })
         .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Right,
+                button_state: MouseButtonState::Up,
+                position,
+                ..
+            } = event {
+                let app = tray.app_handle().clone();
+                std::thread::spawn(move || {
+                    if let Err(error) = show_tray_menu(&app, position) {
+                        log::error!("无法打开托盘菜单：{error}");
+                    }
+                });
+                return;
+            }
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
@@ -1471,10 +1469,68 @@ fn open_data_directory(app: AppHandle, path: String) -> Result<(), String> {
 
 fn active_tool_window_labels(app: &AppHandle) -> Vec<String> {
     let mut labels: Vec<_> = app.webview_windows().keys()
-        .filter(|label| label.as_str() != "main" && label.as_str() != "settings")
+        .filter(|label| !matches!(label.as_str(), "main" | "settings" | "tray-menu"))
         .cloned().collect();
     labels.sort();
     labels
+}
+
+fn tray_menu_position(x: f64, y: f64, area: &tauri::PhysicalRect<i32, u32>, scale: f64) -> PhysicalPosition<i32> {
+    let width = (160.0 * scale).round() as i32;
+    let height = (116.0 * scale).round() as i32;
+    let left = area.position.x;
+    let top = area.position.y;
+    let right = left.saturating_add(area.size.width as i32);
+    let bottom = top.saturating_add(area.size.height as i32);
+    PhysicalPosition::new(
+        (x as i32 - width).clamp(left, (right - width).max(left)),
+        (y as i32 - height).clamp(top, (bottom - height).max(top)),
+    )
+}
+
+fn show_tray_menu(app: &AppHandle, position: PhysicalPosition<f64>) -> Result<(), String> {
+    let _guard = TRAY_MENU_LOCK.lock().map_err(|_| "托盘菜单状态不可用。")?;
+    let window = if let Some(window) = app.get_webview_window("tray-menu") {
+        window
+    } else {
+        let window = tauri::WebviewWindowBuilder::new(app, "tray-menu", tauri::WebviewUrl::App("/?window=tray-menu".into()))
+            .title("JuJu")
+            .inner_size(160.0, 116.0)
+            .decorations(false)
+            .resizable(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .visible(false)
+            .build().map_err(|error| error.to_string())?;
+        let popup = window.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Focused(false)) {
+                if let Err(error) = popup.hide() { log::error!("无法隐藏托盘菜单：{error}"); }
+            }
+        });
+        window
+    };
+    if let Some(monitor) = app.monitor_from_point(position.x, position.y).map_err(|error| error.to_string())? {
+        window.set_position(Position::Physical(tray_menu_position(position.x, position.y, monitor.work_area(), monitor.scale_factor())))
+            .map_err(|error| error.to_string())?;
+    }
+    window.show().map_err(|error| error.to_string())?;
+    window.set_focus().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn tray_menu_action(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
+    if window.label() != "tray-menu" { return Err("无权操作托盘菜单。".into()); }
+    let app = window.app_handle();
+    window.hide().map_err(|error| error.to_string())?;
+    match action.as_str() {
+        "show" => show_main(app),
+        "settings" => request_settings_window(app)?,
+        "exit" => exit_app(app),
+        "dismiss" => {}
+        _ => return Err("未知托盘菜单操作。".into()),
+    }
+    Ok(())
 }
 
 fn prepare_tool_windows_for_exit(app: &AppHandle) -> Result<bool, String> {
@@ -1516,7 +1572,7 @@ fn exit_app(app: &AppHandle) {
 
 #[cfg(test)]
 mod tool_activation_tests {
-    use super::{active_tool_shortcuts, validate_closable_window_label};
+    use super::{active_tool_shortcuts, tray_menu_position, validate_closable_window_label};
     use std::collections::BTreeMap;
 
     #[test]
@@ -1537,6 +1593,17 @@ mod tool_activation_tests {
         for label in ["tool-design-system", "tool-json", "toto", "settings"] {
             assert!(validate_closable_window_label(label).is_ok());
         }
+    }
+
+    #[test]
+    fn tray_popup_stays_inside_monitor_work_area() {
+        let area = tauri::PhysicalRect {
+            position: tauri::PhysicalPosition::new(-1920, 0),
+            size: tauri::PhysicalSize::new(1920, 1040),
+        };
+        assert_eq!(tray_menu_position(-5.0, 1070.0, &area, 1.0), tauri::PhysicalPosition::new(-165, 924));
+        assert_eq!(tray_menu_position(-1915.0, 5.0, &area, 1.0), tauri::PhysicalPosition::new(-1920, 0));
+        assert_eq!(tray_menu_position(-5.0, 1070.0, &area, 1.5), tauri::PhysicalPosition::new(-245, 866));
     }
 
 }
@@ -1661,6 +1728,7 @@ pub fn run() {
             logging::log_frontend_error,
             logging::log_frontend_debug,
             logging::log_directory_path,
+            tray_menu_action,
             holidays::holiday_snapshot,
             holidays::holiday_set_overrides,
             holidays::holiday_toggle_overrides,

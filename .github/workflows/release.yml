@@ -63,7 +63,7 @@ jobs:
         run: pnpm lint
 
       - name: Test release scripts
-        run: node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs scripts/create-update-manifest.test.mjs scripts/prepare-release-config.test.mjs scripts/tauri-empty-password.test.mjs scripts/preflight-release.test.mjs
+        run: node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/launcher-focus.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs scripts/create-update-manifest.test.mjs scripts/prepare-release-config.test.mjs scripts/normalize-installer-name.test.mjs scripts/tauri-empty-password.test.mjs scripts/preflight-release.test.mjs
 
       - name: Test Rust library
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib -j 1
@@ -106,6 +106,8 @@ jobs:
       - name: Archive frontend build and source maps
         shell: pwsh
         run: |
+          node scripts/normalize-installer-name.mjs src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE -ne 0) { throw "Could not normalize installer asset names." }
           $archive = "artifacts/juju_v${{ steps.tag.outputs.version }}_frontend-dist-and-sourcemaps.zip"
           Compress-Archive -Path artifacts/frontend-dist/* -DestinationPath $archive
           $installer = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/juju_${{ steps.tag.outputs.version }}_x64-setup.exe"

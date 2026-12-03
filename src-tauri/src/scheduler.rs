@@ -52,7 +52,7 @@ impl TaskScheduler {
             if let Err(error) = app
                 .notification()
                 .builder()
-                .title("juju 后台任务")
+                .title("JuJu 后台任务")
                 .body("演示任务已到期。")
                 .show() {
                 log::error!("演示任务通知失败 ID={task_id}: {error}");

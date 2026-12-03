@@ -84,7 +84,7 @@ fn send_update_notification(app: &AppHandle, version: &str) -> Result<(), String
     let path = directory.join("update-notifications.json");
     if reserve_notification(&path, version)? {
         if let Err(error) = app.notification().builder()
-            .title("juju 发现新版本")
+            .title("JuJu 发现新版本")
             .body(format!("发现新版本 v{version}，请在“更新与版本”中查看。"))
             .show() {
             if let Err(rollback) = release_notification(&path, version) {
@@ -111,7 +111,7 @@ pub fn get_update_status(app: AppHandle) -> Result<UpdateStatus, String> {
 pub fn notify_issue(app: AppHandle, message: String) -> Result<(), String> {
     log::warn!("{message}");
     log::debug!("提醒详情 类型=系统错误 标题=juju 内容={message}");
-    app.notification().builder().title("juju").body(message).show().map_err(|error| error.to_string())?;
+    app.notification().builder().title("JuJu").body(message).show().map_err(|error| error.to_string())?;
     log::info!("提醒展示 类型=系统错误 名称=juju");
     Ok(())
 }

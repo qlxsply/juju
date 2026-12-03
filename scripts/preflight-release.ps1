@@ -78,7 +78,7 @@ try {
 
     Write-Host "`n[2/7] 前端检查与发布脚本测试"
     Invoke-Checked "pnpm" @("lint")
-    Invoke-Checked "node" @("--test", "scripts/tool-close.test.mjs", "scripts/tool-order.test.mjs", "scripts/release-version.test.mjs", "scripts/apply-release-version.test.mjs", "scripts/archive-release-dist.test.mjs", "scripts/create-update-manifest.test.mjs", "scripts/prepare-release-config.test.mjs", "scripts/tauri-empty-password.test.mjs", "scripts/preflight-release.test.mjs")
+    Invoke-Checked "node" @("--test", "scripts/tool-close.test.mjs", "scripts/tool-order.test.mjs", "scripts/launcher-focus.test.mjs", "scripts/release-version.test.mjs", "scripts/apply-release-version.test.mjs", "scripts/archive-release-dist.test.mjs", "scripts/create-update-manifest.test.mjs", "scripts/prepare-release-config.test.mjs", "scripts/normalize-installer-name.test.mjs", "scripts/tauri-empty-password.test.mjs", "scripts/preflight-release.test.mjs")
 
     Write-Host "`n[3/7] Rust 测试"
     Invoke-Checked "cargo" @("test", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "-j", "1")
@@ -109,6 +109,7 @@ try {
     Invoke-Checked "node" @("scripts/tauri-empty-password.mjs", "build", "--target", "x86_64-pc-windows-msvc", "--bundles", "nsis", "--config", $config)
 
     Write-Host "`n[6/7] 校验安装包、签名及更新清单"
+    Invoke-Checked "node" @("scripts/normalize-installer-name.mjs", "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis", $Tag)
     $installer = Join-Path $source "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/juju_${version}_x64-setup.exe"
     $signature = "$installer.sig"
     if (!(Test-Path -LiteralPath $installer -PathType Leaf) -or !(Test-Path -LiteralPath $signature -PathType Leaf)) {

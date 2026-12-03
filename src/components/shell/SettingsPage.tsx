@@ -692,13 +692,13 @@ export function SettingsPage({
                             const pending = path === settings.dataRoot ? null : path;
                             update("pendingDataRoot", pending);
                             if (pending) {
-                                setInfo("新数据目录将在 juju 退出后生效；不会复制旧目录数据。");
+                                setInfo("新数据目录将在 JuJu 退出后生效；不会复制旧目录数据。");
                             }
                         }}
                     />
                     {settings.pendingDataRoot && (
                         <p className="settings-description">
-                            新目录将在退出 juju 后应用，不会复制当前目录中的文件。
+                            新目录将在退出 JuJu 后应用，不会复制当前目录中的文件。
                         </p>
                     )}
                 </SettingsSection>
@@ -814,7 +814,7 @@ export function SettingsPage({
                 >
                     <div className="brand">
                         <img className="app-brand-icon" src={jujuIcon} alt="" />
-                        juju 设置
+                        JuJu 设置
                     </div>
                     <JuIconButton label="关闭设置" onMouseDown={(event) => event.stopPropagation()} onClick={onBack}>
                         <X size={19} />
