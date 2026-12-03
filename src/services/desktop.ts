@@ -166,6 +166,11 @@ export async function chooseDataRoot(): Promise<string | null> {
     return typeof selected === "string" ? selected : null;
 }
 
+export async function restartForDataRoot(): Promise<boolean> {
+    if (!isTauri()) throw new Error("浏览器模式无法重启应用。");
+    return invoke<boolean>("restart_for_data_root");
+}
+
 export async function setStartAtLogin(enabled: boolean): Promise<void> {
     if (!isTauri()) return;
     if (enabled) await enable();

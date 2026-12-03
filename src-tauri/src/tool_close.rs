@@ -23,6 +23,18 @@ pub fn check_in_order(
     Ok(true)
 }
 
+/// Apply pending exit changes only after every window has agreed to close.
+pub fn apply_after_checks(
+    check: impl FnOnce() -> Result<bool, String>,
+    apply: impl FnOnce() -> Result<(), String>,
+) -> Result<bool, String> {
+    if !check()? {
+        return Ok(false);
+    }
+    apply()?;
+    Ok(true)
+}
+
 /// Stop at the first failure; only the window whose destruction failed is restored.
 pub fn destroy_in_order(
     labels: &[String],
@@ -100,9 +112,39 @@ impl ToolCloseChecks {
 
 #[cfg(test)]
 mod tests {
-    use super::{ToolCloseChecks, check_in_order, destroy_in_order};
+    use super::{ToolCloseChecks, apply_after_checks, check_in_order, destroy_in_order};
     use std::cell::RefCell;
     use std::sync::mpsc;
+
+    #[test]
+    fn pending_exit_changes_are_applied_only_after_successful_checks() {
+        let applied = std::cell::Cell::new(false);
+        assert!(!apply_after_checks(
+            || Ok(false),
+            || {
+                applied.set(true);
+                Ok(())
+            }
+        ).unwrap());
+        assert!(!applied.get());
+        assert!(apply_after_checks(
+            || Err("检查失败".into()),
+            || {
+                applied.set(true);
+                Ok(())
+            }
+        ).is_err());
+        assert!(!applied.get());
+        assert!(apply_after_checks(
+            || Ok(true),
+            || {
+                applied.set(true);
+                Ok(())
+            }
+        ).unwrap());
+        assert!(applied.get());
+        assert!(apply_after_checks(|| Ok(true), || Err("写入失败".into())).is_err());
+    }
 
     #[test]
     fn responses_are_bound_to_the_expected_window_and_request() {

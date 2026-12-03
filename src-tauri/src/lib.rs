@@ -1612,15 +1612,46 @@ fn tray_menu_action(window: tauri::WebviewWindow, action: String) -> Result<(), 
 fn prepare_tool_windows_for_exit(app: &AppHandle) -> Result<bool, String> {
     let labels = active_tool_window_labels(app);
     let checks = app.state::<tool_close::ToolCloseChecks>();
-    if !tool_close::check_in_order(
-        &labels,
-        |label| checks.check_window(app, label, "exit"),
-        || active_tool_window_labels(app),
-    )? {
-        return Ok(false);
+    tool_close::apply_after_checks(
+        || tool_close::check_in_order(
+            &labels,
+            |label| checks.check_window(app, label, "exit"),
+            || active_tool_window_labels(app),
+        ),
+        || AppSettings::apply_pending_data_root(app),
+    )
+}
+
+#[tauri::command]
+async fn restart_for_data_root(window: tauri::WebviewWindow) -> Result<bool, String> {
+    if window.label() != "settings" {
+        return Err("无权重启应用。".into());
     }
-    AppSettings::apply_pending_data_root(app)?;
-    Ok(true)
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let checks = app.state::<tool_close::ToolCloseChecks>();
+        if !checks.begin_exit() {
+            return Err("另一个关闭或停用操作正在进行。".into());
+        }
+        let _ = app.emit("app:exit-check-started", ());
+        let result = (|| {
+            let _guard = SETTINGS_TRANSACTION_LOCK
+                .try_lock()
+                .map_err(|_| "设置正在更新，请稍后重试。")?;
+            if !prepare_tool_windows_for_exit(&app)? {
+                return Ok(false);
+            }
+            app.request_restart();
+            Ok(true)
+        })();
+        if !matches!(result, Ok(true)) {
+            let _ = app.emit("app:exit-check-cancelled", ());
+            checks.end_exit();
+        }
+        result
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 fn exit_app(app: &AppHandle) {
@@ -1853,6 +1884,7 @@ pub fn run() {
             holidays::holiday_toggle_overrides,
             holidays::holiday_fetch,
             get_time_context,
+            restart_for_data_root,
             open_data_directory,
             load_app_settings,
             load_settings_page_settings,

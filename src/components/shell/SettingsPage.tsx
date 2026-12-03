@@ -34,6 +34,7 @@ import totoIcon from "../../assets/icons/toto/64x64.png";
 import { useTimeContext } from "../date-time/time-context";
 import {
     chooseDataRoot,
+    restartForDataRoot,
     checkForUpdates,
     installUpdate,
     openDataDirectory,
@@ -119,7 +120,8 @@ export function SettingsPage({
     const [appGroupOpen, setAppGroupOpen] = useState(true);
     const [toolGroupOpen, setToolGroupOpen] = useState(true);
     const [error, setError] = useState("");
-    const [info, setInfo] = useState("");
+    const [restartPrompt, setRestartPrompt] = useState(false);
+    const [restarting, setRestarting] = useState(false);
     const [checkingUpdate, setCheckingUpdate] = useState(false);
     const [updateMessage, setUpdateMessage] = useState("尚未检查更新。");
     const [updateVersion, setUpdateVersion] = useState<string | null>(null);
@@ -687,17 +689,12 @@ export function SettingsPage({
                         editable
                         onChange={(path) => {
                             const pending = path === settings.dataRoot ? null : path;
-                            update("pendingDataRoot", pending);
-                            if (pending) {
-                                setInfo("新数据目录将在 JuJu 退出后生效；不会复制旧目录数据。");
-                            }
+                            if (pending === settings.pendingDataRoot) return;
+                            void update("pendingDataRoot", pending).then((saved) => {
+                                if (saved && pending) setRestartPrompt(true);
+                            });
                         }}
                     />
-                    {settings.pendingDataRoot && (
-                        <p className="settings-description">
-                            新目录将在退出 JuJu 后应用，不会复制当前目录中的文件。
-                        </p>
-                    )}
                 </SettingsSection>
             );
         }
@@ -901,11 +898,31 @@ export function SettingsPage({
                                 {error}
                             </p>
                         )}
-                        {info && page === "storage" && <p className="settings-description" role="status">{info}</p>}
                         {renderPage()}
                     </main>
                 </div>
             </div>
+            <JuDialog
+                title="重启 JuJu"
+                description="切换数据目录需要重启 JuJu。选择稍后时，当前运行仍使用原目录；旧目录中的数据不会自动复制。"
+                open={restartPrompt}
+                onOpenChange={(open) => { if (!restarting) setRestartPrompt(open); }}
+                footer={<>
+                    <JuButton variant="outline" disabled={restarting} onClick={() => setRestartPrompt(false)}>稍后</JuButton>
+                    <JuButton disabled={restarting} onClick={() => {
+                        setRestarting(true);
+                        void restartForDataRoot().then((started) => {
+                            if (!started) {
+                                setRestartPrompt(false);
+                                setError("重启已取消，请处理未保存的内容后重试。");
+                            }
+                        }).catch((reason: unknown) => {
+                            setRestartPrompt(false);
+                            setError(`无法重启：${String(reason)}`);
+                        }).finally(() => setRestarting(false));
+                    }}>{restarting ? "正在重启…" : "重启"}</JuButton>
+                </>}
+            />
         </div>
     );
 }

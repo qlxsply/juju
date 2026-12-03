@@ -223,6 +223,18 @@ impl AppSettings {
         ensure_data_root(&root)?;
         let settings = Self::load_from_root(&root)?;
         *cache = Some(CachedAppSettings { root, settings: settings.clone() });
+        if settings.pending_data_root.is_none() {
+            return Ok(settings);
+        }
+        // A previous process may have ended without the normal exit sequence.
+        // Apply its saved pending directory before starting any tools.
+        drop(cache);
+        Self::apply_pending_data_root(app)?;
+        let root = current_data_root(app)?;
+        ensure_data_root(&root)?;
+        let settings = Self::load_from_root(&root)?;
+        *APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")? =
+            Some(CachedAppSettings { root, settings: settings.clone() });
         Ok(settings)
     }
 
