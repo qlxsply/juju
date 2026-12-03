@@ -18,7 +18,7 @@ use deadline_scheduler::DeadlineScheduler;
 use scheduler::TaskScheduler;
 use serde::{Deserialize, Serialize};
 use settings::AppSettings;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -46,6 +46,8 @@ static TOTO_SYNC_LOCK: Mutex<()> = Mutex::new(());
 static DAILY_REVIEW_LOCK: Mutex<()> = Mutex::new(());
 static SETTINGS_TRANSACTION_LOCK: Mutex<()> = Mutex::new(());
 static TRAY_MENU_LOCK: Mutex<()> = Mutex::new(());
+static MAIN_WINDOW_LOCK: Mutex<()> = Mutex::new(());
+static PENDING_TOOL_LAUNCHES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 #[derive(Default)]
 struct ReminderWindows(Mutex<HashMap<String, usize>>);
 
@@ -898,20 +900,16 @@ fn sync_tool_shortcuts(
 
 #[tauri::command]
 fn hide_main_window(app: AppHandle) -> Result<(), String> {
-    app.get_webview_window("main")
-        .ok_or_else(|| "主界面窗口不存在。".to_string())?
-        .hide()
-        .map_err(|error| error.to_string())
+    if let Some(window) = app.get_webview_window("main") {
+        window.destroy().map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
-fn show_main_window(app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window("main")
-        .ok_or_else(|| "主界面窗口不存在。".to_string())?;
-    window.show().map_err(|error| error.to_string())?;
-    window.unminimize().map_err(|error| error.to_string())?;
-    window.set_focus().map_err(|error| error.to_string())
+async fn show_main_window(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || ensure_main_window(&app, None))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -1009,22 +1007,6 @@ fn close_window_command(app: AppHandle, label: String) -> Result<(), String> {
     let result = if label == "settings" {
         let _ = app.emit_to("main", "app:settings-closed", ());
         window.destroy().map_err(|error| error.to_string())
-    } else if label == "toto" {
-        window.hide().map_err(|error| error.to_string())
-    } else if label == "tool-json" {
-        let settings = settings::load_json_tool_settings(&app).unwrap_or_else(|error| {
-            log::warn!("Could not read JSON window settings while closing: {error}");
-            settings::default_json_tool_settings()
-        });
-        if settings
-            .get("keepWindowOnClose")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(true)
-        {
-            window.hide().map_err(|error| error.to_string())
-        } else {
-            window.destroy().map_err(|error| error.to_string())
-        }
     } else {
         window.destroy().map_err(|error| error.to_string())
     };
@@ -1352,6 +1334,19 @@ fn copy_json_document_file(app: AppHandle, id: String) -> Result<String, String>
 }
 
 fn show_main(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = ensure_main_window(&app, None) {
+            log::error!("无法打开主界面：{error}");
+        }
+    });
+}
+
+fn ensure_main_window(app: &AppHandle, tool: Option<&str>) -> Result<(), String> {
+    let _guard = MAIN_WINDOW_LOCK.lock().map_err(|_| "主界面状态不可用。")?;
+    if let Some(tool) = tool {
+        PENDING_TOOL_LAUNCHES.lock().map_err(|_| "工具启动队列不可用。")?.push_back(tool.to_owned());
+    }
     if let Some(window) = app.get_webview_window("main") {
         if let Some(position_store) = app.try_state::<WindowPositionStore>() {
             if let Ok(positions) = position_store.0.lock() {
@@ -1362,24 +1357,52 @@ fn show_main(app: &AppHandle) {
                 }
             }
         }
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+        window.show().map_err(|error| error.to_string())?;
+        window.unminimize().map_err(|error| error.to_string())?;
+        window.set_focus().map_err(|error| error.to_string())?;
+        if let Some(tool) = tool {
+            log::debug!("工具启动已排队：{tool}");
+            app.emit_to("main", "app:pending-tool-launch", ()).map_err(|error| error.to_string())?;
+        }
+    } else {
+        let mut builder = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
+            .title("JuJu").inner_size(750.0, 464.0).min_inner_size(750.0, 320.0)
+            .decorations(false).resizable(false);
+        let position = app.try_state::<WindowPositionStore>()
+            .and_then(|store| store.0.lock().ok().and_then(|positions| positions.get("main").copied()));
+        if let Some(position) = position { builder = builder.position(position.x, position.y); }
+        else { builder = builder.center(); }
+        builder.build().map_err(|error| error.to_string())?;
     }
+    Ok(())
+}
+
+#[tauri::command]
+fn take_pending_tool_launch(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    if window.label() != "main" { return Err("无权读取启动队列。".into()); }
+    Ok(PENDING_TOOL_LAUNCHES.lock().map_err(|_| "工具启动队列不可用。")?.pop_front())
 }
 
 fn request_settings_window(app: &AppHandle) -> Result<(), String> {
-    app.emit_to("main", "app:open-settings", ())
-        .map_err(|error| error.to_string())
+    if let Some(window) = app.get_webview_window("settings") {
+        window.show().map_err(|error| error.to_string())?;
+        return window.set_focus().map_err(|error| error.to_string());
+    }
+    tauri::WebviewWindowBuilder::new(app, "settings", tauri::WebviewUrl::App("/?window=settings".into()))
+        .title("JuJu 设置").inner_size(860.0, 590.0).min_inner_size(670.0, 470.0)
+        .decorations(false).center().build().map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 fn toggle_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         if window.is_visible().unwrap_or(false) {
-            let _ = window.hide();
+            let _ = window.destroy();
         } else {
             show_main(app);
         }
+    } else {
+        show_main(app);
     }
 }
 
@@ -1421,7 +1444,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     .unwrap_or(false)
                 {
                     if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.hide();
+                        let _ = window.destroy();
                     }
                 } else {
                     show_main(app);
@@ -1488,6 +1511,32 @@ fn tray_menu_position(x: f64, y: f64, area: &tauri::PhysicalRect<i32, u32>, scal
     )
 }
 
+#[derive(Default)]
+struct TrayMenuFocus {
+    activated: bool,
+    focused: bool,
+    generation: u64,
+}
+
+impl TrayMenuFocus {
+    fn observe(&mut self, focused: bool) -> Option<u64> {
+        self.generation = self.generation.wrapping_add(1);
+        self.focused = focused;
+        if focused {
+            self.activated = true;
+            None
+        } else if self.activated {
+            Some(self.generation)
+        } else {
+            None
+        }
+    }
+
+    fn should_dismiss(&self, generation: u64) -> bool {
+        self.activated && !self.focused && self.generation == generation
+    }
+}
+
 fn show_tray_menu(app: &AppHandle, position: PhysicalPosition<f64>) -> Result<(), String> {
     let _guard = TRAY_MENU_LOCK.lock().map_err(|_| "托盘菜单状态不可用。")?;
     let window = if let Some(window) = app.get_webview_window("tray-menu") {
@@ -1503,9 +1552,29 @@ fn show_tray_menu(app: &AppHandle, position: PhysicalPosition<f64>) -> Result<()
             .visible(false)
             .build().map_err(|error| error.to_string())?;
         let popup = window.clone();
+        let focus = Arc::new(Mutex::new(TrayMenuFocus::default()));
         window.on_window_event(move |event| {
-            if matches!(event, WindowEvent::Focused(false)) {
-                if let Err(error) = popup.hide() { log::error!("无法隐藏托盘菜单：{error}"); }
+            if let WindowEvent::Focused(focused) = event {
+                let generation = match focus.lock() {
+                    Ok(mut focus) => focus.observe(*focused),
+                    Err(_) => { log::error!("托盘菜单焦点状态不可用。"); return; }
+                };
+                let Some(generation) = generation else { return };
+                let popup = popup.clone();
+                let focus = Arc::clone(&focus);
+                std::thread::spawn(move || {
+                    let should_dismiss = focus.lock()
+                        .map(|focus| focus.should_dismiss(generation))
+                        .unwrap_or(false);
+                    if !should_dismiss { return; }
+                    match popup.is_focused() {
+                        Ok(false) => {
+                            if let Err(error) = popup.destroy() { log::debug!("关闭托盘菜单：{error}"); }
+                        }
+                        Ok(true) => {}
+                        Err(error) => log::debug!("无法读取托盘菜单焦点：{error}"),
+                    }
+                });
             }
         });
         window
@@ -1522,11 +1591,18 @@ fn show_tray_menu(app: &AppHandle, position: PhysicalPosition<f64>) -> Result<()
 fn tray_menu_action(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
     if window.label() != "tray-menu" { return Err("无权操作托盘菜单。".into()); }
     let app = window.app_handle();
-    window.hide().map_err(|error| error.to_string())?;
+    let app = app.clone();
+    window.destroy().map_err(|error| error.to_string())?;
     match action.as_str() {
-        "show" => show_main(app),
-        "settings" => request_settings_window(app)?,
-        "exit" => exit_app(app),
+        "show" => show_main(&app),
+        "settings" => {
+            std::thread::spawn(move || {
+                if let Err(error) = request_settings_window(&app) {
+                    log::error!("无法打开设置窗口：{error}");
+                }
+            });
+        }
+        "exit" => exit_app(&app),
         "dismiss" => {}
         _ => return Err("未知托盘菜单操作。".into()),
     }
@@ -1572,7 +1648,7 @@ fn exit_app(app: &AppHandle) {
 
 #[cfg(test)]
 mod tool_activation_tests {
-    use super::{active_tool_shortcuts, tray_menu_position, validate_closable_window_label};
+    use super::{active_tool_shortcuts, should_keep_running_without_windows, tray_menu_position, validate_closable_window_label, TrayMenuFocus};
     use std::collections::BTreeMap;
 
     #[test]
@@ -1596,6 +1672,26 @@ mod tool_activation_tests {
     }
 
     #[test]
+    fn closing_last_window_keeps_background_but_explicit_exit_is_allowed() {
+        assert!(should_keep_running_without_windows(None));
+        assert!(!should_keep_running_without_windows(Some(0)));
+        assert!(!should_keep_running_without_windows(Some(1)));
+    }
+
+    #[test]
+    fn tray_menu_ignores_initial_blur_and_stale_focus_events() {
+        let mut focus = TrayMenuFocus::default();
+        assert_eq!(focus.observe(false), None);
+        assert_eq!(focus.observe(true), None);
+        let first_blur = focus.observe(false).unwrap();
+        assert!(focus.should_dismiss(first_blur));
+        assert_eq!(focus.observe(true), None);
+        assert!(!focus.should_dismiss(first_blur));
+        let second_blur = focus.observe(false).unwrap();
+        assert!(focus.should_dismiss(second_blur));
+    }
+
+    #[test]
     fn tray_popup_stays_inside_monitor_work_area() {
         let area = tauri::PhysicalRect {
             position: tauri::PhysicalPosition::new(-1920, 0),
@@ -1612,7 +1708,25 @@ mod tool_activation_tests {
 pub fn run() {
     tauri::Builder::default()
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { .. } = event {
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed)
+                && PENDING_TOOL_LAUNCHES.lock().map(|queue| !queue.is_empty()).unwrap_or(false)
+                && !window.app_handle().state::<tool_close::ToolCloseChecks>().is_busy()
+            {
+                show_main(window.app_handle());
+            }
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let window = window.clone();
+                    std::thread::spawn(move || {
+                        if let Err(error) = window.destroy() { log::error!("无法关闭主界面：{error}"); }
+                    });
+                } else if window.label() == "toto" || window.label().starts_with("tool-") {
+                    api.prevent_close();
+                    if let Err(error) = window.app_handle().emit_to(window.label(), "app:request-tool-window-close", ()) {
+                        log::error!("无法请求工具窗口安全关闭 {}：{error}", window.label());
+                    }
+                }
                 if let Some(store) = window.app_handle().try_state::<WindowPositionStore>() {
                     if let Ok(mut positions) = store.0.lock() {
                         if let Some(entry) = positions.get_mut(window.label()) {
@@ -1706,7 +1820,12 @@ pub fn run() {
                             })
                         });
                         if let Some(tool) = tool {
-                            let _ = app.emit_to("main", "app:open-tool", tool);
+                            let app = app.clone();
+                            std::thread::spawn(move || {
+                                if let Err(error) = ensure_main_window(&app, Some(&tool)) {
+                                    log::error!("无法通过快捷键打开工具 {tool}：{error}");
+                                }
+                            });
                         }
                     }
                 })
@@ -1742,6 +1861,7 @@ pub fn run() {
             schedule_demo_task,
             cancel_scheduled_task,
             hide_main_window,
+            take_pending_tool_launch,
             show_main_window,
             open_settings_window_command,
             navigate_settings_window,
@@ -1795,14 +1915,6 @@ pub fn run() {
             let main_window = app
                 .get_webview_window("main")
                 .expect("main window must be configured");
-            let main_for_close = main_window.clone();
-            main_window.on_window_event(move |event| {
-                if let WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = main_for_close.hide();
-                }
-            });
-
             build_tray(app)?;
 
             let mut settings =
@@ -1859,7 +1971,7 @@ pub fn run() {
             }
 
             if settings.start_minimized {
-                main_window.hide()?;
+                main_window.destroy()?;
             }
 
             if settings.auto_check_updates {
@@ -1867,6 +1979,17 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while building juju desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building juju desktop application")
+        .run(|_app, event| {
+            if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
+                if should_keep_running_without_windows(code) {
+                    api.prevent_exit();
+                }
+            }
+        });
+}
+
+fn should_keep_running_without_windows(code: Option<i32>) -> bool {
+    code.is_none()
 }

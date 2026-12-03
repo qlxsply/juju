@@ -451,9 +451,6 @@ export function SettingsPage({
                     />
                 </SettingsSection>
                 <SettingsSection title="窗口与进程">
-                    <SettingRow kind="toggle" label="关闭窗口后保留会话">
-                        <ToolSwitch label="关闭窗口后保留会话" checked={Boolean(value.keepWindowOnClose ?? true)} onChange={(next) => updateJson("keepWindowOnClose", next)} />
-                    </SettingRow>
                     <SettingRow kind="toggle" label="默认最大化打开">
                         <ToolSwitch label="默认最大化打开" checked={Boolean(value.openMaximized ?? false)} onChange={(next) => updateJson("openMaximized", next)} />
                     </SettingRow>

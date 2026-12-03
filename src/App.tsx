@@ -192,6 +192,8 @@ function AppContent() {
     const closingRef = useRef(false);
     const [appSettings, setAppSettings] =
         useState<AppSettings>(defaultAppSettings);
+    const [settingsLoaded, setSettingsLoaded] = useState(false);
+    const processingPendingLaunch = useRef(false);
 
     useEffect(() => {
         if (!isTauri()) return;
@@ -217,11 +219,17 @@ function AppContent() {
             closingRef.current = true;
             if (nativeLabel === "main" || nativeLabel === "settings") document.documentElement.inert = true;
         }).then(track);
-        void window.listen("app:request-tool-window-close", () => {
-            if ((nativeLabel === "toto" || nativeLabel.startsWith("tool-")) && !closingRef.current) {
-                void closeCurrentToolWindow().catch((error: unknown) => console.error("无法关闭工具窗口：", error));
-            }
-        }).then(track);
+        if (nativeLabel === "toto" || nativeLabel.startsWith("tool-")) {
+            void window.listen("app:request-tool-window-close", () => {
+                if (!closingRef.current) {
+                    if ((nativeLabel === "tool-json" || nativeLabel === "toto") && !toolCloseCoordinator.hasGuards()) {
+                        console.error("工具尚未完成初始化，无法安全关闭。");
+                        return;
+                    }
+                    void closeCurrentToolWindow().catch((error: unknown) => console.error("无法关闭工具窗口：", error));
+                }
+            }).then(track);
+        }
         void window.listen("app:exit-check-cancelled", () => { closingRef.current = false; document.documentElement.inert = false; }).then(track);
         return () => { active = false; stops.forEach((stop) => stop()); document.documentElement.inert = false; };
     }, [nativeLabel]);
@@ -231,10 +239,12 @@ function AppContent() {
         if (closingRef.current || appSettings.toolEnabled?.[tool === "echohttp" ? "echo" : tool] === false) return;
         const title = tool === "echohttp" ? "EchoHttp" : toolCatalog.find((item) => item.id === tool)?.title;
         try {
-            if (isTauri()) await hideMainWindow();
+            if (isTauri()) window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: true }));
             if (tool === "toto") await openTotoToolWindow();
             else await openToolWindow(tool, title ?? tool);
+            if (isTauri()) await hideMainWindow();
         } catch (reason) {
+            window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: false }));
             reportIssue(`无法打开 ${toolId}：${String(reason)}`);
             if (isTauri()) await showMainWindow().catch(() => undefined);
         }
@@ -246,6 +256,7 @@ function AppContent() {
             .then((settings) => {
                 if (active) {
                     setAppSettings(settings);
+                    setSettingsLoaded(true);
                     useThemeStore.getState().setMode(settings.theme);
                 }
             })
@@ -256,6 +267,36 @@ function AppContent() {
             active = false;
         };
     }, []);
+
+    useEffect(() => {
+        if (nativeLabel !== "main" || !settingsLoaded || !isTauri()) return;
+        let active = true;
+        let unlisten: (() => void) | undefined;
+        let pendingSignal = false;
+        const launchPending = async () => {
+            if (!active) return;
+            if (processingPendingLaunch.current) { pendingSignal = true; return; }
+            processingPendingLaunch.current = true;
+            try {
+                const tool = await invoke<string | null>("take_pending_tool_launch");
+                if (tool && active) await launchTool(tool);
+            } catch (error) {
+                console.error("无法读取工具启动队列：", error);
+            } finally {
+                processingPendingLaunch.current = false;
+                if (active && pendingSignal) {
+                    pendingSignal = false;
+                    void launchPending();
+                }
+            }
+        };
+        void getCurrentWindow().listen("app:pending-tool-launch", () => { void launchPending(); }).then((stop) => {
+            if (!active) { stop(); return; }
+            unlisten = stop;
+            void launchPending();
+        });
+        return () => { active = false; unlisten?.(); };
+    }, [nativeLabel, settingsLoaded, launchTool]);
 
     useEffect(() => {
         if (!isTauri() || getCurrentWindow().label !== "main") return;

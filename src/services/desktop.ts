@@ -577,13 +577,6 @@ async function openTauriWindow(label: string, url: string, title: string) {
             console.error("无法设置工具窗口图标", error);
         }
     }
-    if (label === "toto" || label.startsWith("tool-")) {
-        await webviewWindow.onCloseRequested((event) => {
-            event.preventDefault();
-            // The child owns its guard and must decide whether closing is safe.
-            void webviewWindow.emitTo({ kind: "Window", label }, "app:request-tool-window-close").catch((reason: unknown) => console.error(reason));
-        });
-    }
     await webviewWindow.show();
     await webviewWindow.unminimize();
     await webviewWindow.setFocus();
