@@ -1,4 +1,5 @@
 mod deadline_scheduler;
+mod file_io;
 pub mod holidays;
 mod json_documents;
 #[allow(dead_code)]
@@ -108,6 +109,8 @@ fn show_toto_reminder(app: &AppHandle, id: &str) -> Result<(), String> {
         builder = builder.center();
     }
     let window = builder.build().map_err(|error| error.to_string())?;
+    log::info!("提醒展示 类型=ToTo事项 ID={id}");
+    log::debug!("提醒展示 类型=ToTo事项 ID={id} 详情={:?}", toto::load_items(app).map(|items| items.into_iter().find(|item| item.id == id)));
     slots.insert(label.clone(), slot);
     drop(slots);
     let app = app.clone();
@@ -173,6 +176,7 @@ fn retry_toto_item(app: &AppHandle, id: &str) {
             let gate = app.state::<tool_execution::ToolExecutionGate>();
             let Ok(Some(_lease)) = gate.enter(epoch) else { return; };
             let Ok(_guard) = TOTO_SYNC_LOCK.lock() else {
+                log::error!("ToTo 提醒重试同步锁不可用");
                 return;
             };
             match toto::load_items(&app) {
@@ -269,7 +273,7 @@ fn sync_reminder_window(app: &AppHandle, id: &str, pending: bool) {
 fn watch_toto_items(app: &AppHandle) -> Result<(), String> {
     let Some(epoch) = app.state::<tool_execution::ToolExecutionGate>().epoch()? else { return Ok(()); };
     let path = toto::items_path(app)?;
-    let metadata = std::fs::metadata(&path).map_err(|error| error.to_string())?;
+    let metadata = file_io::metadata(&path).map_err(|error| error.to_string())?;
     let initial = toto::load_items(app)?;
     let state = Arc::new(Mutex::new((
         (metadata.modified().ok(), metadata.len()),
@@ -283,23 +287,26 @@ fn watch_toto_items(app: &AppHandle) -> Result<(), String> {
             let gate = app.state::<tool_execution::ToolExecutionGate>();
             let Ok(Some(_lease)) = gate.enter(epoch) else { return; };
             let Ok(_guard) = TOTO_SYNC_LOCK.lock() else {
+                log::error!("ToTo 文件监控同步锁不可用");
                 return;
             };
-            let Ok(metadata) = std::fs::metadata(&path) else {
+            let Ok(metadata) = file_io::metadata(&path) else {
                 return;
             };
             let stamp: (Option<SystemTime>, u64) = (metadata.modified().ok(), metadata.len());
             let Ok(mut previous) = state.lock() else {
+                log::error!("ToTo 文件监控状态锁不可用");
                 return;
             };
             if previous.0 == stamp {
                 return;
             }
-            let Ok(items) = toto::load_items(app) else {
-                return;
+            let items = match toto::load_items(app) {
+                Ok(items) => items,
+                Err(error) => { log::error!("ToTo 文件监控读取失败：{error}"); return; }
             };
             // Do not accept a snapshot if a writer changed the file during the read.
-            let Ok(after) = std::fs::metadata(&path) else {
+            let Ok(after) = file_io::metadata(&path) else {
                 return;
             };
             if (after.modified().ok(), after.len()) != stamp {
@@ -307,9 +314,11 @@ fn watch_toto_items(app: &AppHandle) -> Result<(), String> {
             }
             for old in &previous.1 {
                 if !items.iter().any(|item| item.id == old.id) {
-                    let _ = app
+                    if let Err(error) = app
                         .state::<DeadlineScheduler>()
-                        .cancel("toto.item", &old.id);
+                        .cancel("toto.item", &old.id) {
+                        log::error!("取消 ToTo 提醒失败 ID={}：{error}", old.id);
+                    }
                     sync_reminder_window(app, &old.id, false);
                 }
             }
@@ -321,12 +330,16 @@ fn watch_toto_items(app: &AppHandle) -> Result<(), String> {
                     }
                     sync_reminder_window(app, &item.id, item.reminder_status == "待确认");
                     if item.reminder_status == "待确认" {
-                        let _ = queue_reminder_delivery(app, &item.id, 0);
+                        if let Err(error) = queue_reminder_delivery(app, &item.id, 0) {
+                            log::error!("恢复 ToTo 提醒失败 ID={}：{error}", item.id);
+                        }
                     }
                 }
             }
             *previous = (stamp, items);
-            let _ = app.emit("toto:items-changed", ());
+            if let Err(error) = app.emit("toto:items-changed", ()) {
+                log::error!("发送 ToTo 事项变更事件失败：{error}");
+            }
         },
     )
 }
@@ -407,6 +420,8 @@ fn dispatch_daily_reviews(app: &AppHandle) {
                 .map_err(|error| error.to_string())?
                 .build()
                 .map_err(|error| error.to_string())?;
+                log::info!("提醒展示 类型=ToTo盘点 名称={} 日期={}", review.kind, review.date);
+                log::debug!("提醒展示 详情={review:?}");
             }
         }
         Ok(!reviews.is_empty())
@@ -530,8 +545,12 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
     let _ = app.emit("app:exit-check-started", ());
     let result = (|| {
         let _settings_guard = SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请稍后重试。")?;
-        let previous = load_app_settings(app.clone())?;
+        let mut previous = load_app_settings(app.clone())?;
         if previous.tool_enabled.get(id).copied().unwrap_or(true) == enabled { return Ok(previous); }
+        if enabled {
+            tool.prepare(app)?;
+            previous = load_app_settings(app.clone())?;
+        }
         let labels = tool_window_labels(app, id);
         let mut window_states = HashMap::new();
         if !enabled {
@@ -552,20 +571,20 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
         let shortcuts = app.state::<LauncherShortcutStatus>();
         if !enabled && let Some(stop) = tool.stop {
             if let Err(error) = stop(app) {
-                return match tool.start.map(|start| start(app, false)) {
-                    Some(Err(rollback)) => Err(format!("{error}；恢复工具失败：{rollback}")),
-                    _ => Err(error),
+                return match tool.start_checked(app, false) {
+                    Err(rollback) => Err(format!("{error}；恢复工具失败：{rollback}")),
+                    Ok(()) => Err(error),
                 };
             }
             if tool_window_labels(app, id) != labels {
-                if let Some(start) = tool.start { start(app, false)?; }
+                tool.start_checked(app, false)?;
                 return Err("工具窗口在停止后台任务期间发生变化，请重试。".into());
             }
         }
         let apply = (|| {
             sync_tool_shortcuts(app, &shortcuts, active_tool_shortcuts(&next.tool_global_shortcuts, &next.tool_enabled))?;
             AppSettings::save(app, &next)?;
-            if enabled && let Some(start) = tool.start { start(app, true)?; }
+            if enabled && tool.start.is_some() { tool.start_checked(app, true)?; }
             if !enabled {
                 tool_close::destroy_in_order(
                     &labels,
@@ -584,13 +603,18 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
         if let Err(error) = apply {
             let mut failures = Vec::new();
             if enabled && let Some(stop) = tool.stop && let Err(reason) = stop(app) { failures.push(reason); }
+            if enabled && let Err(reason) = tool.idle() { failures.push(reason); }
             if let Err(reason) = AppSettings::save(app, &previous) { failures.push(reason); }
             if let Err(reason) = sync_tool_shortcuts(app, &shortcuts, active_tool_shortcuts(&previous.tool_global_shortcuts, &previous.tool_enabled)) { failures.push(reason); }
-            if !enabled && let Some(start) = tool.start && let Err(reason) = start(app, false) { failures.push(reason); }
+            if !enabled && tool.start.is_some() && let Err(reason) = tool.start_checked(app, false) { failures.push(reason); }
             return if failures.is_empty() { Err(error) } else {
                 Err(format!("{error}；回滚失败：{}", failures.join("；")))
             };
         }
+        if !enabled || (tool.start.is_none() && labels.is_empty()) {
+            tool.idle()?;
+        }
+        log::info!("设置变更 项=toolEnabled.{id} 原值={} 新值={enabled}", !enabled);
         let _ = app.emit("app:settings-changed", next.clone());
         Ok(next)
     })();
@@ -666,13 +690,28 @@ fn load_app_settings(app: AppHandle) -> Result<AppSettings, String> {
 }
 
 #[tauri::command]
+fn load_settings_page_settings(app: AppHandle) -> Result<AppSettings, String> {
+    let mut settings = AppSettings::read_for_refresh(&app)?;
+    let json = settings::read_json_tool_settings_for_settings(&app)?;
+    if let Some(shortcut) = json.get("globalShortcut").and_then(serde_json::Value::as_str) {
+        settings.tool_global_shortcuts.insert("json".into(), shortcut.into());
+    }
+    settings.tool_settings.insert("json".into(), json);
+    let toto = toto::load_settings_for_settings(&app)?;
+    if let Some(hotkey) = toto.get("hotkey") {
+        settings.tool_global_shortcuts.insert("toto".into(), hotkey.clone());
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
 fn save_app_settings(
     app: AppHandle,
     status: State<'_, LauncherShortcutStatus>,
     mut settings: AppSettings,
 ) -> Result<(), String> {
     let _settings_guard = SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请稍后重试。")?;
-    let previous = load_app_settings(app.clone())?;
+    let previous = load_settings_page_settings(app.clone())?;
     // Lifecycle changes must go through set_tool_enabled, never a stale settings form.
     settings.tool_enabled = previous.tool_enabled.clone();
     let previous_registered = status
@@ -720,20 +759,25 @@ fn save_app_settings(
     }
 
     let save_result = AppSettings::save(&app, &settings).and_then(|()| {
-        settings
-            .tool_settings
-            .get("json")
-            .map_or(Ok(()), |json_settings| {
-                settings::save_json_tool_settings(&app, json_settings)
-            })
+        settings.tool_settings.get("json").map_or(Ok(()), |json_settings| {
+            settings::save_json_tool_settings(&app, json_settings)
+        })
     });
     if let Err(error) = save_result {
-        let _ = AppSettings::save(&app, &previous);
-        let _ = sync_tool_shortcuts(&app, &status, previous_tools);
+        if let Err(rollback) = AppSettings::save(&app, &previous) {
+            log::error!("应用设置回滚失败：{rollback}");
+        }
+        if let Err(rollback) = sync_tool_shortcuts(&app, &status, previous_tools) {
+            log::error!("工具快捷键回滚失败：{rollback}");
+        }
         if should_register {
-            let _ = app.global_shortcut().unregister(next_launcher.as_str());
+            if let Err(rollback) = app.global_shortcut().unregister(next_launcher.as_str()) {
+                log::error!("注销新启动器快捷键失败：{rollback}");
+            }
             if let Some(shortcut) = &previous_registered {
-                let _ = app.global_shortcut().register(shortcut.as_str());
+                if let Err(rollback) = app.global_shortcut().register(shortcut.as_str()) {
+                    log::error!("恢复启动器快捷键失败：{rollback}");
+                }
             }
             *status
                 .launcher
@@ -742,7 +786,11 @@ fn save_app_settings(
         }
         return Err(error);
     }
-    let _ = app.emit("app:settings-changed", settings.clone());
+    let saved = load_app_settings(app.clone())?;
+    logging::set_debug(saved.debug_logging);
+    logging::settings_changes("", &serde_json::to_value(&previous).unwrap_or_default(),
+        &serde_json::to_value(&saved).unwrap_or_default());
+    let _ = app.emit("app:settings-changed", saved);
     Ok(())
 }
 
@@ -914,6 +962,7 @@ fn navigate_settings_window(app: AppHandle, section: String) -> Result<(), Strin
 
 #[tauri::command]
 fn close_window_command(app: AppHandle, label: String) -> Result<(), String> {
+    validate_closable_window_label(&label)?;
     let window = app
         .get_webview_window(&label)
         .ok_or_else(|| format!("窗口不存在：{label}"))?;
@@ -980,6 +1029,9 @@ fn close_window_command(app: AppHandle, label: String) -> Result<(), String> {
         window.destroy().map_err(|error| error.to_string())
     };
     result?;
+    if let Some(id) = label.strip_prefix("tool-") {
+        if let Some(tool) = tool_registry::get(id) { tool.idle()?; }
+    }
     if return_to_launcher {
         show_main(&app);
     }
@@ -988,12 +1040,16 @@ fn close_window_command(app: AppHandle, label: String) -> Result<(), String> {
 
 #[tauri::command]
 fn load_toto_items(app: AppHandle) -> Result<Vec<TotoItem>, String> {
-    toto::load_items(&app)
+    let result = toto::load_items(&app);
+    log::debug!("查询 ToTo事项 参数=无 结果={result:?}");
+    result
 }
 
 #[tauri::command]
 fn load_toto_history(app: AppHandle) -> Result<Vec<TotoHistoryItem>, String> {
-    toto::load_history(&app)
+    let result = toto::load_history(&app);
+    log::debug!("查询 ToTo历史 参数=无 结果={result:?}");
+    result
 }
 
 #[tauri::command]
@@ -1020,6 +1076,8 @@ fn add_toto_item(
 ) -> Result<TotoItem, String> {
     let _guard = TOTO_SYNC_LOCK.lock().map_err(|_| "Toto 调度暂不可用。")?;
     let item = toto::add_item(&app, content, planned_at, notes)?;
+    log::info!("ToTo 新增 ID={} 编号={}", item.id, item.created_order);
+    log::debug!("ToTo 新增 详情={item:?}");
     schedule_toto_item(&app, &item)?;
     Ok(item)
 }
@@ -1028,6 +1086,8 @@ fn add_toto_item(
 fn add_toto_quick_item(app: AppHandle, input: String) -> Result<TotoItem, String> {
     let _guard = TOTO_SYNC_LOCK.lock().map_err(|_| "Toto 调度暂不可用。")?;
     let item = toto::add_quick_item_command(&app, &input)?;
+    log::info!("ToTo 新增 ID={} 编号={}", item.id, item.created_order);
+    log::debug!("ToTo 快速新增 输入={input:?} 详情={item:?}");
     schedule_toto_item(&app, &item)?;
     Ok(item)
 }
@@ -1037,7 +1097,9 @@ fn preview_toto_quick_item(
     app: AppHandle,
     input: String,
 ) -> Result<toto::TotoQuickPreview, String> {
-    toto::preview_quick_item(&app, &input)
+    let result = toto::preview_quick_item(&app, &input);
+    log::debug!("查询 ToTo快速预览 输入={input:?} 结果={result:?}");
+    result
 }
 
 #[tauri::command]
@@ -1049,7 +1111,12 @@ fn update_toto_item(
     notes: String,
 ) -> Result<TotoItem, String> {
     let _guard = TOTO_SYNC_LOCK.lock().map_err(|_| "Toto 调度暂不可用。")?;
+    if log::log_enabled!(log::Level::Debug) {
+        log::debug!("ToTo 编辑前 ID={id} 数据={:?}", toto::load_items(&app).map(|items| items.into_iter().find(|item| item.id == id)));
+    }
     let item = toto::update_item(&app, &id, content, planned_at, notes)?;
+    log::info!("ToTo 编辑 ID={} 编号={}", item.id, item.created_order);
+    log::debug!("ToTo 编辑 详情={item:?}");
     schedule_toto_item(&app, &item)?;
     sync_reminder_window(&app, &id, item.reminder_status == "待确认");
     Ok(item)
@@ -1065,7 +1132,12 @@ fn update_toto_item_full(
     notes: String,
 ) -> Result<TotoItem, String> {
     let _guard = TOTO_SYNC_LOCK.lock().map_err(|_| "Toto 调度暂不可用。")?;
+    if log::log_enabled!(log::Level::Debug) {
+        log::debug!("ToTo 编辑前 ID={id} 数据={:?}", toto::load_items(&app).map(|items| items.into_iter().find(|item| item.id == id)));
+    }
     let item = toto::update_item_full(&app, &id, content, planned_at, reminder_at, notes)?;
+    log::info!("ToTo 编辑 ID={} 编号={}", item.id, item.created_order);
+    log::debug!("ToTo 编辑 详情={item:?}");
     schedule_toto_item(&app, &item)?;
     sync_reminder_window(&app, &id, item.reminder_status == "待确认");
     Ok(item)
@@ -1075,6 +1147,7 @@ fn update_toto_item_full(
 fn finish_toto_item(app: AppHandle, id: String, completed: bool) -> Result<(), String> {
     let _guard = TOTO_SYNC_LOCK.lock().map_err(|_| "Toto 调度暂不可用。")?;
     toto::finish_item(&app, &id, completed)?;
+    log::info!("ToTo 结束 ID={id} 完成={completed}");
     app.state::<DeadlineScheduler>().cancel("toto.item", &id)?;
     sync_reminder_window(&app, &id, false);
     Ok(())
@@ -1088,7 +1161,9 @@ fn finish_toto_item_with_note(
     note: String,
 ) -> Result<(), String> {
     let _guard = TOTO_SYNC_LOCK.lock().map_err(|_| "Toto 调度暂不可用。")?;
+    log::debug!("ToTo 结束 ID={id} 完成={completed} 备注={note:?}");
     toto::finish_item_with_note(&app, &id, completed, Some(note))?;
+    log::info!("ToTo 结束 ID={id} 完成={completed}");
     app.state::<DeadlineScheduler>().cancel("toto.item", &id)?;
     sync_reminder_window(&app, &id, false);
     Ok(())
@@ -1104,7 +1179,13 @@ fn save_toto_default_remind_minutes(app: AppHandle, minutes: i64) -> Result<(), 
     let _guard = DAILY_REVIEW_LOCK
         .lock()
         .map_err(|_| "Toto 配置暂不可用。")?;
-    toto::save_default_remind_minutes(&app, minutes)
+    let previous = toto::load_default_remind_minutes(&app)?;
+    toto::save_default_remind_minutes(&app, minutes)?;
+    if previous != minutes {
+        log::info!("设置变更 项=toto.default_remind_minutes 原值={previous} 新值={minutes}");
+    }
+    let _ = app.emit("toto:settings-changed", toto::load_settings(&app)?);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1112,8 +1193,21 @@ fn load_toto_settings(app: AppHandle) -> Result<BTreeMap<String, String>, String
     toto::load_settings(&app)
 }
 
+fn validate_closable_window_label(label: &str) -> Result<(), String> {
+    if label == "main" {
+        return Err("不能通过工具窗口关闭命令关闭主窗口。".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn load_toto_settings_for_settings(app: AppHandle) -> Result<BTreeMap<String, String>, String> {
+    toto::load_settings_for_settings(&app)
+}
+
 #[tauri::command]
 fn save_toto_settings(app: AppHandle, settings: BTreeMap<String, String>) -> Result<(), String> {
+    let previous = toto::load_settings(&app)?;
     {
         let _guard = DAILY_REVIEW_LOCK
             .lock()
@@ -1121,12 +1215,36 @@ fn save_toto_settings(app: AppHandle, settings: BTreeMap<String, String>) -> Res
         toto::save_settings(&app, settings)?;
     }
     schedule_daily_reviews(&app)?;
-    queue_daily_review_check(&app)
+    queue_daily_review_check(&app)?;
+    let saved = toto::load_settings(&app)?;
+    logging::settings_changes("toto", &serde_json::to_value(previous).unwrap_or_default(),
+        &serde_json::to_value(&saved).unwrap_or_default());
+    let _ = app.emit("toto:settings-changed", saved);
+    let _ = app.emit("app:settings-changed", load_app_settings(app.clone())?);
+    Ok(())
 }
 
 #[tauri::command]
 fn list_json_documents(app: AppHandle) -> Result<Vec<json_documents::JsonDocument>, String> {
-    json_documents::list(&app)
+    let _guard = json_documents::transaction()?;
+    let result = json_documents::list(&app);
+    log::debug!("查询 JSON文档列表 结果={result:?}");
+    result
+}
+
+#[tauri::command]
+fn prepare_tool_window(app: AppHandle, id: String) -> Result<bool, String> {
+    let tool = tool_registry::get(&id).ok_or("未知工具。")?;
+    let settings = AppSettings::load(&app)?;
+    if !settings.tool_enabled.get(&id).copied().unwrap_or(true) {
+        return Err("工具已停用。".into());
+    }
+    tool.prepare(&app)
+}
+
+#[tauri::command]
+fn refresh_json_documents(app: AppHandle) -> Result<Vec<json_documents::JsonDocument>, String> {
+    json_documents::refresh(&app)
 }
 
 #[tauri::command]
@@ -1134,12 +1252,19 @@ fn open_json_document(
     app: AppHandle,
     id: String,
 ) -> Result<json_documents::JsonDocumentSnapshot, String> {
-    json_documents::open(&app, &id)
+    let _guard = json_documents::transaction()?;
+    let result = json_documents::open(&app, &id);
+    log::debug!("查询 JSON文档 ID={id} 结果={result:?}");
+    result
 }
 
 #[tauri::command]
 fn create_json_document(app: AppHandle) -> Result<json_documents::JsonDocumentSnapshot, String> {
-    json_documents::create(&app)
+    let _guard = json_documents::transaction()?;
+    let result = json_documents::create(&app)?;
+    log::info!("JSON 新增 ID={} 名称={}", result.document.id, result.document.file_name);
+    log::debug!("JSON 新增 详情={result:?}");
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1149,12 +1274,20 @@ fn save_json_document(
     content: String,
     expected_revision: String,
 ) -> Result<String, String> {
-    json_documents::save(&app, &id, &content, &expected_revision)
+    let _guard = json_documents::transaction()?;
+    log::debug!("JSON 保存 ID={id} 版本={expected_revision:?} 内容={content:?}");
+    let result = json_documents::save(&app, &id, &content, &expected_revision)?;
+    log::info!("JSON 保存 ID={id}");
+    Ok(result)
 }
 
 #[tauri::command]
 fn overwrite_json_document(app: AppHandle, id: String, content: String) -> Result<String, String> {
-    json_documents::overwrite(&app, &id, &content)
+    let _guard = json_documents::transaction()?;
+    log::debug!("JSON 覆盖 ID={id} 内容={content:?}");
+    let result = json_documents::overwrite(&app, &id, &content)?;
+    log::info!("JSON 覆盖 ID={id}");
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1163,12 +1296,24 @@ fn rename_json_document(
     id: String,
     name: String,
 ) -> Result<json_documents::JsonDocument, String> {
-    json_documents::rename(&app, &id, &name)
+    let _guard = json_documents::transaction()?;
+    let result = json_documents::rename(&app, &id, &name)?;
+    log::info!("JSON 重命名 ID={id} 名称={name}");
+    log::debug!("JSON 重命名 结果={result:?}");
+    Ok(result)
 }
 
 #[tauri::command]
 fn delete_json_document(app: AppHandle, id: String) -> Result<(), String> {
-    json_documents::delete(&app, &id)
+    let _guard = json_documents::transaction()?;
+    if log::log_enabled!(log::Level::Debug) {
+        log::debug!("JSON 删除前 ID={id} 内容={:?}", json_documents::open(&app, &id));
+    }
+    let document = json_documents::list(&app)?.into_iter().find(|item| item.id == id);
+    json_documents::delete(&app, &id)?;
+    log::info!("JSON 删除 ID={id} 名称={}", document.as_ref().map(|item| item.file_name.as_str()).unwrap_or(""));
+    log::debug!("JSON 删除 详情={document:?}");
+    Ok(())
 }
 
 #[tauri::command]
@@ -1177,7 +1322,11 @@ fn reorder_json_document(
     id: String,
     order: usize,
 ) -> Result<Vec<json_documents::JsonDocument>, String> {
-    json_documents::reorder(&app, &id, order)
+    let _guard = json_documents::transaction()?;
+    let result = json_documents::reorder(&app, &id, order)?;
+    log::info!("JSON 调整顺序 ID={id} 顺序={order}");
+    log::debug!("JSON 调整顺序 ID={id} 顺序={order} 结果={result:?}");
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1185,11 +1334,20 @@ fn import_json_documents(
     app: AppHandle,
     paths: Vec<String>,
 ) -> Result<Vec<json_documents::JsonDocument>, String> {
-    json_documents::import(&app, paths)
+    let _guard = json_documents::transaction()?;
+    let previous: std::collections::HashSet<_> = json_documents::list(&app)?.into_iter().map(|item| item.id).collect();
+    log::debug!("JSON 导入 路径={paths:?}");
+    let result = json_documents::import(&app, paths)?;
+    for document in result.iter().filter(|item| !previous.contains(&item.id)) {
+        log::info!("JSON 导入 ID={} 名称={}", document.id, document.file_name);
+    }
+    log::debug!("JSON 导入 结果={result:?}");
+    Ok(result)
 }
 
 #[tauri::command]
 fn copy_json_document_file(app: AppHandle, id: String) -> Result<String, String> {
+    let _guard = json_documents::transaction()?;
     json_documents::copy_file_to_clipboard(&app, &id)
 }
 
@@ -1292,9 +1450,9 @@ fn open_data_directory(app: AppHandle, path: String) -> Result<(), String> {
         return Err("无法打开指定的目录。".into());
     }
     if is_tool {
-        std::fs::create_dir_all(directory).map_err(|error| format!("无法创建目录：{error}"))?;
+        file_io::create_dir_all(directory).map_err(|error| format!("无法创建目录：{error}"))?;
     }
-    if !directory.is_dir() {
+    if !file_io::is_dir(&directory) {
         return Err("目录不存在或无法访问。".into());
     }
     #[cfg(target_os = "windows")]
@@ -1358,7 +1516,7 @@ fn exit_app(app: &AppHandle) {
 
 #[cfg(test)]
 mod tool_activation_tests {
-    use super::active_tool_shortcuts;
+    use super::{active_tool_shortcuts, validate_closable_window_label};
     use std::collections::BTreeMap;
 
     #[test]
@@ -1372,6 +1530,15 @@ mod tool_activation_tests {
         assert!(!active.contains_key("toto"));
         assert_eq!(active.get("json").map(String::as_str), Some("Alt+J"));
     }
+
+    #[test]
+    fn tool_close_command_cannot_destroy_main_window() {
+        assert!(validate_closable_window_label("main").is_err());
+        for label in ["tool-design-system", "tool-json", "toto", "settings"] {
+            assert!(validate_closable_window_label(label).is_ok());
+        }
+    }
+
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1484,10 +1651,16 @@ pub fn run() {
         .manage(tool_close::ToolCloseChecks::default())
         .manage(tool_execution::ToolExecutionGate::default())
         .manage(update_check::UpdateOperation::default())
+        .manage(update_check::UpdateCheckState::default())
         .invoke_handler(tauri::generate_handler![
             update_check::check_for_updates,
+            update_check::get_update_status,
+            update_check::notify_issue,
             update_check::install_update,
             logging::open_log_directory,
+            logging::log_frontend_error,
+            logging::log_frontend_debug,
+            logging::log_directory_path,
             holidays::holiday_snapshot,
             holidays::holiday_set_overrides,
             holidays::holiday_toggle_overrides,
@@ -1495,6 +1668,7 @@ pub fn run() {
             get_time_context,
             open_data_directory,
             load_app_settings,
+            load_settings_page_settings,
             save_app_settings,
             set_tool_enabled,
             schedule_demo_task,
@@ -1524,8 +1698,11 @@ pub fn run() {
             load_toto_default_remind_minutes,
             save_toto_default_remind_minutes,
             load_toto_settings,
+            load_toto_settings_for_settings,
             save_toto_settings,
             list_json_documents,
+            refresh_json_documents,
+            prepare_tool_window,
             open_json_document,
             create_json_document,
             save_json_document,
@@ -1538,11 +1715,10 @@ pub fn run() {
         ])
         .setup(|app| {
             logging::initialize(app.handle());
-            holidays::start_background(app.handle());
             app.manage(WindowPositionStore::default());
             if let Ok(directory) = app.path().app_config_dir() {
                 let old_state = directory.join(".window-state.json");
-                if let Err(error) = std::fs::remove_file(old_state) {
+                if let Err(error) = file_io::remove_file(old_state) {
                     if error.kind() != std::io::ErrorKind::NotFound {
                         log::warn!("Could not remove obsolete window state: {error}");
                     }
@@ -1562,7 +1738,12 @@ pub fn run() {
             build_tray(app)?;
 
             let mut settings =
-                AppSettings::load(&app.handle().clone()).map_err(std::io::Error::other)?;
+                AppSettings::startup_check(app.handle()).map_err(std::io::Error::other)?;
+            logging::set_debug(settings.debug_logging);
+            tool_registry::initialize_all(app.handle(), &settings.tool_enabled, || {
+                holidays::start_background(app.handle());
+                Ok(())
+            }).map_err(std::io::Error::other)?;
             let json_settings = settings::load_json_tool_settings(&app.handle().clone())
                 .map_err(std::io::Error::other)?;
             if let Some(global_shortcut) = json_settings
@@ -1579,11 +1760,6 @@ pub fn run() {
                     settings
                         .tool_global_shortcuts
                         .insert("toto".into(), hotkey.clone());
-                }
-            }
-            for tool in tool_registry::TOOLS {
-                if settings.tool_enabled.get(tool.id).copied().unwrap_or(true) {
-                    if let Some(start) = tool.start { start(app.handle(), false).map_err(std::io::Error::other)?; }
                 }
             }
             let autostart = app.autolaunch();
@@ -1618,6 +1794,9 @@ pub fn run() {
                 main_window.hide()?;
             }
 
+            if settings.auto_check_updates {
+                update_check::start_automatic_check(app.handle().clone());
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

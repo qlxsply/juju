@@ -2,9 +2,10 @@ use crate::settings::AppSettings;
 use chrono::{Local, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
-use std::fs;
+use crate::file_io as fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use tauri::AppHandle;
 use uuid::Uuid;
 
@@ -50,8 +51,75 @@ struct Sequence {
     last: u64,
 }
 
+struct CachedMetadata {
+    directory: PathBuf,
+    metadata: Metadata,
+}
+
+static METADATA_CACHE: Mutex<Option<CachedMetadata>> = Mutex::new(None);
+static DOCUMENT_TRANSACTION: Mutex<()> = Mutex::new(());
+
+pub fn transaction() -> Result<MutexGuard<'static, ()>, String> {
+    DOCUMENT_TRANSACTION.lock().map_err(|_| "JSON 文档缓存不可用。".into())
+}
+
 pub fn list(app: &AppHandle) -> Result<Vec<JsonDocument>, String> {
-    let (directory, mut metadata) = read_metadata(app)?;
+    let (_, metadata) = read_metadata(app)?;
+    Ok(metadata.documents)
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[test]
+    fn reconstructs_metadata_from_existing_documents_without_modifying_them() {
+        let root = std::env::temp_dir().join(format!("juju-docs-{}", Uuid::new_v4()));
+        let docs = root.join("tools/json/documents");
+        fs::create_dir_all(&docs).unwrap();
+        let original = b"{\"example\":true}";
+        fs::write(docs.join("算费参数.json"), original).unwrap();
+        fs::write(docs.join("metadata.json"), b"not valid json").unwrap();
+        for broken in [None, Some("{bad"), Some(r#"{"schemaVersion":1,"sequence":{"date":"","last":0},"documents":[{"id":"x","fileName":"../bad.json","order":0,"createdAtUtc":"","updatedAtUtc":"","source":{"kind":"created"}}]}"#)] {
+            let path = root.join("tools/json/metadata.json");
+            if let Some(text) = broken { fs::write(&path, text).unwrap(); }
+            let (directory, mut metadata) = read_metadata_at(&root).unwrap();
+            let list = reconcile_documents(&directory, &mut metadata).unwrap();
+            assert_eq!(list.len(), 2);
+            assert!(list.iter().any(|doc| doc.file_name == "算费参数.json"));
+            assert_eq!(fs::read(docs.join("算费参数.json")).unwrap(), original);
+            assert_eq!(fs::read(docs.join("metadata.json")).unwrap(), b"not valid json");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn cached_metadata_writes_and_refresh_finds_documents() {
+        let _transaction = transaction().unwrap();
+        let root = std::env::temp_dir().join(format!("juju-docs-cache-{}", Uuid::new_v4()));
+        let docs = root.join("tools/json/documents");
+        fs::create_dir_all(&docs).unwrap();
+        fs::write(docs.join("first.json"), b"{}").unwrap();
+        let (directory, mut metadata) = refresh_metadata_at(&root).unwrap();
+        assert_eq!(metadata.documents.len(), 1);
+        fs::write(docs.join("second.json"), b"{}").unwrap();
+        assert_eq!(METADATA_CACHE.lock().unwrap().as_ref().unwrap().metadata.documents.len(), 1);
+        let path = root.join("tools/json/metadata.json");
+        let external = b"{\"external\":true}";
+        fs::write(&path, external).unwrap();
+        metadata.sequence.last = 1;
+        write_metadata(&directory, &metadata).unwrap();
+        assert_ne!(fs::read(&path).unwrap(), external);
+        let (_, refreshed) = refresh_metadata_at(&root).unwrap();
+        assert_eq!(refreshed.documents.len(), 2);
+        assert_eq!(fs::read(docs.join("first.json")).unwrap(), b"{}");
+        assert_eq!(fs::read(docs.join("second.json")).unwrap(), b"{}");
+        *METADATA_CACHE.lock().unwrap() = None;
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+fn reconcile_documents(directory: &Path, metadata: &mut Metadata) -> Result<Vec<JsonDocument>, String> {
     let mut known: Vec<String> = metadata
         .documents
         .iter()
@@ -67,7 +135,7 @@ pub fn list(app: &AppHandle) -> Result<Vec<JsonDocument>, String> {
         if path
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
-            && name != "metadata.json"
+            && fs::is_file(&path)
             && known
                 .iter()
                 .all(|existing| existing != &name.to_lowercase())
@@ -91,14 +159,14 @@ pub fn list(app: &AppHandle) -> Result<Vec<JsonDocument>, String> {
     let document_count = metadata.documents.len();
     metadata
         .documents
-        .retain(|item| directory.join(&item.file_name).is_file());
+        .retain(|item| fs::is_file(directory.join(&item.file_name)));
     let removed = metadata.documents.len() != document_count;
     normalize_orders(&mut metadata.documents);
     if added || removed {
         write_metadata(&directory, &metadata)?;
     }
     metadata.documents.sort_by_key(|item| item.order);
-    Ok(metadata.documents)
+    Ok(metadata.documents.clone())
 }
 
 pub fn open(app: &AppHandle, id: &str) -> Result<JsonDocumentSnapshot, String> {
@@ -127,7 +195,7 @@ pub fn create(app: &AppHandle) -> Result<JsonDocumentSnapshot, String> {
     let file_name = loop {
         let candidate = format!("{today}-{next}.json");
         next += 1;
-        if !directory.join(&candidate).exists() {
+        if !fs::exists(directory.join(&candidate)) {
             break candidate;
         }
     };
@@ -148,7 +216,9 @@ pub fn create(app: &AppHandle) -> Result<JsonDocumentSnapshot, String> {
     metadata.documents.insert(0, document.clone());
     normalize_orders(&mut metadata.documents);
     if let Err(error) = write_metadata(&directory, &metadata) {
-        let _ = fs::remove_file(directory.join(file_name));
+        if let Err(rollback) = fs::remove_file(directory.join(file_name)) {
+            log::error!("JSON 创建回滚失败 ID={}：{rollback}", document.id);
+        }
         return Err(error);
     }
     open(app, &document.id)
@@ -203,7 +273,7 @@ pub fn rename(app: &AppHandle, id: &str, name: &str) -> Result<JsonDocument, Str
         .documents
         .iter()
         .any(|document| document.id != id && document.file_name.eq_ignore_ascii_case(&file_name))
-        || (target.exists() && !previous.eq_ignore_ascii_case(&file_name))
+        || (fs::exists(&target) && !previous.eq_ignore_ascii_case(&file_name))
     {
         return Err("同名文档已存在。".into());
     }
@@ -211,7 +281,9 @@ pub fn rename(app: &AppHandle, id: &str, name: &str) -> Result<JsonDocument, Str
     metadata.documents[index].file_name = file_name;
     metadata.documents[index].updated_at_utc = Utc::now().to_rfc3339();
     if let Err(error) = write_metadata(&directory, &metadata) {
-        let _ = fs::rename(target, directory.join(previous));
+        if let Err(rollback) = fs::rename(target, directory.join(previous)) {
+            log::error!("JSON 重命名回滚失败 ID={id}：{rollback}");
+        }
         return Err(error);
     }
     Ok(metadata.documents[index].clone())
@@ -236,7 +308,9 @@ pub fn delete(app: &AppHandle, id: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     normalize_orders(&mut metadata.documents);
     if let Err(error) = write_metadata(&directory, &metadata) {
-        let _ = fs::rename(trash_path, directory.join(document.file_name));
+        if let Err(rollback) = fs::rename(trash_path, directory.join(document.file_name)) {
+            log::error!("JSON 删除回滚失败 ID={id}：{rollback}");
+        }
         return Err(error);
     }
     Ok(())
@@ -287,7 +361,7 @@ pub fn import(app: &AppHandle, paths: Vec<String>) -> Result<Vec<JsonDocument>, 
             .unwrap_or("document");
         let mut name = normalize_name(original)?;
         let mut suffix = 2;
-        while directory.join(&name).exists() {
+        while fs::exists(directory.join(&name)) {
             name = normalize_name(&format!("{stem}-{suffix}.json"))?;
             suffix += 1;
         }
@@ -332,7 +406,7 @@ fn clean_expired_clipboard_files(directory: &Path) -> Result<(), String> {
     let now = std::time::SystemTime::now();
     for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
-        let metadata = entry.metadata().map_err(|error| error.to_string())?;
+        let metadata = fs::metadata(entry.path()).map_err(|error| error.to_string())?;
         if metadata
             .modified()
             .ok()
@@ -428,6 +502,49 @@ fn set_file_drop_clipboard(_path: &Path) -> Result<(), String> {
 
 fn read_metadata(app: &AppHandle) -> Result<(PathBuf, Metadata), String> {
     let root = PathBuf::from(AppSettings::load(app)?.data_root);
+    let cache = METADATA_CACHE.lock().map_err(|_| "JSON 元数据缓存不可用。")?;
+    if let Some(cached) = cache.as_ref().filter(|cached| cached.directory == root.join("tools/json/documents")) {
+        log::debug!("缓存命中 名称=JSON元数据 路径={} 内容={:?}", cached.directory.display(), cached.metadata);
+        return Ok((cached.directory.clone(), cached.metadata.clone()));
+    }
+    drop(cache);
+    refresh_metadata_at(&root)
+}
+
+pub fn startup_check(app: &AppHandle) -> Result<(), String> {
+    let _transaction = transaction()?;
+    let root = PathBuf::from(AppSettings::load(app)?.data_root);
+    refresh_metadata_at(&root)?;
+    Ok(())
+}
+
+pub fn refresh(app: &AppHandle) -> Result<Vec<JsonDocument>, String> {
+    let _transaction = transaction()?;
+    let root = PathBuf::from(AppSettings::load(app)?.data_root);
+    let (_, metadata) = refresh_metadata_at(&root)?;
+    Ok(metadata.documents)
+}
+
+fn refresh_metadata_at(root: &Path) -> Result<(PathBuf, Metadata), String> {
+    let previous = METADATA_CACHE.lock().map_err(|_| "JSON 元数据缓存不可用。")?.take();
+    log::debug!("缓存失效 名称=JSON元数据 路径={} 曾有缓存={}", root.display(), previous.is_some());
+    let result = (|| {
+        let (directory, mut metadata) = read_metadata_at(root)?;
+        reconcile_documents(&directory, &mut metadata)?;
+        Ok((directory, metadata))
+    })();
+    let mut cache = METADATA_CACHE.lock().map_err(|_| "JSON 元数据缓存不可用。")?;
+    match result {
+        Ok((directory, metadata)) => {
+            log::debug!("缓存更新 名称=JSON元数据 路径={} 内容={metadata:?}", directory.display());
+            *cache = Some(CachedMetadata { directory: directory.clone(), metadata: metadata.clone() });
+            Ok((directory, metadata))
+        }
+        Err(error) => { log::error!("JSON 元数据缓存刷新失败：{error}"); *cache = previous; Err(error) }
+    }
+}
+
+fn read_metadata_at(root: &Path) -> Result<(PathBuf, Metadata), String> {
     let directory = root.join("tools").join("json").join("documents");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let metadata_path = directory
@@ -435,7 +552,7 @@ fn read_metadata(app: &AppHandle) -> Result<(PathBuf, Metadata), String> {
         .ok_or_else(|| "无法定位 JSON 工具目录。".to_string())?
         .join("metadata.json");
     let mut corrupted = false;
-    let mut metadata = if metadata_path.exists() {
+    let mut metadata = if fs::exists(&metadata_path) {
         let bytes = fs::read(&metadata_path).map_err(|error| error.to_string())?;
         match serde_json::from_slice::<Metadata>(&bytes) {
             Ok(metadata) => metadata,
@@ -459,7 +576,16 @@ fn read_metadata(app: &AppHandle) -> Result<(PathBuf, Metadata), String> {
             documents: Vec::new(),
         }
     };
-    if metadata.schema_version != 1 {
+    let mut ids = std::collections::HashSet::new();
+    let mut names = std::collections::HashSet::new();
+    if metadata.schema_version != 1 || metadata.documents.iter().any(|doc| {
+        let path = Path::new(&doc.file_name);
+        doc.id.is_empty() || !ids.insert(doc.id.clone())
+            || !names.insert(doc.file_name.to_lowercase())
+            || path.components().count() != 1
+            || !matches!(path.components().next(), Some(std::path::Component::Normal(_)))
+            || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+    }) {
         corrupted = true;
         metadata = Metadata {
             schema_version: 1,
@@ -470,7 +596,7 @@ fn read_metadata(app: &AppHandle) -> Result<(PathBuf, Metadata), String> {
             documents: Vec::new(),
         };
     }
-    if !metadata_path.exists() || corrupted {
+    if !fs::exists(&metadata_path) || corrupted {
         write_metadata(&directory, &metadata)?;
     }
     Ok((directory, metadata))
@@ -592,11 +718,15 @@ fn write_metadata(directory: &Path, metadata: &Metadata) -> Result<(), String> {
         .ok_or_else(|| "无法定位 JSON 工具目录。".to_string())?
         .join("metadata.json");
     let contents = serde_json::to_string_pretty(metadata).map_err(|error| error.to_string())?;
-    write_text_atomic(&path, &contents)
+    let mut cache = METADATA_CACHE.lock().map_err(|_| "JSON 元数据缓存不可用。")?;
+    write_text_atomic(&path, &contents)?;
+    if let Some(cached) = cache.as_mut().filter(|cached| cached.directory == directory) {
+        log::debug!("缓存更新 名称=JSON元数据 路径={} 内容={metadata:?}", directory.display());
+        cached.metadata = metadata.clone();
+    }
+    Ok(())
 }
 
 fn write_text_atomic(path: &Path, content: &str) -> Result<(), String> {
-    let temporary = path.with_extension("json.tmp");
-    fs::write(&temporary, content).map_err(|error| error.to_string())?;
-    fs::rename(&temporary, path).map_err(|error| error.to_string())
+    fs::write_atomic(path, content).map_err(|error| error.to_string())
 }

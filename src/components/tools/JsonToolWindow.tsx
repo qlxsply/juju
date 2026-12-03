@@ -11,6 +11,8 @@ import {
     FolderInput,
     Pencil,
     ListTree,
+    Maximize2,
+    Minimize2,
     RefreshCw,
     Search,
     Settings2,
@@ -19,7 +21,8 @@ import {
     X,
 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import Editor, { DiffEditor, loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import "monaco-editor/editor/contrib/folding/browser/folding.js";
@@ -37,7 +40,10 @@ import {
     createJsonDocument,
     deleteJsonDocument,
     importJsonDocuments,
+    JSON_WINDOW_HEIGHT,
+    JSON_WINDOW_WIDTH,
     listJsonDocuments,
+    refreshJsonDocuments,
     openSettingsWindow,
     openJsonDocument,
     overwriteJsonDocument,
@@ -80,6 +86,7 @@ export function JsonToolWindow({ settings }: { settings: AppSettings }) {
     const [dropTarget, setDropTarget] = useState<{ id: string; after: boolean } | null>(null);
     const [cursor, setCursor] = useState({ line: 1, column: 1 });
     const [selectionCount, setSelectionCount] = useState({ characters: 0, lineBreaks: 0 });
+    const [maximized, setMaximized] = useState(false);
     const saveTimer = useRef<number | undefined>(undefined);
     const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
@@ -107,6 +114,27 @@ export function JsonToolWindow({ settings }: { settings: AppSettings }) {
 
     useEffect(() => { contentRef.current = content; }, [content]);
     useEffect(() => { currentRef.current = current; }, [current]);
+    useEffect(() => {
+        if (!isTauri()) return;
+        let active = true;
+        let unlisten: (() => void) | undefined;
+        const currentWindow = getCurrentWindow();
+        const syncMaximized = () => {
+            void currentWindow.isMaximized().then((value) => {
+                if (active) setMaximized(value);
+            }).catch((reason: unknown) => {
+                if (active) setError(`读取窗口状态失败：${String(reason)}`);
+            });
+        };
+        void currentWindow.onResized(syncMaximized).then((stop) => {
+            if (!active) { stop(); return; }
+            unlisten = stop;
+            syncMaximized();
+        }).catch((reason: unknown) => {
+            if (active) setError(`监听窗口状态失败：${String(reason)}`);
+        });
+        return () => { active = false; unlisten?.(); };
+    }, []);
 
     const refresh = useCallback(async (preferredId?: string) => {
         const rows = await listJsonDocuments();
@@ -134,6 +162,18 @@ export function JsonToolWindow({ settings }: { settings: AppSettings }) {
             active = false;
             if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
         };
+    }, [refresh]);
+
+    useEffect(() => {
+        if (!isTauri()) return;
+        let active = true;
+        let unlisten: (() => void) | undefined;
+        void listen("app:json-cache-refreshed", () => {
+            void refresh(currentRef.current?.document.id).catch((reason: unknown) => {
+                if (active) setError(`刷新 JSON 缓存失败：${String(reason)}`);
+            });
+        }).then((stop) => { if (active) unlisten = stop; else stop(); });
+        return () => { active = false; unlisten?.(); };
     }, [refresh]);
 
     useEffect(() => {
@@ -544,6 +584,24 @@ export function JsonToolWindow({ settings }: { settings: AppSettings }) {
         await closeCurrentToolWindow();
     };
 
+    const toggleMaximized = async () => {
+        if (!isTauri()) return;
+        try {
+            const currentWindow = getCurrentWindow();
+            if (await currentWindow.isMaximized()) {
+                await currentWindow.unmaximize();
+                setMaximized(false);
+                await currentWindow.setSize(new LogicalSize(JSON_WINDOW_WIDTH, JSON_WINDOW_HEIGHT));
+                await currentWindow.center();
+            } else {
+                await currentWindow.maximize();
+                setMaximized(true);
+            }
+        } catch (reason) {
+            setError(`切换窗口状态失败：${String(reason)}`);
+        }
+    };
+
     useEffect(() => { commandRef.current = runCommand; });
 
     const startDocumentDrag = (event: React.MouseEvent, sourceId: string) => {
@@ -595,7 +653,7 @@ export function JsonToolWindow({ settings }: { settings: AppSettings }) {
     const refreshList = async () => {
         const request = ++selectionRequest.current;
         try {
-            const rows = await listJsonDocuments();
+            const rows = await refreshJsonDocuments();
             if (request !== selectionRequest.current) return;
             const snapshot = currentRef.current;
             const retained = rows.find((item) => item.id === snapshot?.document.id);
@@ -728,9 +786,24 @@ export function JsonToolWindow({ settings }: { settings: AppSettings }) {
                     <JuButton variant="outline" onClick={() => void openSettingsWindow("json")}><Settings2 size={15} /> 设置</JuButton>
                     <JuTooltip content="F5" side="bottom"><JuButton variant="outline" onClick={() => void refreshList()}><RefreshCw size={15} /> 刷新</JuButton></JuTooltip>
                     </>}
-                    <JuIconButton label="关闭 JSON 工具" onMouseDown={(event) => event.stopPropagation()} onClick={() => void close()}><X size={17} /></JuIconButton>
+                    <JuTooltip content={maximized ? "恢复窗口" : "最大化"} side="bottom">
+                        <JuIconButton label={maximized ? "恢复窗口" : "最大化"} disabled={!isTauri()} onClick={() => void toggleMaximized()}>
+                            {maximized ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+                        </JuIconButton>
+                    </JuTooltip>
+                    <JuTooltip content="关闭" side="bottom">
+                        <JuIconButton label="关闭 JSON 工具" onMouseDown={(event) => event.stopPropagation()} onClick={() => void close()}><X size={17} /></JuIconButton>
+                    </JuTooltip>
                 </div>
             </header>
+            {isTauri() && !maximized && (["North", "South", "East", "West", "NorthEast", "NorthWest", "SouthEast", "SouthWest"] as const).map((direction) =>
+                <div key={direction} aria-hidden="true" className={`json-resize-handle json-resize-${direction.toLowerCase()}`}
+                    onMouseDown={(event) => {
+                        if (event.button !== 0) return;
+                        event.preventDefault();
+                        void getCurrentWindow().startResizeDragging(direction).catch((reason: unknown) => setError(`调整窗口大小失败：${String(reason)}`));
+                    }} />
+            )}
             <div className="json-tool-body">
                 <aside className="json-document-sidebar">
                     <div className="json-file-heading"><div className="json-file-heading-title"><strong>文件列表</strong>{compareMode && <span className="json-compare-mode-label">对比模式</span>}</div><span>{documents.length} 个</span></div>

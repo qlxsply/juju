@@ -3,7 +3,7 @@ use chrono::{Datelike, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, Wee
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
-use std::fs;
+use crate::file_io as fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use tauri::AppHandle;
@@ -14,6 +14,16 @@ const HISTORY_FILE: &str = "toto_end.csv";
 const CSV_BOM: &[u8] = b"\xef\xbb\xbf";
 // Serialize all in-process read/modify/write operations on Toto item files.
 static ITEM_WRITE_LOCK: Mutex<()> = Mutex::new(());
+struct CachedConfig {
+    path: PathBuf,
+    value: Value,
+}
+static CONFIG_CACHE: Mutex<Option<CachedConfig>> = Mutex::new(None);
+static CONFIG_TRANSACTION: Mutex<()> = Mutex::new(());
+
+fn lock_config() -> Result<MutexGuard<'static, ()>, String> {
+    CONFIG_TRANSACTION.lock().map_err(|_| "ToTo 配置暂不可用。".into())
+}
 
 fn lock_item_writes() -> Result<MutexGuard<'static, ()>, String> {
     ITEM_WRITE_LOCK
@@ -105,7 +115,7 @@ pub struct TotoDailyReview {
 
 pub fn load_items(app: &AppHandle) -> Result<Vec<TotoItem>, String> {
     let path = tool_path(app, ITEMS_FILE)?;
-    if !path.exists() {
+    if !fs::exists(&path) {
         save_items_at(&path, &[])?;
     }
     let mut items: Vec<TotoItem> = read_csv(&path)?;
@@ -117,6 +127,7 @@ pub fn load_items(app: &AppHandle) -> Result<Vec<TotoItem>, String> {
         (None, Some(_)) => std::cmp::Ordering::Greater,
         (None, None) => left.created_order.cmp(&right.created_order),
     });
+    log::debug!("后端查询 名称=ToTo事项 参数=无 结果={items:?}");
     Ok(items)
 }
 
@@ -171,6 +182,7 @@ pub fn load_history(app: &AppHandle) -> Result<Vec<TotoHistoryItem>, String> {
             .cmp(&left.ended_at)
             .then(right.created_order.cmp(&left.created_order))
     });
+    log::debug!("后端查询 名称=ToTo历史 参数=无 结果={items:?}");
     Ok(items)
 }
 
@@ -191,7 +203,7 @@ pub fn archive_history(app: &AppHandle) -> Result<(), String> {
     }
     for (month, mut moved) in archived {
         let archive_path = tool_path(app, &format!("toto_end_{month}.csv"))?;
-        if archive_path.exists() {
+        if fs::exists(&archive_path) {
             moved.extend(read_csv::<TotoHistoryItem>(&archive_path)?);
         }
         let mut seen = HashSet::new();
@@ -203,19 +215,20 @@ pub fn archive_history(app: &AppHandle) -> Result<(), String> {
 
 pub fn load_calendar(app: &AppHandle, year: i32) -> Result<Vec<TotoHoliday>, String> {
     let path = tool_path(app, &format!("{year}.json"))?;
-    if !path.exists() {
+    if !fs::exists(&path) {
         write_json_atomic(&path, &Value::Array(Vec::new()))?;
     }
     let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let mut days: Vec<TotoHoliday> =
         serde_json::from_str(&contents).map_err(|error| error.to_string())?;
     validate_calendar(year, &mut days)?;
+    log::debug!("后端查询 名称=ToTo日历 年份={year} 结果={days:?}");
     Ok(days)
 }
 
 pub async fn ensure_calendar(app: &AppHandle, year: i32) -> Result<Vec<TotoHoliday>, String> {
     let path = tool_path(app, &format!("{year}.json"))?;
-    if path.exists() {
+    if fs::exists(&path) {
         return load_calendar(app, year);
     }
     download_calendar(app, year).await
@@ -319,7 +332,37 @@ pub fn load_settings(app: &AppHandle) -> Result<BTreeMap<String, String>, String
     Ok(settings)
 }
 
+pub fn load_settings_for_settings(app: &AppHandle) -> Result<BTreeMap<String, String>, String> {
+    let _guard = lock_config()?;
+    let path = tool_path(app, "config.json")?;
+    let config = read_config_from_disk(&path)?;
+    let values: BTreeMap<String, String> = config.get("settings")
+        .and_then(Value::as_object)
+        .ok_or("ToTo 配置格式无效。")?
+        .iter()
+        .map(|(key, value)| value.as_str()
+            .map(|value| (key.clone(), value.to_string()))
+            .ok_or_else(|| "ToTo 配置格式无效。".to_string()))
+        .collect::<Result<_, _>>()?;
+    normalize_settings(values)
+}
+
 pub fn save_settings(app: &AppHandle, settings: BTreeMap<String, String>) -> Result<(), String> {
+    let _guard = lock_config()?;
+    let normalized = normalize_settings(settings)?;
+    let path = tool_path(app, "config.json")?;
+    let mut config = read_config_from_disk(&path)?;
+    if !config.is_object() {
+        config = json!({});
+    }
+    let root = config
+        .as_object_mut()
+        .ok_or_else(|| "Toto 配置格式无效。".to_string())?;
+    root.insert("settings".into(), serde_json::to_value(normalized).map_err(|error| error.to_string())?);
+    write_config(&path, &config)
+}
+
+fn normalize_settings(settings: BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
     let mut normalized: BTreeMap<String, String> = DEFAULT_SETTINGS
         .iter()
         .map(|(key, default)| {
@@ -379,24 +422,108 @@ pub fn save_settings(app: &AppHandle, settings: BTreeMap<String, String>) -> Res
         }
     }
 
-    let mut config = read_config(app)?;
-    if !config.is_object() {
-        config = json!({});
+    Ok(normalized)
+}
+
+pub fn startup_check(app: &AppHandle) -> Result<(), String> {
+    let _guard = lock_config()?;
+    let path = tool_path(app, "config.json")?;
+    initialize_config(&path)?;
+    let persisted = fs::read(&path).map_err(|error| error.to_string())?;
+    let value = serde_json::from_slice(&persisted).map_err(|error| error.to_string())?;
+    // Validate business records without replacing them when they cannot be read.
+    load_items(app)?;
+    load_history(app)?;
+    log::debug!("缓存刷新 名称=ToTo配置 路径={} 值={value}", path.display());
+    *CONFIG_CACHE.lock().map_err(|_| "ToTo 配置缓存不可用。")? = Some(CachedConfig { path, value });
+    Ok(())
+}
+
+fn initialize_config(path: &Path) -> Result<(), String> {
+    let contents = match fs::read(path) {
+        Ok(contents) => Some(contents),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("无法读取 ToTo 配置 {}：{error}", path.display())),
+    };
+    let config = contents.as_deref()
+        .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
+        .filter(Value::is_object);
+    let original = config.clone();
+    let mut config = config.unwrap_or_else(|| json!({}));
+    let parsed = config.get("settings")
+        .and_then(Value::as_object)
+        .and_then(|values| values.iter().map(|(key, value)| {
+            value.as_str().map(|value| (key.clone(), value.to_string()))
+        }).collect::<Option<BTreeMap<_, _>>>())
+        .and_then(|settings| normalize_settings(settings).ok());
+    let normalized = parsed.unwrap_or_else(|| normalize_settings(BTreeMap::new()).expect("valid defaults"));
+    config.as_object_mut().expect("object").insert(
+        "settings".into(), serde_json::to_value(normalized).map_err(|error| error.to_string())?
+    );
+    if original.as_ref() != Some(&config) {
+        write_json_atomic(path, &config)?;
     }
-    let root = config
-        .as_object_mut()
-        .ok_or_else(|| "Toto 配置格式无效。".to_string())?;
-    let values = root
-        .entry("settings")
-        .or_insert_with(|| Value::Object(Map::new()));
-    *values = serde_json::to_value(normalized).map_err(|error| error.to_string())?;
-    write_json_atomic(&tool_path(app, "config.json")?, &config)
+    Ok(())
+}
+
+#[cfg(test)]
+mod startup_recovery_tests {
+    use super::*;
+
+    #[test]
+    fn repairs_config_without_touching_business_records() {
+        let root = std::env::temp_dir().join(format!("juju-toto-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("config.json");
+        let records = root.join("toto_ing.csv");
+        fs::write(&records, b"existing business records").unwrap();
+        for input in [None, Some("{bad"), Some(r#"{"settings":{"default_remind_minutes":"-1"}}"#)] {
+            if let Some(text) = input { fs::write(&path, text).unwrap(); }
+            initialize_config(&path).unwrap();
+            let config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(config["settings"]["default_remind_minutes"], "5");
+            assert_eq!(fs::read(&records).unwrap(), b"existing business records");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn config_cache_preserves_runtime_state_and_last_write_wins() {
+        let _guard = lock_config().unwrap();
+        let root = std::env::temp_dir().join(format!("juju-toto-cache-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("config.json");
+        let value = json!({"settings":{"default_remind_minutes":"5"}, "scheduledPopups":{"2026-12-03":{}}});
+        fs::write(&path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+        *CONFIG_CACHE.lock().unwrap() = Some(CachedConfig {
+            path: path.clone(), value: value.clone(),
+        });
+        let mut next = value.clone();
+        next["settings"]["default_remind_minutes"] = json!("10");
+        write_config(&path, &next).unwrap();
+        assert_eq!(CONFIG_CACHE.lock().unwrap().as_ref().unwrap().value["scheduledPopups"], value["scheduledPopups"]);
+        let mut disk = next.clone();
+        disk["settings"]["default_remind_minutes"] = json!("12");
+        fs::write(&path, serde_json::to_vec_pretty(&disk).unwrap()).unwrap();
+        assert_eq!(read_config_from_disk(&path).unwrap()["settings"]["default_remind_minutes"], "12");
+        assert_eq!(CONFIG_CACHE.lock().unwrap().as_ref().unwrap().value["settings"]["default_remind_minutes"], "10");
+        fs::write(&path, b"external").unwrap();
+        write_config(&path, &value).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["settings"]["default_remind_minutes"], "5");
+        assert_eq!(saved["scheduledPopups"], value["scheduledPopups"]);
+        assert_eq!(CONFIG_CACHE.lock().unwrap().as_ref().unwrap().value, saved);
+        *CONFIG_CACHE.lock().unwrap() = None;
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 pub fn save_default_remind_minutes(app: &AppHandle, minutes: i64) -> Result<(), String> {
-    let mut config = read_config(app)?;
+    let _guard = lock_config()?;
+    let path = tool_path(app, "config.json")?;
+    let mut config = read_config_from_disk(&path)?;
     set_default_remind_minutes(&mut config, minutes)?;
-    write_json_atomic(&tool_path(app, "config.json")?, &config)
+    write_config(&path, &config)
 }
 
 fn set_default_remind_minutes(config: &mut Value, minutes: i64) -> Result<(), String> {
@@ -512,6 +639,7 @@ pub fn check_daily_reviews(app: &AppHandle) -> Result<Vec<TotoDailyReview>, Stri
         return Ok(Vec::new());
     }
     let now_time = now.format("%H:%M").to_string();
+    let _guard = lock_config()?;
     let config_path = tool_path(app, "config.json")?;
     let mut config = read_config(app)?;
     let root = config
@@ -556,7 +684,7 @@ pub fn check_daily_reviews(app: &AppHandle) -> Result<Vec<TotoDailyReview>, Stri
     if kinds.is_empty() {
         return Ok(Vec::new());
     }
-    write_json_atomic(&config_path, &config)?;
+    write_config(&config_path, &config)?;
 
     let active_items = load_items(app)?;
     let finished_items = load_history(app)?
@@ -588,6 +716,7 @@ pub fn acknowledge_daily_review(app: &AppHandle, date: &str, kind: &str) -> Resu
     {
         return Err("盘点已过期。".into());
     }
+    let _guard = lock_config()?;
     let mut config = read_config(app)?;
     let status = config
         .get_mut("scheduledPopups")
@@ -596,7 +725,7 @@ pub fn acknowledge_daily_review(app: &AppHandle, date: &str, kind: &str) -> Resu
         .ok_or("盘点不存在。")?;
     if status.get("state").and_then(Value::as_str) == Some("pending") {
         *status = Value::String(Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
-        write_json_atomic(&tool_path(app, "config.json")?, &config)?;
+        write_config(&tool_path(app, "config.json")?, &config)?;
     }
     Ok(())
 }
@@ -1051,6 +1180,7 @@ pub fn finish_item_with_note(
         .position(|item| item.id == id)
         .ok_or_else(|| "事项不存在或已被外部修改。".to_string())?;
     let item = items.remove(index);
+    log::debug!("ToTo 结束前详情={item:?} 完成={completed} 备注={note:?}");
     let mut history = load_history_at(&tool_path(app, HISTORY_FILE)?)?;
     history.push(TotoHistoryItem {
         id: item.id,
@@ -1069,7 +1199,9 @@ pub fn finish_item_with_note(
     });
 
     save_history_at(&tool_path(app, HISTORY_FILE)?, &history)?;
-    save_items_at(&tool_path(app, ITEMS_FILE)?, &items)
+    save_items_at(&tool_path(app, ITEMS_FILE)?, &items)?;
+    log::debug!("ToTo 结束后详情={:?}", history.last());
+    Ok(())
 }
 
 fn validate_content(content: String) -> Result<String, String> {
@@ -1119,32 +1251,56 @@ pub fn items_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn read_config(app: &AppHandle) -> Result<Value, String> {
     let path = tool_path(app, "config.json")?;
-    if !path.exists() {
+    let mut cache = CONFIG_CACHE.lock().map_err(|_| "ToTo 配置缓存不可用。")?;
+    if let Some(cached) = cache.as_ref().filter(|cached| cached.path == path) {
+        log::debug!("缓存命中 名称=ToTo配置 路径={} 值={}", path.display(), cached.value);
+        return Ok(cached.value.clone());
+    }
+    if !fs::exists(&path) {
         write_json_atomic(
             &path,
             &json!({ "settings": { "default_remind_minutes": "5" } }),
         )?;
     }
-    let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
-    serde_json::from_str(&contents).map_err(|error| error.to_string())
+    let persisted = fs::read(&path).map_err(|error| error.to_string())?;
+    let value: Value = serde_json::from_slice(&persisted).map_err(|error| error.to_string())?;
+    log::debug!("缓存添加 名称=ToTo配置 路径={} 值={value}", path.display());
+    *cache = Some(CachedConfig { path, value: value.clone() });
+    Ok(value)
+}
+
+fn read_config_from_disk(path: &Path) -> Result<Value, String> {
+    initialize_config(path)?;
+    let contents = fs::read(path).map_err(|error| error.to_string())?;
+    serde_json::from_slice(&contents).map_err(|error| error.to_string())
+}
+
+fn write_config(path: &Path, value: &Value) -> Result<(), String> {
+    let mut cache = CONFIG_CACHE.lock().map_err(|_| "ToTo 配置缓存不可用。")?;
+    write_json_atomic(path, value)?;
+    log::debug!("缓存失效 名称=ToTo配置 路径={}", path.display());
+    *cache = None;
+    let value = read_config_from_disk(path)?;
+    log::debug!("缓存更新 名称=ToTo配置 路径={} 值={value}", path.display());
+    *cache = Some(CachedConfig { path: path.to_path_buf(), value });
+    Ok(())
 }
 
 fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
-    let temporary = path.with_extension("json.tmp");
     let contents = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
-    fs::write(&temporary, contents).map_err(|error| error.to_string())?;
-    fs::rename(temporary, path).map_err(|error| error.to_string())
+    fs::write_atomic(path, contents).map_err(|error| error.to_string())
 }
 
 fn load_history_at(path: &Path) -> Result<Vec<TotoHistoryItem>, String> {
-    if !path.exists() {
+    if !fs::exists(path) {
         save_history_at(path, &[])?;
     }
     read_csv(path)
 }
 
 fn read_csv<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Vec<T>, String> {
-    let mut bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let mut bytes = fs::read(path)
+        .map_err(|error| format!("无法读取业务数据 {}：{error}", path.display()))?;
     if bytes.starts_with(CSV_BOM) {
         bytes.drain(..CSV_BOM.len());
     }
@@ -1153,7 +1309,7 @@ fn read_csv<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Vec<T>, String>
         .from_reader(bytes.as_slice())
         .deserialize()
         .collect::<Result<Vec<T>, csv::Error>>()
-        .map_err(|error| error.to_string())
+        .map_err(|error| format!("无法解析业务数据 {}：{error}", path.display()))
 }
 
 fn save_items_at(path: &Path, items: &[TotoItem]) -> Result<(), String> {
@@ -1207,7 +1363,5 @@ fn write_csv<T: Serialize>(path: &Path, rows: &[T], headers: &[&str]) -> Result<
     contents.extend_from_slice(CSV_BOM);
     contents.extend_from_slice(&body);
 
-    let temporary = path.with_extension("csv.tmp");
-    fs::write(&temporary, contents).map_err(|error| error.to_string())?;
-    fs::rename(temporary, path).map_err(|error| error.to_string())
+    fs::write_atomic(path, contents).map_err(|error| error.to_string())
 }

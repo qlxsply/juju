@@ -1,11 +1,36 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs;
+use crate::file_io as fs;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use tauri::{AppHandle, Manager};
 
 const SETTINGS_FILE: &str = "config.json";
 const DATA_ROOT_POINTER: &str = "data-location.json";
+
+struct CachedAppSettings {
+    root: PathBuf,
+    settings: AppSettings,
+}
+
+static APP_SETTINGS_CACHE: LazyLock<Mutex<Option<CachedAppSettings>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+struct CachedJsonSettings {
+    root: PathBuf,
+    settings: serde_json::Value,
+}
+static JSON_SETTINGS_CACHE: Mutex<Option<CachedJsonSettings>> = Mutex::new(None);
+
+impl CachedAppSettings {
+    fn commit(&mut self, mut snapshot: AppSettings) -> Result<(), String> {
+        snapshot.data_root = self.root.to_string_lossy().into_owned();
+        AppSettings::save_to_path(&self.root.join(SETTINGS_FILE), &snapshot)?;
+        self.settings = AppSettings::load_from_root(&self.root)?;
+        log::debug!("缓存更新 名称=应用配置 路径={} 值={:?}", self.root.display(), self.settings);
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -18,6 +43,8 @@ pub struct AppSettings {
     pub data_root: String,
     pub pending_data_root: Option<String>,
     pub show_tool_notifications: bool,
+    pub auto_check_updates: bool,
+    pub debug_logging: bool,
     pub return_to_launcher_on_tool_close: bool,
     pub launcher_timeout_milliseconds: u32,
     pub leader_shortcut: String,
@@ -30,7 +57,7 @@ pub struct AppSettings {
 
 #[cfg(test)]
 mod tool_order_tests {
-    use super::{AppSettings, DATA_ROOT_POINTER, resolve_data_root};
+    use super::{AppSettings, CachedAppSettings, DATA_ROOT_POINTER, resolve_data_root, ensure_data_root, load_json_tool_settings_at};
     use std::fs;
 
     #[test]
@@ -38,6 +65,24 @@ mod tool_order_tests {
         let settings: AppSettings = serde_json::from_str("{}").unwrap();
         assert!(settings.tool_order.is_empty());
         assert!(settings.tool_enabled.is_empty());
+        assert!(settings.auto_check_updates);
+        assert!(!settings.debug_logging);
+    }
+
+    #[test]
+    fn automatic_update_check_can_be_disabled() {
+        let settings: AppSettings = serde_json::from_str(r#"{"autoCheckUpdates":false}"#).unwrap();
+        assert!(!settings.auto_check_updates);
+        assert_eq!(serde_json::to_value(settings).unwrap()["autoCheckUpdates"], false);
+    }
+
+    #[test]
+    fn debug_logging_defaults_off_and_round_trips() {
+        let defaults: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(!defaults.debug_logging);
+        let enabled: AppSettings = serde_json::from_str(r#"{"debugLogging":true}"#).unwrap();
+        assert!(enabled.debug_logging);
+        assert_eq!(serde_json::to_value(enabled).unwrap()["debugLogging"], true);
     }
 
     #[test]
@@ -81,6 +126,57 @@ mod tool_order_tests {
         assert!(root.join(DATA_ROOT_POINTER).exists());
         fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn existing_data_root_recovers_missing_and_invalid_configs() {
+        let root = std::env::temp_dir().join(format!("juju-recovery-{}", uuid::Uuid::new_v4()));
+        let documents = root.join("tools/json/documents");
+        fs::create_dir_all(&documents).unwrap();
+        let business = documents.join("算费参数.json");
+        fs::write(&business, b"{\"value\":42}").unwrap();
+        ensure_data_root(&root).unwrap();
+        let settings = AppSettings::load_from_root(&root).unwrap();
+        assert_eq!(settings.theme, "system");
+        fs::write(root.join("config.json"), r#"{"theme":0}"#).unwrap();
+        assert_eq!(AppSettings::load_from_root(&root).unwrap().theme, "system");
+        fs::write(root.join("tools/json/settings.json"), b"{bad").unwrap();
+        assert_eq!(load_json_tool_settings_at(&root).unwrap()["indentSize"], 2);
+        fs::write(root.join("tools/json/settings.json"), br#"{"indentSize":999}"#).unwrap();
+        assert_eq!(load_json_tool_settings_at(&root).unwrap()["indentSize"], 2);
+        fs::write(root.join("tools/json/settings.json"), br#"{"indentSize":4}"#).unwrap();
+        assert_eq!(load_json_tool_settings_at(&root).unwrap()["indentSize"], 4);
+        fs::write(root.join("tools/json/settings.json"), br#"{"indentSize":6}"#).unwrap();
+        assert_eq!(load_json_tool_settings_at(&root).unwrap()["indentSize"], 6);
+        assert_eq!(fs::read(business).unwrap(), b"{\"value\":42}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn app_config_cache_commits_last_write() {
+        let root = std::env::temp_dir().join(format!("juju-config-cache-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let initial = AppSettings::load_from_root(&root).unwrap();
+        let path = root.join("config.json");
+        let mut cache = CachedAppSettings {
+            settings: initial.clone(),
+            root: root.clone(),
+        };
+        let mut next = initial.clone();
+        next.theme = "dark".into();
+        cache.commit(next).unwrap();
+        assert_eq!(cache.settings.theme, "dark");
+        let external = br#"{"theme":"light"}"#;
+        fs::write(&path, external).unwrap();
+        assert_eq!(AppSettings::load_from_root(&root).unwrap().theme, "light");
+        assert_eq!(cache.settings.theme, "dark");
+        let mut next = cache.settings.clone();
+        next.theme = "system".into();
+        cache.commit(next).unwrap();
+        assert_eq!(cache.settings.theme, "system");
+        let saved: AppSettings = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved.theme, "system");
+        fs::remove_dir_all(root).unwrap();
+    }
 }
 
 impl Default for AppSettings {
@@ -94,6 +190,8 @@ impl Default for AppSettings {
             data_root: String::new(),
             pending_data_root: None,
             show_tool_notifications: true,
+            auto_check_updates: true,
+            debug_logging: false,
             return_to_launcher_on_tool_close: false,
             launcher_timeout_milliseconds: 2000,
             leader_shortcut: "Ctrl+Alt+Space".into(),
@@ -119,18 +217,46 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
+    pub fn startup_check(app: &AppHandle) -> Result<Self, String> {
+        let root = current_data_root(app)?;
+        let mut cache = APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")?;
+        ensure_data_root(&root)?;
+        let settings = Self::load_from_root(&root)?;
+        *cache = Some(CachedAppSettings { root, settings: settings.clone() });
+        Ok(settings)
+    }
+
     pub fn load(app: &AppHandle) -> Result<Self, String> {
-        let data_root = current_data_root(app)?;
-        ensure_data_root(&data_root)?;
+        let mut cache = APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")?;
+        if let Some(cached) = cache.as_ref() {
+            log::debug!("缓存命中 名称=应用配置 值={:?}", serde_json::to_value(&cached.settings));
+            return Ok(cached.settings.clone());
+        }
+        let root = current_data_root(app)?;
+        ensure_data_root(&root)?;
+        let settings = Self::load_from_root(&root)?;
+        log::debug!("缓存添加 名称=应用配置 路径={} 值={:?}", root.display(), serde_json::to_value(&settings));
+        *cache = Some(CachedAppSettings { root, settings: settings.clone() });
+        Ok(settings)
+    }
+
+    /// Read the current application's own configuration without changing its cache.
+    pub fn read_for_refresh(app: &AppHandle) -> Result<Self, String> {
+        let root = PathBuf::from(Self::load(app)?.data_root);
+        ensure_data_root(&root)?;
+        Self::load_from_root(&root)
+    }
+
+    fn load_from_root(data_root: &Path) -> Result<Self, String> {
         let path = data_root.join(SETTINGS_FILE);
-
-        let mut settings = if path.exists() {
-            let contents = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-            serde_json::from_str::<Self>(&contents).map_err(|error| error.to_string())?
-        } else {
-            Self::default()
+        let contents = match fs::read(&path) {
+            Ok(contents) => Some(contents),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(format!("无法读取配置 {}：{error}", path.display())),
         };
-
+        let parsed = contents.as_ref().and_then(|bytes| serde_json::from_slice::<Self>(bytes).ok());
+        let mut reset = parsed.is_none();
+        let mut settings = parsed.unwrap_or_default();
         let defaults = Self::default();
         settings
             .tool_keys
@@ -145,12 +271,17 @@ impl AppSettings {
                 .or_insert(shortcut);
         }
         settings.data_root = data_root.to_string_lossy().into_owned();
-        validate_app_settings(&settings)?;
-        if let Some(pending) = &settings.pending_data_root {
-            validate_pending_data_root(Path::new(pending), &data_root)?;
+        if validate_app_settings(&settings).is_err()
+            || settings.pending_data_root.as_ref().is_some_and(|pending| {
+                validate_pending_data_root(Path::new(pending), data_root).is_err()
+            })
+        {
+            settings = Self::default();
+            settings.data_root = data_root.to_string_lossy().into_owned();
+            reset = true;
         }
-
-        if !path.exists() {
+        if reset {
+            log::warn!("初始化或重置应用配置：{}", path.display());
             Self::save_to_path(&path, &settings)?;
         }
 
@@ -159,14 +290,20 @@ impl AppSettings {
 
     pub fn save(app: &AppHandle, settings: &Self) -> Result<(), String> {
         validate_app_settings(settings)?;
-        let data_root = current_data_root(app)?;
-        ensure_data_root(&data_root)?;
+        // Ensure the cache is initialized before holding its lock for the transaction.
+        Self::load(app)?;
+        let mut cache = APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")?;
+        let cached = cache.as_mut().ok_or("应用配置缓存未初始化。")?;
+        let data_root = &cached.root;
         if let Some(pending) = &settings.pending_data_root {
-            validate_pending_data_root(Path::new(pending), &data_root)?;
+            validate_pending_data_root(Path::new(pending), data_root)?;
         }
-        let mut snapshot = settings.clone();
-        snapshot.data_root = data_root.to_string_lossy().into_owned();
-        Self::save_to_path(&data_root.join(SETTINGS_FILE), &snapshot)
+        if let Err(error) = cached.commit(settings.clone()) {
+            log::error!("应用配置缓存提交失败并失效：{error}");
+            *cache = None;
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub fn apply_pending_data_root(app: &AppHandle) -> Result<(), String> {
@@ -180,7 +317,7 @@ impl AppSettings {
         ensure_data_root(&new_root)?;
 
         settings.pending_data_root = None;
-        Self::save_to_path(&old_root.join(SETTINGS_FILE), &settings)?;
+        Self::save(app, &settings)?;
         let directory = app_data_directory(app)?;
         fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
         let pointer = directory.join(DATA_ROOT_POINTER);
@@ -190,21 +327,34 @@ impl AppSettings {
         .map_err(|error| error.to_string())?;
         if let Err(error) = write_text_atomic(&pointer, &contents) {
             settings.pending_data_root = Some(pending);
-            let _ = Self::save_to_path(&old_root.join(SETTINGS_FILE), &settings);
+            if let Err(rollback) = Self::save(app, &settings) {
+                log::error!("恢复待迁移数据目录设置失败：{rollback}");
+            }
             return Err(error);
         }
         Ok(())
     }
 
     fn save_to_path(path: &Path, settings: &Self) -> Result<(), String> {
-        let temporary_path = path.with_extension("json.tmp");
         let contents = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())?;
-        fs::write(&temporary_path, contents).map_err(|error| error.to_string())?;
-        fs::rename(&temporary_path, path).map_err(|error| error.to_string())
+        fs::write_atomic(path, contents).map_err(|error| error.to_string())
     }
 }
 
 fn validate_app_settings(settings: &AppSettings) -> Result<(), String> {
+    if !["system", "light", "dark"].contains(&settings.theme.as_str()) {
+        return Err("主题设置无效。".into());
+    }
+    if crate::normalize_shortcut(&settings.leader_shortcut)
+        .parse::<tauri_plugin_global_shortcut::Shortcut>().is_err()
+        || settings.tool_global_shortcuts.values().any(|shortcut| {
+            !shortcut.trim().is_empty() && !shortcut.eq_ignore_ascii_case("none")
+                && crate::normalize_shortcut(shortcut)
+                    .parse::<tauri_plugin_global_shortcut::Shortcut>().is_err()
+        })
+    {
+        return Err("全局快捷键设置无效。".into());
+    }
     if !(250..=30_000).contains(&settings.launcher_timeout_milliseconds) {
         return Err("主界面超时必须在 250 到 30000 毫秒之间。".into());
     }
@@ -264,31 +414,49 @@ pub fn default_json_tool_settings() -> serde_json::Value {
 
 pub fn load_json_tool_settings(app: &AppHandle) -> Result<serde_json::Value, String> {
     let root = PathBuf::from(AppSettings::load(app)?.data_root);
+    let mut cache = JSON_SETTINGS_CACHE.lock().map_err(|_| "JSON 配置缓存不可用。")?;
+    if let Some(cached) = cache.as_ref().filter(|cached| cached.root == root) {
+        log::debug!("缓存命中 名称=JSON配置 路径={} 值={}", root.display(), cached.settings);
+        return Ok(cached.settings.clone());
+    }
+    let settings = load_json_tool_settings_at(&root)?;
+    log::debug!("缓存添加 名称=JSON配置 路径={} 值={settings}", root.display());
+    *cache = Some(CachedJsonSettings { root, settings: settings.clone() });
+    Ok(settings)
+}
+
+pub fn refresh_json_tool_settings(app: &AppHandle) -> Result<(), String> {
+    let root = PathBuf::from(AppSettings::load(app)?.data_root);
+    let mut cache = JSON_SETTINGS_CACHE.lock().map_err(|_| "JSON 配置缓存不可用。")?;
+    let settings = load_json_tool_settings_at(&root)?;
+    log::debug!("缓存刷新 名称=JSON配置 路径={} 值={settings}", root.display());
+    *cache = Some(CachedJsonSettings { root, settings });
+    Ok(())
+}
+
+pub fn read_json_tool_settings_for_settings(app: &AppHandle) -> Result<serde_json::Value, String> {
+    let root = PathBuf::from(AppSettings::load(app)?.data_root);
+    load_json_tool_settings_at(&root)
+}
+
+fn load_json_tool_settings_at(root: &Path) -> Result<serde_json::Value, String> {
     let directory = root.join("tools").join("json");
     let path = directory.join("settings.json");
-    if !path.exists() {
-        let legacy_path = directory.join("config.json");
-        if legacy_path.exists() {
-            let legacy = fs::read_to_string(legacy_path).map_err(|error| error.to_string())?;
-            let saved: serde_json::Value =
-                serde_json::from_str(&legacy).map_err(|error| error.to_string())?;
-            let migrated = merge_json_settings(default_json_tool_settings(), saved)?;
-            let contents =
-                serde_json::to_string_pretty(&migrated).map_err(|error| error.to_string())?;
-            write_text_atomic(&path, &contents)?;
-            return Ok(migrated);
-        }
-        fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-        let defaults = default_json_tool_settings();
-        let contents =
-            serde_json::to_string_pretty(&defaults).map_err(|error| error.to_string())?;
-        write_text_atomic(&path, &contents)?;
-        return Ok(defaults);
-    }
-    let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
-    let saved: serde_json::Value =
-        serde_json::from_str(&contents).map_err(|error| error.to_string())?;
-    merge_json_settings(default_json_tool_settings(), saved)
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let contents = match fs::read(&path) {
+        Ok(contents) => Some(contents),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("无法读取配置 {}：{error}", path.display())),
+    };
+    let saved = contents.as_deref()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+        .and_then(|value| merge_json_settings(default_json_tool_settings(), value).ok())
+        .filter(|value| validate_json_tool_settings(value).is_ok());
+    if let Some(saved) = saved { return Ok(saved); }
+    let defaults = default_json_tool_settings();
+    let contents = serde_json::to_string_pretty(&defaults).map_err(|error| error.to_string())?;
+    write_text_atomic(&path, &contents)?;
+    Ok(defaults)
 }
 
 pub fn save_json_tool_settings(
@@ -296,18 +464,36 @@ pub fn save_json_tool_settings(
     settings: &serde_json::Value,
 ) -> Result<(), String> {
     validate_json_tool_settings(settings)?;
-    let root = PathBuf::from(AppSettings::load(app)?.data_root);
+    load_json_tool_settings(app)?;
+    let mut cache = JSON_SETTINGS_CACHE.lock().map_err(|_| "JSON 配置缓存不可用。")?;
+    let cached = cache.as_mut().ok_or("JSON 配置缓存未初始化。")?;
+    let root = &cached.root;
     let directory = root.join("tools").join("json");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let path = directory.join("settings.json");
     let contents = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())?;
-    write_text_atomic(&path, &contents)
+    write_text_atomic(&path, &contents)?;
+    let root = cached.root.clone();
+    *cache = None;
+    log::debug!("缓存失效 名称=JSON配置 路径={}", root.display());
+    let settings = load_json_tool_settings_at(&root)?;
+    log::debug!("缓存更新 名称=JSON配置 路径={} 值={settings}", root.display());
+    *cache = Some(CachedJsonSettings { root, settings });
+    Ok(())
 }
 
 fn validate_json_tool_settings(settings: &serde_json::Value) -> Result<(), String> {
     let object = settings
         .as_object()
         .ok_or_else(|| "JSON 工具设置必须是 JSON 对象。".to_string())?;
+    for key in ["keepWindowOnClose", "openMaximized"] {
+        if !object.get(key).is_some_and(serde_json::Value::is_boolean) {
+            return Err(format!("{key} 必须是布尔值。"));
+        }
+    }
+    if !object.get("globalShortcut").is_some_and(serde_json::Value::is_string) {
+        return Err("JSON 全局快捷键无效。".into());
+    }
     let range = [
         ("autosaveDelayMilliseconds", 100, 10_000),
         ("indentSize", 1, 8),
@@ -432,14 +618,11 @@ fn merge_json_settings(
         .ok_or_else(|| "JSON 工具默认设置无效。".to_string())?;
     for (key, value) in saved {
         if key == "shortcuts" {
-            if let (Some(default_shortcuts), Some(saved_shortcuts)) = (
-                defaults
-                    .get_mut(key)
-                    .and_then(serde_json::Value::as_object_mut),
-                value.as_object(),
-            ) {
+            let saved_shortcuts = value.as_object().ok_or("JSON 快捷键设置无效。")?;
+            if let Some(default_shortcuts) = defaults.get_mut(key).and_then(serde_json::Value::as_object_mut) {
                 for (shortcut, value) in saved_shortcuts {
-                    if default_shortcuts.contains_key(shortcut) && value.is_string() {
+                    if default_shortcuts.contains_key(shortcut) {
+                        if !value.is_string() { return Err("JSON 快捷键设置无效。".into()); }
                         default_shortcuts.insert(shortcut.clone(), value.clone());
                     }
                 }
@@ -457,7 +640,7 @@ fn current_data_root(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn resolve_data_root(app_data: &Path) -> Result<PathBuf, String> {
     let pointer = app_data.join(DATA_ROOT_POINTER);
-    if pointer.exists() {
+    if fs::exists(&pointer) {
         let contents = fs::read_to_string(pointer).map_err(|error| error.to_string())?;
         let pointer: DataRootPointer =
             serde_json::from_str(&contents).map_err(|error| error.to_string())?;
@@ -481,19 +664,18 @@ fn validate_pending_data_root(target: &Path, source: &Path) -> Result<(), String
         }
     }
     let target = canonicalize_with_missing_path(target)?;
-    let source = source
-        .canonicalize()
+    let source = fs::canonicalize(source)
         .unwrap_or_else(|_| source.to_path_buf());
     if target.starts_with(&source) && target != source {
         return Err("新目录不能位于当前目录内。".into());
     }
-    if target.exists() {
+    if fs::exists(&target) {
         let metadata = fs::symlink_metadata(&target).map_err(|error| error.to_string())?;
         if metadata.file_type().is_symlink() {
             return Err("数据目录不能是符号链接或联接目录。".into());
         }
         let marker = target.join("juju.json");
-        if marker.exists() {
+        if fs::exists(&marker) {
             let contents = fs::read_to_string(marker).map_err(|error| error.to_string())?;
             let marker: serde_json::Value =
                 serde_json::from_str(&contents).map_err(|error| error.to_string())?;
@@ -514,7 +696,7 @@ fn validate_pending_data_root(target: &Path, source: &Path) -> Result<(), String
 fn canonicalize_with_missing_path(path: &Path) -> Result<PathBuf, String> {
     let mut ancestor = path;
     let mut suffix = Vec::new();
-    while !ancestor.exists() {
+    while !fs::exists(ancestor) {
         let name = ancestor
             .file_name()
             .ok_or_else(|| "无法解析数据目录路径。".to_string())?;
@@ -523,7 +705,7 @@ fn canonicalize_with_missing_path(path: &Path) -> Result<PathBuf, String> {
             .parent()
             .ok_or_else(|| "无法解析数据目录路径。".to_string())?;
     }
-    let mut resolved = ancestor.canonicalize().map_err(|error| error.to_string())?;
+    let mut resolved = fs::canonicalize(ancestor).map_err(|error| error.to_string())?;
     for component in suffix.iter().rev() {
         resolved.push(component);
     }
@@ -531,9 +713,7 @@ fn canonicalize_with_missing_path(path: &Path) -> Result<PathBuf, String> {
 }
 
 fn write_text_atomic(path: &Path, contents: &str) -> Result<(), String> {
-    let temporary = path.with_extension("json.tmp");
-    fs::write(&temporary, contents).map_err(|error| error.to_string())?;
-    fs::rename(temporary, path).map_err(|error| error.to_string())
+    fs::write_atomic(path, contents).map_err(|error| error.to_string())
 }
 
 fn ensure_data_root(root: &Path) -> Result<(), String> {
@@ -546,20 +726,13 @@ fn ensure_data_root(root: &Path) -> Result<(), String> {
         return Err("数据目录不能是符号链接。".into());
     }
     let marker_path = root.join("juju.json");
-    if marker_path.exists() {
-        let marker = fs::read_to_string(&marker_path).map_err(|error| error.to_string())?;
-        let marker: serde_json::Value =
-            serde_json::from_str(&marker).map_err(|error| error.to_string())?;
-        if marker["schemaVersion"].as_u64() != Some(1) {
-            return Err("数据目录标记无效或版本不受支持。".into());
-        }
-    } else {
-        let mut entries = fs::read_dir(root).map_err(|error| error.to_string())?;
-        if entries.next().is_some() {
-            return Err("数据目录必须为空，或包含有效的 juju.json 标记。".into());
-        }
-        fs::write(marker_path, "{\n  \"schemaVersion\": 1\n}\n")
-            .map_err(|error| error.to_string())?;
+    let marker = match fs::read(&marker_path) {
+        Ok(marker) => serde_json::from_slice::<serde_json::Value>(&marker).ok(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("无法读取数据目录标记 {}：{error}", marker_path.display())),
+    };
+    if marker.as_ref().and_then(|value| value["schemaVersion"].as_u64()) != Some(1) {
+        write_text_atomic(&marker_path, "{\n  \"schemaVersion\": 1\n}\n")?;
     }
     Ok(())
 }

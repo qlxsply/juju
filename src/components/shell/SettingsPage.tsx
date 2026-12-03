@@ -31,7 +31,6 @@ import type { AppSettings } from "../../services/desktop";
 import jujuIcon from "../../assets/icons/juju.png";
 import jsonIcon from "../../assets/icons/json/64x64.png";
 import totoIcon from "../../assets/icons/toto/64x64.png";
-import packageJson from "../../../package.json";
 import { useTimeContext } from "../date-time/time-context";
 import {
     chooseDataRoot,
@@ -39,15 +38,19 @@ import {
     installUpdate,
     openDataDirectory,
     openLogDirectory,
-    loadTotoDefaultRemindMinutes,
+    getLogDirectory,
+    getAppVersion,
+    getUpdateStatus,
     saveAppSettings,
     setToolEnabled,
     saveTotoDefaultRemindMinutes,
     setStartAtLogin,
     type TotoToolSettings,
     defaultTotoToolSettings,
-    loadTotoSettings,
+    loadTotoSettingsForSettings,
+    loadSettingsPageSettings,
     saveTotoSettings,
+    type UpdateStatus,
 } from "../../services/desktop";
 import { useThemeStore } from "../../design-system/theme-store";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
@@ -101,12 +104,10 @@ export function SettingsPage({
     settings: initialSettings,
     onSettingsChanged,
     onBack,
-    onMessage,
 }: {
     settings: AppSettings;
     onSettingsChanged: (settings: AppSettings) => void;
     onBack: () => void;
-    onMessage: (message: string) => void;
 }) {
     const settings = initialSettings;
     const timeContext = useTimeContext();
@@ -118,10 +119,14 @@ export function SettingsPage({
     const [appGroupOpen, setAppGroupOpen] = useState(true);
     const [toolGroupOpen, setToolGroupOpen] = useState(true);
     const [error, setError] = useState("");
+    const [info, setInfo] = useState("");
     const [checkingUpdate, setCheckingUpdate] = useState(false);
     const [updateMessage, setUpdateMessage] = useState("尚未检查更新。");
     const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+    const [latestVersion, setLatestVersion] = useState<string | null>(null);
     const [installingUpdate, setInstallingUpdate] = useState(false);
+    const [appVersion, setAppVersion] = useState("");
+    const [logDirectory, setLogDirectory] = useState("");
     const [totoSettings, setTotoSettings] =
         useState<TotoToolSettings>(defaultTotoToolSettings);
     const [dailyStartDraft, setDailyStartDraft] = useState("");
@@ -131,14 +136,47 @@ export function SettingsPage({
     useWindowEscape(onBack);
 
     useEffect(() => {
-        void loadTotoSettings()
-            .then((loaded) => {
+        let active = true;
+        let received = false;
+        let unlisten: (() => void) | undefined;
+        void getAppVersion().then((version) => { if (active) setAppVersion(version); }).catch(() => undefined);
+        void getLogDirectory().then((path) => { if (active) setLogDirectory(path); }).catch(() => undefined);
+        if (isTauri()) {
+            const apply = (status: UpdateStatus) => {
+                if (!active) return;
+                setCheckingUpdate(status.checking);
+                setUpdateVersion(status.version);
+                setLatestVersion(status.latestVersion);
+                setUpdateMessage(status.checking ? "正在检查更新…" : status.version
+                    ? `发现新版本 v${status.version}。` : "未发现新版本。");
+            };
+            void listen<UpdateStatus>("app:update-status", ({ payload }) => {
+                received = true;
+                apply(payload);
+            }).then((stop) => {
+                if (!active) { stop(); return; }
+                unlisten = stop;
+                void getUpdateStatus().then((status) => {
+                    if (!received && (status.checking || status.checked)) apply(status);
+                }).catch(() => undefined);
+            });
+        }
+        return () => { active = false; unlisten?.(); };
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+        void Promise.all([loadSettingsPageSettings(), loadTotoSettingsForSettings()])
+            .then(([appSettings, loaded]) => {
+                if (!active) return;
+                onSettingsChanged(appSettings);
                 setTotoSettings(loaded);
                 setDailyStartDraft(loaded.daily_review_start_time ?? "");
                 setDailyEndDraft(loaded.daily_review_end_time ?? "");
             })
-            .catch((reason: unknown) => setError(String(reason)));
-    }, []);
+            .catch((reason: unknown) => { if (active) setError(String(reason)); });
+        return () => { active = false; };
+    }, [page, onSettingsChanged]);
 
     useEffect(() => {
         if (!isTauri()) return;
@@ -175,7 +213,9 @@ export function SettingsPage({
                 await setStartAtLogin(next.startAtLogin);
             }
             await saveAppSettings(next);
-            setThemeMode(next.theme);
+            const saved = await loadSettingsPageSettings();
+            onSettingsChanged(saved);
+            setThemeMode(saved.theme);
             return true;
         } catch (reason) {
             onSettingsChanged(previous);
@@ -486,6 +526,10 @@ export function SettingsPage({
                         }
                     }
                     await saveTotoSettings(next);
+                    const saved = await loadTotoSettingsForSettings();
+                    setTotoSettings(saved);
+                    setDailyStartDraft(saved.daily_review_start_time ?? "");
+                    setDailyEndDraft(saved.daily_review_end_time ?? "");
                     return true;
                 } catch (reason) {
                     setTotoSettings(value);
@@ -531,6 +575,8 @@ export function SettingsPage({
                 <SettingsSection title="提醒设置">
                     <SettingRow kind="numeric" label="默认提前提醒分钟">
                         <TotoReminderMinutes
+                            key={totoSettings.default_remind_minutes ?? "5"}
+                            minutes={totoSettings.default_remind_minutes ?? "5"}
                             onSaved={(minutes) =>
                                 setTotoSettings((previous) => ({
                                     ...previous,
@@ -633,7 +679,7 @@ export function SettingsPage({
     };
 
     const renderPage = () => {
-        if (page === "holidays") return <HolidaySettingsPage onMessage={onMessage} />;
+        if (page === "holidays") return <HolidaySettingsPage onMessage={setError} />;
         if (page === "general") return renderGeneral();
         if (page === "shortcuts") return renderShortcuts();
         if (page === "storage") {
@@ -646,7 +692,7 @@ export function SettingsPage({
                             const pending = path === settings.dataRoot ? null : path;
                             update("pendingDataRoot", pending);
                             if (pending) {
-                                onMessage("新数据目录将在 juju 退出后生效；不会复制旧目录数据。");
+                                setInfo("新数据目录将在 juju 退出后生效；不会复制旧目录数据。");
                             }
                         }}
                     />
@@ -709,49 +755,47 @@ export function SettingsPage({
         if (page === "updates") {
             return (
                 <>
-                    <SettingsSection title="当前版本">
-                        <SettingRow kind="info" label="juju">
-                            <span className="muted-copy">
-                                Windows x64 · 版本 {packageJson.version}
-                            </span>
+                    <section className="update-card">
+                        <div className="update-versions">
+                            <div><span>当前版本</span><strong>{appVersion ? `v${appVersion}` : "—"}</strong></div>
+                            <div><span>检测到的最新版本</span><strong>{latestVersion ? `v${latestVersion}` : "—"}</strong></div>
+                        </div>
+                        <p className="update-status" role="status">{updateMessage}</p>
+                        <div className="update-actions">
+                            <JuButton size="compact" variant="outline" loading={checkingUpdate} disabled={installingUpdate || checkingUpdate}
+                                onClick={() => {
+                                    setCheckingUpdate(true);
+                                    setUpdateMessage("正在检查更新…");
+                                    void checkForUpdates().then((update) => {
+                                        setUpdateVersion(update?.version ?? null);
+                                        setUpdateMessage(update ? `发现新版本 v${update.version}。` : "未发现新版本。");
+                                    }).catch((reason: unknown) => {
+                                        setUpdateMessage(`检查失败：${String(reason)}`);
+                                    }).finally(() => setCheckingUpdate(false));
+                                }}>检查更新</JuButton>
+                            {updateVersion && <JuButton size="compact" loading={installingUpdate} disabled={checkingUpdate}
+                                onClick={() => {
+                                    if (!window.confirm(`即将下载并安装 v${updateVersion}，安装前会检查并关闭工具窗口。继续吗？`)) return;
+                                    setInstallingUpdate(true);
+                                    setUpdateMessage("正在准备下载更新…");
+                                    void installUpdate(updateVersion).catch((reason: unknown) => {
+                                        setUpdateMessage(`更新未完成：${String(reason)}`);
+                                    }).finally(() => setInstallingUpdate(false));
+                                }}>下载并安装</JuButton>}
+                        </div>
+                    </section>
+                    <SettingsSection title="更新设置">
+                        <SettingRow kind="toggle" label="自动检测新版本">
+                            <ToolSwitch label="自动检测新版本" checked={settings.autoCheckUpdates}
+                                onChange={(value) => update("autoCheckUpdates", value)} />
                         </SettingRow>
                     </SettingsSection>
-                    <SettingsSection title="软件更新">
-                        <SettingRow kind="info" label="更新与版本">
-                            <span className="muted-copy" role="status">
-                                {updateMessage}
-                            </span>
-                        </SettingRow>
-                    </SettingsSection>
-                    <JuButton size="compact" variant="outline" loading={checkingUpdate} disabled={installingUpdate}
-                        onClick={() => {
-                            setCheckingUpdate(true);
-                            setUpdateVersion(null);
-                            setUpdateMessage("正在检查更新…");
-                            void checkForUpdates().then((update) => {
-                                setUpdateVersion(update?.version ?? null);
-                                setUpdateMessage(update
-                                    ? `发现新版本 v${update.version}。`
-                                    : "当前已是最新正式版本。");
-                            }).catch((reason: unknown) => {
-                                setUpdateMessage(`检查失败：${String(reason)}`);
-                            }).finally(() => setCheckingUpdate(false));
-                        }}>检查更新</JuButton>
-                    {updateVersion && <JuButton size="compact" loading={installingUpdate} disabled={checkingUpdate}
-                        onClick={() => {
-                            if (!window.confirm(`即将下载并安装 v${updateVersion}，安装前会检查并关闭工具窗口。继续吗？`)) return;
-                            setInstallingUpdate(true);
-                            setUpdateMessage("正在准备下载更新…");
-                            void installUpdate(updateVersion).catch((reason: unknown) => {
-                                setUpdateMessage(`更新未完成：${String(reason)}`);
-                            }).finally(() => setInstallingUpdate(false));
-                        }}>下载并安装</JuButton>}
                     <SettingsSection title="故障排查">
-                        <SettingRow kind="info" label="应用日志">
-                            <JuButton size="compact" variant="ghost" onClick={() => {
-                                void openLogDirectory().catch((reason: unknown) => setError(String(reason)));
-                            }}>打开日志目录</JuButton>
+                        <SettingRow kind="toggle" label="开启调试日志">
+                            <ToolSwitch label="开启调试日志" checked={settings.debugLogging}
+                                onChange={(value) => update("debugLogging", value)} />
                         </SettingRow>
+                        <PathRow path={logDirectory} label="应用日志" onOpen={openLogDirectory} />
                     </SettingsSection>
                 </>
             );
@@ -860,6 +904,7 @@ export function SettingsPage({
                                 {error}
                             </p>
                         )}
+                        {info && page === "storage" && <p className="settings-description" role="status">{info}</p>}
                         {renderPage()}
                     </main>
                 </div>
@@ -974,10 +1019,14 @@ function ToolSwitch({
 
 function PathRow({
     path,
+    label,
+    onOpen,
     editable = false,
     onChange,
 }: {
     path: string;
+    label?: string;
+    onOpen?: () => Promise<void>;
     editable?: boolean;
     onChange?: (path: string) => void;
 }) {
@@ -986,7 +1035,7 @@ function PathRow({
         <>
         <div className="setting-row setting-row--path">
             <div className="setting-label path-label">
-                <span className="path-name">{editable ? "根目录" : "数据目录"}</span>
+                <span className="path-name">{label ?? (editable ? "根目录" : "数据目录")}</span>
                 <span className="path-value" title={path}>{path}</span>
             </div>
             <div className="setting-control">
@@ -996,7 +1045,7 @@ function PathRow({
                     disabled={!path}
                     onClick={() => {
                         setError("");
-                        void openDataDirectory(path).catch((reason: unknown) => setError(String(reason)));
+                        void (onOpen ? onOpen() : openDataDirectory(path)).catch((reason: unknown) => setError(String(reason)));
                     }}
                 >
                     <Folder size={19} strokeWidth={1.8} aria-hidden="true" />
@@ -1177,29 +1226,15 @@ function ShortcutRow({
 }
 
 function TotoReminderMinutes({
+    minutes,
     onSaved,
 }: {
+    minutes: string;
     onSaved: (minutes: number) => void;
 }) {
-    const [value, setValue] = useState("5");
+    const [value, setValue] = useState(minutes);
     const [error, setError] = useState("");
-    const savedValue = useRef("5");
-    useEffect(() => {
-        let active = true;
-        void loadTotoDefaultRemindMinutes()
-            .then((minutes) => {
-                if (active) {
-                    savedValue.current = String(minutes);
-                    setValue(String(minutes));
-                }
-            })
-            .catch((reason: unknown) => {
-                if (active) setError(String(reason));
-            });
-        return () => {
-            active = false;
-        };
-    }, []);
+    const savedValue = useRef(minutes);
     const save = async () => {
         try {
             await saveTotoDefaultRemindMinutes(Number(value));

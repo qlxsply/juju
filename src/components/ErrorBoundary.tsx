@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 interface ErrorBoundaryProps {
     children: ReactNode;
@@ -20,6 +21,10 @@ export class ErrorBoundary extends Component<
 
     componentDidCatch(error: Error, info: ErrorInfo) {
         console.error("juju UI render error", error, info.componentStack);
+        if (isTauri()) void invoke("log_frontend_error", {
+            message: error.message,
+            stack: `${error.stack ?? ""}\n${info.componentStack ?? ""}`,
+        }).catch((reason: unknown) => console.error("无法记录前端错误", reason));
     }
 
     render() {

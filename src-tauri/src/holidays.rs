@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::collections::HashSet;
-use std::fs;
+use crate::file_io as fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
@@ -24,16 +24,8 @@ fn directory(app: &AppHandle) -> Result<PathBuf, String> {
 fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
     let parent = path.parent().ok_or("无效数据路径")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let temporary = path.with_extension("json.tmp");
-    let result = (|| {
-        let contents = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
-        fs::write(&temporary, contents).map_err(|e| e.to_string())?;
-        fs::rename(&temporary, path).map_err(|e| e.to_string())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
+    let contents = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+    fs::write_atomic(path, contents).map_err(|e| e.to_string())
 }
 
 fn load_overrides(dir: &Path) -> Result<BTreeMap<String, Override>, String> {
@@ -89,6 +81,7 @@ fn mark_dirty(dir: &Path) -> Result<(), String> {
 fn rebuild(dir: &Path) -> Result<BTreeMap<String, DayInfo>, String> {
     let index = build_index(&announcements(dir)?, &load_overrides(dir)?)?;
     write_json(&dir.join("index.json"), &index)?;
+    log::debug!("缓存更新 名称=节假日索引 路径={} 内容={index:?}", dir.display());
     match fs::remove_file(dir.join("index-dirty.json")) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -98,7 +91,8 @@ fn rebuild(dir: &Path) -> Result<BTreeMap<String, DayInfo>, String> {
 }
 
 fn current_index(dir: &Path) -> Result<BTreeMap<String, DayInfo>, String> {
-    if dir.join("index-dirty.json").exists() || !dir.join("index.json").exists() {
+    if fs::exists(dir.join("index-dirty.json")) || !fs::exists(dir.join("index.json")) {
+        log::debug!("缓存失效 名称=节假日索引 路径={} 原因=标记或缺失", dir.display());
         return rebuild(dir);
     }
     let cached: BTreeMap<String, DayInfo> = match fs::read_to_string(dir.join("index.json")) {
@@ -112,9 +106,11 @@ fn current_index(dir: &Path) -> Result<BTreeMap<String, DayInfo>, String> {
     // Never use stale official or manual entries merely because the cache parses.
     let actual = build_index(&announcements(dir)?, &load_overrides(dir)?)?;
     if cached != actual {
+        log::debug!("缓存失效 名称=节假日索引 路径={} 原因=源数据变化", dir.display());
         mark_dirty(dir)?;
         return rebuild(dir);
     }
+    log::debug!("缓存命中 名称=节假日索引 路径={} 内容={cached:?}", dir.display());
     Ok(cached)
 }
 
@@ -148,7 +144,9 @@ pub fn holiday_snapshot(
     let index = if manual_error.is_some() {
         // Do not overwrite a previously valid index with incomplete manual data.
         // If the file is repaired later, the next read must rebuild the index.
-        let _ = mark_dirty(&dir);
+        if let Err(error) = mark_dirty(&dir) {
+            log::error!("节假日索引标记失败：{error}");
+        }
         build_index(&announcements(&dir)?, &BTreeMap::new())?
     } else {
         current_index(&dir)?
@@ -182,17 +180,21 @@ pub fn holiday_set_overrides(
     let dir = directory(&app)?;
     let _guard = STORAGE_LOCK.lock().map_err(|e| e.to_string())?;
     let mut overrides = load_overrides(&dir)?;
+    let before = overrides.clone();
     mark_dirty(&dir)?;
-    for date in dates {
+    log::debug!("节假日设置 日期={dates:?} 调整={}", serde_json::to_string(&adjustment).unwrap_or_default());
+    for date in &dates {
         if let Some(value) = &adjustment {
-            overrides.insert(date, value.clone());
+            overrides.insert(date.clone(), value.clone());
         } else {
-            overrides.remove(&date);
+            overrides.remove(date);
         }
     }
     let write = write_json(&dir.join("overrides.json"), &overrides);
     let rebuilt = rebuild(&dir);
-    write.and(rebuilt.map(|_| ()))
+    write.and(rebuilt.map(|_| ()))?;
+    crate::logging::settings_changes("holidays.overrides", &serde_json::to_value(before).unwrap_or_default(), &serde_json::to_value(overrides).unwrap_or_default());
+    Ok(())
 }
 
 /// Resolve a civil date using manual overrides, cached announcements, and the
@@ -210,7 +212,7 @@ pub(crate) fn is_workday_in_directory(dir: &Path, date: &str) -> Result<bool, St
     Ok(!resolve_day(date, &current_index(dir)?)?.is_off_day)
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToggleSelection {
     date: String,
@@ -227,6 +229,8 @@ fn toggle_overrides(
         return Err("请选择要调整的日期".into());
     }
     let mut overrides = load_overrides(dir)?;
+    let before = overrides.clone();
+    log::debug!("节假日调整 选择={selections:?} 原状态={expected_is_off_day} 备注={remark:?}");
     let index = build_index(&announcements(dir)?, &overrides)?;
     let mut seen = HashSet::new();
     for selected in selections {
@@ -254,6 +258,7 @@ fn toggle_overrides(
     }
     mark_dirty(dir)?;
     write_json(&dir.join("overrides.json"), &overrides)?;
+    crate::logging::settings_changes("holidays.overrides", &serde_json::to_value(before).unwrap_or_default(), &serde_json::to_value(&overrides).unwrap_or_default());
     rebuild(dir).map_err(|e| format!("调整已保存，但索引更新失败：{e}"))?;
     Ok(())
 }
@@ -383,7 +388,9 @@ pub fn start_background(app: &AppHandle) {
         loop {
             let today = chrono::Local::now().date_naive();
             for year in automatic_years(today) {
-                let _ = fetch_year(&app, year, true).await;
+                if let Err(error) = fetch_year(&app, year, true).await {
+                    log::error!("后台获取节假日公告失败 年份={year}: {error}");
+                }
             }
             tokio::time::sleep(Duration::from_secs(30 * 60)).await;
         }

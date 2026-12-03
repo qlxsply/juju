@@ -49,13 +49,20 @@ impl TaskScheduler {
         let tasks = Arc::clone(&self.tasks);
         let handle = tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(delay_ms.max(100))).await;
-            let _ = app
+            if let Err(error) = app
                 .notification()
                 .builder()
                 .title("juju 后台任务")
                 .body("演示任务已到期。")
-                .show();
-            let _ = app.emit("scheduler:task-fired", task_id.clone());
+                .show() {
+                log::error!("演示任务通知失败 ID={task_id}: {error}");
+            } else {
+                log::info!("提醒展示 类型=后台任务 名称=演示任务 ID={task_id}");
+                log::debug!("提醒详情 标题=juju 后台任务 内容=演示任务已到期。");
+            }
+            if let Err(error) = app.emit("scheduler:task-fired", task_id.clone()) {
+                log::error!("演示任务事件发送失败 ID={task_id}: {error}");
+            }
             if let Ok(mut tasks) = tasks.lock() {
                 tasks.remove(&task_id);
             }

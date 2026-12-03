@@ -1,13 +1,19 @@
 import { enable, disable } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
+import { invoke } from "./invoke";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { getVersion } from "@tauri-apps/api/app";
 import { parseTotoQuickEntry } from "./toto-quick-entry";
 import { toolCloseCoordinator } from "./tool-close";
 import jsonIcon from "../assets/icons/json/64x64.png";
 import totoIcon from "../assets/icons/toto/64x64.png";
 import designIcon from "../assets/icons/design/64x64.png";
+import packageJson from "../../package.json";
+
+export const JSON_WINDOW_WIDTH = 1200;
+export const JSON_WINDOW_HEIGHT = 760;
 
 export interface AppSettings {
     startAtLogin: boolean;
@@ -18,6 +24,8 @@ export interface AppSettings {
     dataRoot: string;
     pendingDataRoot: string | null;
     showToolNotifications: boolean;
+    autoCheckUpdates: boolean;
+    debugLogging: boolean;
     returnToLauncherOnToolClose: boolean;
     launcherTimeoutMilliseconds: number;
     leaderShortcut: string;
@@ -78,6 +86,8 @@ export const defaultAppSettings: AppSettings = {
     dataRoot: "",
     pendingDataRoot: null,
     showToolNotifications: true,
+    autoCheckUpdates: true,
+    debugLogging: false,
     returnToLauncherOnToolClose: false,
     launcherTimeoutMilliseconds: 2000,
     leaderShortcut: "Ctrl+Alt+Space",
@@ -132,6 +142,10 @@ export async function saveAppSettings(settings: AppSettings): Promise<void> {
     } else {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings, null, 2));
     }
+}
+
+export async function loadSettingsPageSettings(): Promise<AppSettings> {
+    return isTauri() ? invoke<AppSettings>("load_settings_page_settings") : loadAppSettings();
 }
 
 export async function setToolEnabled(id: string, enabled: boolean): Promise<AppSettings> {
@@ -467,9 +481,38 @@ export async function closeCurrentToolWindow(): Promise<void> {
     await invoke("close_window_command", { label: current.label });
 }
 
+export async function refreshJsonDocuments(): Promise<JsonDocument[]> {
+    if (isTauri()) return invoke<JsonDocument[]>("refresh_json_documents");
+    return listJsonDocuments();
+}
+
 export async function openLogDirectory(): Promise<void> {
     if (!isTauri()) throw new Error("当前环境无法打开日志目录。");
     await invoke("open_log_directory");
+}
+
+export async function getLogDirectory(): Promise<string> {
+    return isTauri() ? invoke<string>("log_directory_path") : "";
+}
+
+export async function getAppVersion(): Promise<string> {
+    return isTauri() ? getVersion() : packageJson.version;
+}
+
+export async function notifyIssue(message: string): Promise<void> {
+    if (isTauri()) await invoke("notify_issue", { message });
+    else console.error(message);
+}
+
+export interface UpdateStatus {
+    checking: boolean;
+    checked: boolean;
+    version: string | null;
+    latestVersion: string | null;
+}
+
+export async function getUpdateStatus(): Promise<UpdateStatus> {
+    return isTauri() ? invoke<UpdateStatus>("get_update_status") : { checking: false, checked: false, version: null, latestVersion: null };
 }
 
 export async function checkForUpdates(): Promise<{ version: string } | null> {
@@ -483,11 +526,14 @@ export async function installUpdate(version: string): Promise<void> {
 }
 
 async function openTauriWindow(label: string, url: string, title: string) {
+    const toolId = label === "toto" ? "toto" : label.startsWith("tool-") ? label.slice(5) : null;
+    const cacheReloaded = toolId ? await invoke<boolean>("prepare_tool_window", { id: toolId }) : false;
     const jsonSettings = label === "tool-json"
         ? (await loadAppSettings()).toolSettings.json ?? {}
         : undefined;
     const existing = await WebviewWindow.getByLabel(label);
     if (existing) {
+        if (cacheReloaded && label === "tool-json") await existing.emitTo({ kind: "Window", label }, "app:json-cache-refreshed");
         await existing.show();
         await existing.unminimize();
         await existing.setFocus();
@@ -505,12 +551,13 @@ async function openTauriWindow(label: string, url: string, title: string) {
     const webviewWindow = new WebviewWindow(label, {
         url,
         title,
-        width: rememberedPosition?.width ?? (label === "settings" ? 860 : label === "toto-history" ? TOTO_HISTORY_WIDTH : label === "toto" ? TOTO_WINDOW_WIDTH : label === "tool-json" ? 1200 : label === "tool-design-system" ? 1180 : label === "toto-reminder" ? 520 : 640),
-        height: rememberedPosition?.height ?? (label === "settings" ? 590 : label === "toto-history" ? TOTO_HISTORY_HEIGHT : label === "toto" ? totoHeight : label === "tool-json" ? 760 : label === "tool-design-system" ? 820 : label === "toto-reminder" ? 320 : 440),
-        minWidth: label === "settings" ? 670 : label === "toto-history" || label === "toto" ? 1200 : label === "tool-json" ? 900 : label === "tool-design-system" ? 960 : label === "toto-reminder" ? 360 : 560,
+        width: label === "tool-json" ? Math.max(JSON_WINDOW_WIDTH, rememberedPosition?.width ?? JSON_WINDOW_WIDTH) : rememberedPosition?.width ?? (label === "settings" ? 860 : label === "toto-history" ? TOTO_HISTORY_WIDTH : label === "toto" ? TOTO_WINDOW_WIDTH : label === "tool-design-system" ? 1180 : label === "toto-reminder" ? 520 : 640),
+        height: rememberedPosition?.height ?? (label === "settings" ? 590 : label === "toto-history" ? TOTO_HISTORY_HEIGHT : label === "toto" ? totoHeight : label === "tool-json" ? JSON_WINDOW_HEIGHT : label === "tool-design-system" ? 820 : label === "toto-reminder" ? 320 : 440),
+        minWidth: label === "settings" ? 670 : label === "tool-json" ? JSON_WINDOW_WIDTH : label === "toto-history" || label === "toto" ? 1200 : label === "tool-design-system" ? 960 : label === "toto-reminder" ? 360 : 560,
         minHeight: label === "settings" ? 470 : label === "toto-history" ? 425 : label === "toto" ? 420 : label === "tool-json" ? 600 : label === "tool-design-system" ? 640 : label === "toto-reminder" ? 240 : 360,
         center: !rememberedPosition,
         visible: false,
+        maximized: rememberedPosition?.maximized ?? (jsonSettings?.openMaximized === true),
         x: rememberedPosition?.x,
         y: rememberedPosition?.y,
         resizable: label !== "toto" && label !== "toto-history" && label !== "toto-reminder",
@@ -534,10 +581,9 @@ async function openTauriWindow(label: string, url: string, title: string) {
         await webviewWindow.onCloseRequested((event) => {
             event.preventDefault();
             // The child owns its guard and must decide whether closing is safe.
-            void webviewWindow.emit("app:request-tool-window-close").catch((reason: unknown) => console.error(reason));
+            void webviewWindow.emitTo({ kind: "Window", label }, "app:request-tool-window-close").catch((reason: unknown) => console.error(reason));
         });
     }
-    if (rememberedPosition?.maximized || (!rememberedPosition && jsonSettings?.openMaximized === true)) await webviewWindow.maximize();
     await webviewWindow.show();
     await webviewWindow.unminimize();
     await webviewWindow.setFocus();
@@ -811,6 +857,12 @@ export async function loadTotoSettings(): Promise<TotoToolSettings> {
     } catch {
         return defaultTotoToolSettings;
     }
+}
+
+export async function loadTotoSettingsForSettings(): Promise<TotoToolSettings> {
+    return isTauri()
+        ? { ...defaultTotoToolSettings, ...(await invoke<TotoToolSettings>("load_toto_settings_for_settings")) }
+        : loadTotoSettings();
 }
 
 export async function saveTotoSettings(

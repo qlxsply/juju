@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSPrope
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./services/invoke";
 import { useWindowEscape } from "./hooks/useWindowEscape";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Temporal } from "@js-temporal/polyfill";
@@ -67,7 +67,7 @@ import { totoPlanLevel } from "./components/tools/toto-plan-time";
 import { useWindowDrag } from "./hooks/useWindowDrag";
 import {
     chooseDataRoot,
-    checkForUpdates,
+    notifyIssue,
     isTauri,
     hideMainWindow,
     loadAppSettings,
@@ -99,6 +99,10 @@ const JsonToolWindow = lazy(() =>
         default: module.JsonToolWindow,
     })),
 );
+
+function reportIssue(message: string) {
+    void notifyIssue(message).catch((error: unknown) => console.error(message, error));
+}
 
 interface DemoRow {
     name: string;
@@ -183,32 +187,10 @@ function AppContent() {
         }
         return "launcher";
     });
-    const [notice, setNotice] = useState("");
     const [settingsWindowOpen, setSettingsWindowOpen] = useState(false);
     const closingRef = useRef(false);
     const [appSettings, setAppSettings] =
         useState<AppSettings>(defaultAppSettings);
-
-    useEffect(() => {
-        if (!isTauri() || nativeLabel !== "main") return;
-        let active = true;
-        let checking = false;
-        const check = () => {
-            if (checking) return;
-            const lastCheck = Number(localStorage.getItem("juju-last-update-check") ?? 0);
-            if (Number.isFinite(lastCheck) && Date.now() - lastCheck < 24 * 60 * 60 * 1000) return;
-            checking = true;
-            void checkForUpdates().then((update) => {
-                if (!active) return;
-                localStorage.setItem("juju-last-update-check", String(Date.now()));
-                if (update) setNotice((previous) => previous || `发现新版本 v${update.version}，请在“更新与版本”中查看。`);
-            }).catch((error: unknown) => console.warn("自动检查更新失败：", error))
-                .finally(() => { checking = false; });
-        };
-        const timer = window.setTimeout(check, 5000);
-        const interval = window.setInterval(check, 60 * 60 * 1000);
-        return () => { active = false; window.clearTimeout(timer); window.clearInterval(interval); };
-    }, [nativeLabel]);
 
     useEffect(() => {
         if (!isTauri()) return;
@@ -235,7 +217,9 @@ function AppContent() {
             if (nativeLabel === "main" || nativeLabel === "settings") document.documentElement.inert = true;
         }).then(track);
         void window.listen("app:request-tool-window-close", () => {
-            if (!closingRef.current) void closeCurrentToolWindow().catch((error: unknown) => console.error("无法关闭工具窗口：", error));
+            if ((nativeLabel === "toto" || nativeLabel.startsWith("tool-")) && !closingRef.current) {
+                void closeCurrentToolWindow().catch((error: unknown) => console.error("无法关闭工具窗口：", error));
+            }
         }).then(track);
         void window.listen("app:exit-check-cancelled", () => { closingRef.current = false; document.documentElement.inert = false; }).then(track);
         return () => { active = false; stops.forEach((stop) => stop()); document.documentElement.inert = false; };
@@ -250,7 +234,7 @@ function AppContent() {
             if (tool === "toto") await openTotoToolWindow();
             else await openToolWindow(tool, title ?? tool);
         } catch (reason) {
-            setNotice(`无法打开 ${toolId}：${String(reason)}`);
+            reportIssue(`无法打开 ${toolId}：${String(reason)}`);
             if (isTauri()) await showMainWindow().catch(() => undefined);
         }
     }, [appSettings.toolEnabled]);
@@ -265,7 +249,7 @@ function AppContent() {
                 }
             })
             .catch((error: unknown) => {
-                if (active) setNotice(`读取应用设置失败：${String(error)}`);
+                if (active) reportIssue(`读取应用设置失败：${String(error)}`);
             });
         return () => {
             active = false;
@@ -337,7 +321,7 @@ function AppContent() {
                 else unlisten();
             });
             void listen<string>("app:storage-error", (event) => {
-                setNotice(`无法应用新的数据目录：${event.payload}`);
+                if (nativeLabel === "main") reportIssue(`无法应用新的数据目录：${event.payload}`);
             }).then((unlisten) => {
                 if (active) unlistenStorageError = unlisten;
                 else unlisten();
@@ -350,7 +334,7 @@ function AppContent() {
                         {
                             setSettingsWindowOpen(false);
                             window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: false }));
-                            setNotice(`无法打开设置窗口：${String(error)}`);
+                            reportIssue(`无法打开设置窗口：${String(error)}`);
                         },
                     );
                 }).then((unlisten) => {
@@ -381,7 +365,7 @@ function AppContent() {
             unlistenOpenSettings?.();
             unlistenSettingsClosed?.();
         };
-    }, [launchTool, view]);
+    }, [launchTool, nativeLabel, view]);
 
     if (view === "tool") return <DemoToolWindow />;
     if (view === "tool:json") return <Suspense fallback={<div className="tool-loading">正在加载 JSON 编辑器…</div>}><JsonToolWindow settings={appSettings} /></Suspense>;
@@ -400,14 +384,13 @@ function AppContent() {
                 onBack={() => {
                     if (nativeLabel === "settings") {
                         void closeCurrentToolWindow().catch((error: unknown) =>
-                            setNotice(`无法关闭设置窗口：${String(error)}`),
+                            reportIssue(`无法关闭设置窗口：${String(error)}`),
                         );
                     } else {
                         setView("launcher");
                     }
                 }}
                 onSettingsChanged={setAppSettings}
-                onMessage={setNotice}
             />
         );
     }
@@ -416,7 +399,6 @@ function AppContent() {
         <>
           <Launcher
               settings={appSettings}
-              notice={notice}
               suppressAutoHide={settingsWindowOpen}
               onOpenSettings={() => {
                 if (isTauri()) {
@@ -426,7 +408,7 @@ function AppContent() {
                         {
                             setSettingsWindowOpen(false);
                             window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: false }));
-                            setNotice(`无法打开设置窗口：${String(error)}`);
+                            reportIssue(`无法打开设置窗口：${String(error)}`);
                         },
                     );
                 } else {
@@ -434,7 +416,6 @@ function AppContent() {
                 }
             }}
               onSelectTool={launchTool}
-              onDismissNotice={() => setNotice("")}
           />
         </>
     );
@@ -985,18 +966,14 @@ function DesignSystemShowcase() {
 
 function Launcher({
     settings,
-    notice,
     suppressAutoHide,
     onOpenSettings,
     onSelectTool,
-    onDismissNotice,
 }: {
     settings: AppSettings;
-    notice: string;
     suppressAutoHide: boolean;
     onOpenSettings: () => void;
     onSelectTool: (toolId: string) => void;
-    onDismissNotice: () => void;
 }) {
     const toolRows = orderedTools(settings.toolOrder ?? []).filter((tool) => settings.toolEnabled?.[tool.id] !== false).map((tool) => ({
         ...tool,
@@ -1131,18 +1108,6 @@ function Launcher({
                     ))}
                 </div>
             </main>
-            {notice && (
-                <div className="launcher-notice" role="status">
-                    <JuToast>{notice}</JuToast>
-                    <JuButton
-                        size="compact"
-                        variant="ghost"
-                        onClick={onDismissNotice}
-                    >
-                        关闭
-                    </JuButton>
-                </div>
-            )}
         </div>
     );
 }

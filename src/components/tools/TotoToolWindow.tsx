@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ClipboardList, Plus, RefreshCw, Settings2, X } from "lucide-react";
 import totoIcon from "../../assets/icons/toto/64x64.png";
@@ -101,6 +102,16 @@ export function TotoToolWindow() {
         } catch (reason) {
             setError(`读取 Toto 数据失败：${String(reason)}`);
         }
+    }, []);
+
+    useEffect(() => {
+        if (!isTauri()) return;
+        let active = true;
+        let unlisten: (() => void) | undefined;
+        void listen<TotoToolSettings>("toto:settings-changed", ({ payload }) => {
+            setToolSettings({ ...defaultTotoToolSettings, ...payload });
+        }).then((stop) => { if (active) unlisten = stop; else stop(); });
+        return () => { active = false; unlisten?.(); };
     }, []);
 
     useEffect(() => {

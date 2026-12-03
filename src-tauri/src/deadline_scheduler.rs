@@ -73,13 +73,14 @@ impl DeadlineScheduler {
             .ok_or("定时调度器版本溢出。")?;
         let generation = queue.generation;
         let key = (namespace.to_owned(), id.to_owned());
-        queue.tasks.insert(
+        let replaced = queue.tasks.insert(
             key.clone(),
             Task {
                 generation,
                 callback: Arc::new(callback),
             },
         );
+        log::debug!("调度缓存写入 命名空间={namespace} ID={id} 时间={at} 替换={}", replaced.is_some());
         queue.heap.push(Reverse(Deadline {
             at,
             generation,
@@ -96,6 +97,7 @@ impl DeadlineScheduler {
             .tasks
             .remove(&(namespace.to_owned(), id.to_owned()))
             .is_some();
+        log::debug!("调度缓存删除 命名空间={namespace} ID={id} 存在={removed}");
         wake.notify_one();
         Ok(removed)
     }
@@ -108,6 +110,7 @@ impl DeadlineScheduler {
         let before = queue.tasks.len();
         queue.tasks.retain(|(owner, _), _| owner != namespace);
         let removed = before - queue.tasks.len();
+        log::debug!("调度缓存批量删除 命名空间={namespace} 数量={removed}");
         wake.notify_one();
         Ok(removed)
     }
@@ -134,7 +137,7 @@ mod tests {
 
 fn run(shared: Arc<(Mutex<Queue>, Condvar)>) {
     let (lock, wake) = &*shared;
-    let Ok(mut queue) = lock.lock() else { return };
+    let Ok(mut queue) = lock.lock() else { log::error!("定时调度线程获取锁失败"); return };
     loop {
         if queue.shutdown {
             return;
@@ -145,6 +148,7 @@ fn run(shared: Arc<(Mutex<Queue>, Condvar)>) {
             if delay <= chrono::Duration::zero() {
                 let Reverse(entry) = queue.heap.pop().expect("peeked deadline");
                 if let Some(task) = queue.tasks.remove(&entry.key) {
+                    log::debug!("调度缓存到期 命名空间={} ID={} 时间={}", entry.key.0, entry.key.1, entry.at);
                     // A slow or panicking callback must not block the scheduler.
                     thread::spawn(move || (task.callback)(entry.key.1));
                 }
@@ -156,11 +160,12 @@ fn run(shared: Arc<(Mutex<Queue>, Condvar)>) {
                 .unwrap_or(Duration::from_secs(30))
                 .min(Duration::from_secs(30));
             let Ok((next, _)) = wake.wait_timeout(queue, timeout) else {
+                log::error!("定时调度线程等待失败");
                 return;
             };
             queue = next;
         } else {
-            let Ok(next) = wake.wait(queue) else { return };
+            let Ok(next) = wake.wait(queue) else { log::error!("定时调度线程等待失败"); return };
             queue = next;
         }
     }
