@@ -178,7 +178,7 @@ export async function setStartAtLogin(enabled: boolean): Promise<void> {
 }
 
 export async function hideMainWindow(): Promise<void> {
-    if (isTauri()) await invoke("hide_main_window");
+    if (isTauri()) await invoke("hide_main_window", { instance: new URLSearchParams(window.location.search).get("instance") });
 }
 
 export async function showMainWindow(): Promise<void> {
@@ -239,17 +239,7 @@ export const defaultTotoToolSettings: TotoToolSettings = {
 
 export async function openSettingsWindow(section?: string): Promise<void> {
     if (isTauri()) {
-        const existing = await WebviewWindow.getByLabel("settings");
-        if (existing) {
-            await existing.show();
-            await existing.setFocus();
-            if (section) await invoke("navigate_settings_window", { section });
-            return;
-        }
-        const url = section
-            ? `/?window=settings&section=${encodeURIComponent(section)}`
-            : "/?window=settings";
-        await openTauriWindow("settings", url, "JuJu 设置");
+        await invoke("open_settings_window_command", { section: section ?? null });
     } else {
         const query = section ? `&section=${encodeURIComponent(section)}` : "";
         window.open(`/?window=settings${query}`, "juju-settings", "width=860,height=590");
@@ -423,7 +413,7 @@ export async function openDemoToolWindow(): Promise<void> {
 
 export async function openTotoToolWindow(): Promise<void> {
     if (isTauri()) {
-        await openTauriWindow("toto", "/?tool=toto", "ToTo 日程");
+        await invoke("open_registered_tool_window", { id: "toto" });
     } else {
         window.open("/?tool=toto", "juju-toto", `width=${TOTO_WINDOW_WIDTH},height=${TOTO_WINDOW_HEIGHT}`);
     }
@@ -431,42 +421,17 @@ export async function openTotoToolWindow(): Promise<void> {
 
 export async function openTotoHistoryWindow(): Promise<void> {
     if (isTauri()) {
-        await openTauriWindow(
-            "toto-history",
-            "/?tool=toto-history",
-            "ToTo 历史事项",
-        );
+        await invoke("open_registered_tool_window", { id: "toto-history" });
     } else {
         window.open("/?tool=toto-history", "juju-toto-history", `width=${TOTO_HISTORY_WIDTH},height=${TOTO_HISTORY_HEIGHT}`);
     }
 }
 
-export async function openTotoReminderWindow(content: string): Promise<void> {
-    if (!isTauri()) return;
-    const existing = await WebviewWindow.getByLabel("toto-reminder");
-    if (existing) {
-        await existing.emit("toto:reminder-update", content);
-        await existing.show();
-        await existing.setFocus();
-        return;
-    }
-    await openTauriWindow(
-        "toto-reminder",
-        `/?window=toto-reminder&content=${encodeURIComponent(content)}`,
-        "Toto 提醒",
-    );
-}
-
 export async function openToolWindow(
     toolId: string,
-    title: string,
 ): Promise<void> {
     if (isTauri()) {
-        await openTauriWindow(
-            `tool-${toolId}`,
-            `/?tool=${encodeURIComponent(toolId)}`,
-            title,
-        );
+        await invoke("open_registered_tool_window", { id: toolId });
     } else {
         window.open(
             `/?tool=${encodeURIComponent(toolId)}`,
@@ -483,7 +448,8 @@ export async function closeCurrentToolWindow(): Promise<void> {
         return;
     }
     const current = getCurrentWindow();
-    await invoke("close_window_command", { label: current.label });
+    const instance = new URLSearchParams(window.location.search).get("instance");
+    await invoke("close_window_command", { label: current.label, instance });
 }
 
 export async function refreshJsonDocuments(): Promise<JsonDocument[]> {

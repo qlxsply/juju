@@ -6,6 +6,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { JuButton, JuText } from "../ju";
 import { closeCurrentToolWindow, loadTotoItems, type TotoItem } from "../../services/desktop";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
+import { windowReadiness } from "../../services/window-readiness";
+import { toolCloseCoordinator } from "../../services/tool-close";
 
 export function TotoReminderWindow() {
     const id = new URLSearchParams(window.location.search).get("id") ?? "";
@@ -15,6 +17,8 @@ export function TotoReminderWindow() {
     const busyRef = useRef(false);
     const resolvedRef = useRef(false);
     const startWindowDrag = useWindowDrag();
+    useEffect(() => toolCloseCoordinator.register("toto-reminder", (reason) =>
+        reason === "window" || !busyRef.current), []);
 
     const refresh = useCallback(async () => {
         try {
@@ -27,6 +31,7 @@ export function TotoReminderWindow() {
 
     useEffect(() => {
         let disposed = false;
+        let unmark: (() => void) | undefined;
         if (!isTauri()) {
             void loadTotoItems().then((items) => {
                 if (!disposed) setItem(items.find((entry) => entry.id === id) ?? null);
@@ -37,11 +42,12 @@ export function TotoReminderWindow() {
             if (disposed) unlisten();
             else {
                 stop = unlisten;
+                unmark = windowReadiness.mark("reminder-updates");
                 void refresh();
             }
         });
         let stop: (() => void) | undefined;
-        return () => { disposed = true; stop?.(); };
+        return () => { disposed = true; unmark?.(); stop?.(); };
     }, [id, refresh]);
 
     const resolve = useCallback(async (snooze: boolean) => {
@@ -61,19 +67,25 @@ export function TotoReminderWindow() {
         }
     }, [id, item]);
 
+    const resolveRef = useRef(resolve);
+    useEffect(() => { resolveRef.current = resolve; }, [resolve]);
+
     useEffect(() => {
         if (!isTauri()) return;
         let disposed = false;
         let stop: (() => void) | undefined;
-        void getCurrentWindow().onCloseRequested((event) => {
-            event.preventDefault();
-            void resolve(false);
+        let unmark: (() => void) | undefined;
+        void getCurrentWindow().listen("app:request-reminder-close", () => {
+            void resolveRef.current(false);
         }).then((unlisten) => {
             if (disposed) unlisten();
-            else stop = unlisten;
+            else {
+                stop = unlisten;
+                unmark = windowReadiness.mark("reminder-close");
+            }
         });
-        return () => { disposed = true; stop?.(); };
-    }, [resolve]);
+        return () => { disposed = true; unmark?.(); stop?.(); };
+    }, []);
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {

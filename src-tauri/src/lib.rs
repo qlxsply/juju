@@ -12,17 +12,23 @@ mod tool_execution;
 mod logging;
 mod tool_registry;
 mod update_check;
+mod window_ready;
+mod window_operations;
+mod tray_open_gate;
+// The model is introduced separately before production window paths migrate.
+#[allow(dead_code)]
+mod window_lifecycle;
 
 use chrono::{Local, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Utc};
 use deadline_scheduler::DeadlineScheduler;
 use scheduler::TaskScheduler;
 use serde::{Deserialize, Serialize};
 use settings::AppSettings;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalPosition, Manager, PhysicalPosition, Position, State, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalPosition, Manager, Position, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use toto::{TotoHistoryItem, TotoHoliday, TotoItem};
@@ -45,25 +51,23 @@ struct WindowPositionStore(Arc<Mutex<HashMap<String, WindowPosition>>>);
 static TOTO_SYNC_LOCK: Mutex<()> = Mutex::new(());
 static DAILY_REVIEW_LOCK: Mutex<()> = Mutex::new(());
 static SETTINGS_TRANSACTION_LOCK: Mutex<()> = Mutex::new(());
-static TRAY_MENU_LOCK: Mutex<()> = Mutex::new(());
-static MAIN_WINDOW_LOCK: Mutex<()> = Mutex::new(());
-static PENDING_TOOL_LAUNCHES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 #[derive(Default)]
-struct ReminderWindows(Mutex<HashMap<String, usize>>);
+struct ReminderWindows(Mutex<HashMap<String, (usize, String)>>);
 
 #[tauri::command]
 fn complete_tool_close_check(
     window: tauri::WebviewWindow,
     state: State<'_, tool_close::ToolCloseChecks>,
     request_id: String,
+    instance: Option<String>,
     allowed: bool,
 ) -> Result<(), String> {
-    state.respond(&request_id, window.label(), allowed)
+    state.respond(&request_id, window.label(), instance.as_deref(), allowed)
 }
 
-fn next_reminder_slot(slots: &HashMap<String, usize>) -> usize {
+fn next_reminder_slot(slots: &HashMap<String, (usize, String)>) -> usize {
     (0..4)
-        .find(|index| !slots.values().any(|value| value == index))
+        .find(|index| !slots.values().any(|(value, _)| value == index))
         .unwrap_or(3)
 }
 
@@ -73,28 +77,36 @@ fn toto_window_icon() -> Result<tauri::image::Image<'static>, String> {
 }
 
 fn show_toto_reminder(app: &AppHandle, id: &str) -> Result<(), String> {
+    let checks = app.state::<tool_close::ToolCloseChecks>();
+    let _creation = checks.begin_creation()?;
     let id = uuid::Uuid::parse_str(id)
         .map_err(|error| error.to_string())?
         .to_string();
     let label = format!("toto-reminder-{id}");
-    let slots = app.state::<ReminderWindows>();
-    let mut slots = slots.0.lock().map_err(|_| "提醒窗口管理器不可用。")?;
+    let operations = app.state::<window_operations::WindowOperations>();
+    let lock = operations.lock_for(&label).ok_or("提醒窗口未注册。")?;
+    let _lock = lock.lock().map_err(|_| "提醒窗口状态不可用。")?;
+    let slots_store = app.state::<ReminderWindows>();
+    let slots = slots_store.0.lock().map_err(|_| "提醒窗口管理器不可用。")?;
     if app.get_webview_window(&label).is_some() {
-        return Ok(());
+        return if operations.has_instance(&label)? { Ok(()) } else { Err("提醒窗口正在关闭。".into()) };
     }
     let slot = next_reminder_slot(&slots);
+    let instance = uuid::Uuid::new_v4().to_string();
+    drop(slots);
     let main = app.get_webview_window("main");
     let width: f64 = 600.0;
     let height = (width / 1.618_033_988_75).round();
     let mut builder = tauri::WebviewWindowBuilder::new(
         app,
         &label,
-        tauri::WebviewUrl::App(format!("/?window=toto-reminder&id={id}").into()),
+        tauri::WebviewUrl::App(format!("/?window=toto-reminder&id={id}&instance={instance}").into()),
     )
     .title("提醒")
     .inner_size(width, height)
     .resizable(false)
     .decorations(false)
+    .visible(false)
     .icon(toto_window_icon()?)
     .map_err(|error| error.to_string())?;
     if let Some(monitor) = main.and_then(|window| window.current_monitor().ok().flatten()) {
@@ -110,19 +122,32 @@ fn show_toto_reminder(app: &AppHandle, id: &str) -> Result<(), String> {
     } else {
         builder = builder.center();
     }
-    let window = builder.build().map_err(|error| error.to_string())?;
+    slots_store.0.lock().map_err(|_| "提醒窗口管理器不可用。")?
+        .insert(label.clone(), (slot, instance.clone()));
+    let cleanup_app = app.clone();
+    let cleanup_label = label.clone();
+    let cleanup_instance = instance.clone();
+    let result = build_managed_window(app, &label, &instance, || {
+        let window = builder.build().map_err(|error| error.to_string())?;
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                if let Ok(mut slots) = cleanup_app.state::<ReminderWindows>().0.lock() {
+                    if slots.get(&cleanup_label).is_some_and(|(_, current)| current == &cleanup_instance) {
+                        slots.remove(&cleanup_label);
+                    }
+                }
+            }
+        });
+        Ok(window)
+    });
+    if result.is_err() {
+        if let Ok(mut slots) = slots_store.0.lock() {
+            if slots.get(&label).is_some_and(|(_, current)| current == &instance) { slots.remove(&label); }
+        }
+    }
+    result?;
     log::info!("提醒展示 类型=ToTo事项 ID={id}");
     log::debug!("提醒展示 类型=ToTo事项 ID={id} 详情={:?}", toto::load_items(app).map(|items| items.into_iter().find(|item| item.id == id)));
-    slots.insert(label.clone(), slot);
-    drop(slots);
-    let app = app.clone();
-    window.on_window_event(move |event| {
-        if matches!(event, WindowEvent::Destroyed) {
-            if let Ok(mut slots) = app.state::<ReminderWindows>().0.lock() {
-                slots.remove(&label);
-            }
-        }
-    });
     Ok(())
 }
 
@@ -399,17 +424,19 @@ fn dispatch_daily_reviews(app: &AppHandle) {
                 review.kind.replace('_', "-"),
                 review.date
             );
+            let checks = app.state::<tool_close::ToolCloseChecks>();
+            let _creation = checks.begin_creation()?;
+            let operations = app.state::<window_operations::WindowOperations>();
+            let lock = operations.lock_for(&label).ok_or("盘点窗口未注册。")?;
+            let _lock = lock.lock().map_err(|_| "盘点窗口状态不可用。")?;
             if app.get_webview_window(&label).is_none() {
-                tauri::WebviewWindowBuilder::new(
-                    app,
-                    label,
-                    tauri::WebviewUrl::App(
-                        format!(
-                            "/?window=toto-daily-review&kind={}&date={}",
-                            review.kind, review.date
-                        )
-                        .into(),
-                    ),
+                let instance = uuid::Uuid::new_v4().to_string();
+                let builder = tauri::WebviewWindowBuilder::new(
+                    app, &label,
+                    tauri::WebviewUrl::App(format!(
+                        "/?window=toto-daily-review&kind={}&date={}&instance={instance}",
+                        review.kind, review.date
+                    ).into()),
                 )
                 .title(if review.kind == "work_start" {
                     "开始盘点"
@@ -418,12 +445,14 @@ fn dispatch_daily_reviews(app: &AppHandle) {
                 })
                 .inner_size(600.0, 480.0)
                 .center()
+                .visible(false)
                 .icon(toto_window_icon()?)
-                .map_err(|error| error.to_string())?
-                .build()
                 .map_err(|error| error.to_string())?;
+                build_managed_window(app, &label, &instance, || builder.build().map_err(|error| error.to_string()))?;
                 log::info!("提醒展示 类型=ToTo盘点 名称={} 日期={}", review.kind, review.date);
                 log::debug!("提醒展示 详情={review:?}");
+            } else if !operations.has_instance(&label)? {
+                return Err("盘点窗口正在关闭，请稍后重试。".into());
             }
         }
         Ok(!reviews.is_empty())
@@ -592,7 +621,11 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
                     &labels,
                     |label| {
                         let window = app.get_webview_window(label).ok_or_else(|| "窗口已不存在。".to_string())?;
-                        window.destroy().map_err(|error| error.to_string())
+                        window.destroy().map_err(|error| error.to_string())?;
+                        if let Err(error) = app.state::<window_operations::WindowOperations>().clear(label) {
+                            log::error!("无法清理窗口实例 {label}：{error}");
+                        }
+                        Ok(())
                     },
                     |label| {
                         let state = window_states.get(label).ok_or("未记录窗口状态。")?;
@@ -852,6 +885,7 @@ fn shortcuts_match(left: &str, right: &str) -> bool {
 fn should_return_to_launcher_on_close(label: &str, preference: bool) -> bool {
     preference
         && !label.starts_with("toto-reminder-")
+        && !label.starts_with("toto-daily-")
         && !matches!(label, "settings" | "toto-history" | "toto-reminder")
 }
 
@@ -899,16 +933,25 @@ fn sync_tool_shortcuts(
 }
 
 #[tauri::command]
-fn hide_main_window(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("main") {
+async fn hide_main_window(window: tauri::WebviewWindow, instance: String) -> Result<(), String> {
+    if window.label() != "main" { return Err("只能关闭当前主界面。".into()); }
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = window.app_handle().clone();
+        let checks = app.state::<tool_close::ToolCloseChecks>();
+        let _admission = checks.begin_creation()?;
+        let operations = app.state::<window_operations::WindowOperations>();
+        let lock = operations.lock_for("main").ok_or("主界面未注册。")?;
+        let _guard = lock.lock().map_err(|_| "主界面状态不可用。")?;
+        if !operations.is_current("main", &instance)? { return Err("主界面实例已关闭或发生变化。".into()); }
         window.destroy().map_err(|error| error.to_string())?;
-    }
-    Ok(())
+        operations.remove("main", &instance)?;
+        Ok(())
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 async fn show_main_window(app: AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || ensure_main_window(&app, None))
+    tauri::async_runtime::spawn_blocking(move || ensure_main_window(&app))
         .await.map_err(|error| error.to_string())?
 }
 
@@ -948,22 +991,23 @@ fn remember_window_position(
 }
 
 #[tauri::command]
-fn open_settings_window_command(app: AppHandle) -> Result<(), String> {
-    request_settings_window(&app)
+async fn open_settings_window_command(app: AppHandle, section: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || request_settings_window(&app, section.as_deref()))
+        .await.map_err(|error| error.to_string())?
 }
 
-#[tauri::command]
-fn navigate_settings_window(app: AppHandle, section: String) -> Result<(), String> {
-    app.emit_to("settings", "app:navigate-settings", section)
-        .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-fn close_window_command(app: AppHandle, label: String) -> Result<(), String> {
+fn close_window(window: tauri::WebviewWindow, label: String, instance: Option<String>) -> Result<(), String> {
     validate_closable_window_label(&label)?;
-    let window = app
-        .get_webview_window(&label)
-        .ok_or_else(|| format!("窗口不存在：{label}"))?;
+    if window.label() != label { return Err("只能关闭当前窗口。".into()); }
+    let app = window.app_handle().clone();
+    let checks = app.state::<tool_close::ToolCloseChecks>();
+    let _admission = checks.begin_creation()?;
+    let operations = app.state::<window_operations::WindowOperations>();
+    let lock = operations.lock_for(&label);
+    let _guard = lock.as_ref().map(|lock| lock.lock().map_err(|_| "工具窗口状态不可用。")).transpose()?;
+    if lock.is_some() && !operations.is_current(&label, instance.as_deref().ok_or("缺少窗口实例标识。")?)? {
+        return Err("窗口实例已关闭或发生变化。".into());
+    }
     if let Some(store) = app.try_state::<WindowPositionStore>() {
         if let (Ok(position), Ok(size), Ok(scale), Ok(maximized), Ok(mut positions)) = (
             window.outer_position(),
@@ -1011,6 +1055,9 @@ fn close_window_command(app: AppHandle, label: String) -> Result<(), String> {
         window.destroy().map_err(|error| error.to_string())
     };
     result?;
+    if let Some(instance) = instance.as_deref() {
+        if lock.is_some() { operations.remove(&label, instance)?; }
+    }
     if let Some(id) = label.strip_prefix("tool-") {
         if let Some(tool) = tool_registry::get(id) { tool.idle()?; }
     }
@@ -1224,6 +1271,187 @@ fn prepare_tool_window(app: AppHandle, id: String) -> Result<bool, String> {
     tool.prepare(&app)
 }
 
+/// Caller holds the window identity lock and an admission lease.
+fn build_managed_window(
+    app: &AppHandle,
+    label: &str,
+    instance: &str,
+    build: impl FnOnce() -> Result<tauri::WebviewWindow, String>,
+) -> Result<tauri::WebviewWindow, String> {
+    let ready = app.state::<window_ready::WindowReady>();
+    let operations = app.state::<window_operations::WindowOperations>();
+    let receiver = ready.register(instance, label)?;
+    let window = match build() {
+        Ok(window) => window,
+        Err(error) => { ready.cancel(instance); return Err(error); }
+    };
+    if let Err(error) = operations.activate(label, instance) {
+        ready.cancel(instance);
+        let _ = window.destroy();
+        return Err(error);
+    }
+    let cleanup_app = app.clone();
+    let cleanup_label = label.to_string();
+    let cleanup_instance = instance.to_string();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            if let Err(error) = cleanup_app.state::<window_operations::WindowOperations>().remove(&cleanup_label, &cleanup_instance) {
+                log::error!("无法清理窗口实例 {cleanup_label}：{error}");
+            }
+        }
+    });
+    if receiver.recv_timeout(Duration::from_secs(30)).is_err() {
+        ready.cancel(instance);
+        if let Err(error) = window.destroy() { log::error!("无法清理未就绪窗口 {label}：{error}"); }
+        let _ = operations.remove(label, instance);
+        return Err(format!("等待窗口 {label} 就绪超时。"));
+    }
+    if let Err(error) = window.show() {
+        if let Err(cleanup) = window.destroy() { log::error!("无法清理窗口 {label}：{cleanup}"); }
+        let _ = operations.remove(label, instance);
+        return Err(error.to_string());
+    }
+    Ok(window)
+}
+
+struct ToolWindowSpec {
+    id: &'static str,
+    title: &'static str,
+    width: f64,
+    height: f64,
+    min_width: f64,
+    min_height: f64,
+    resizable: bool,
+    decorations: bool,
+    icon: Option<&'static [u8]>,
+}
+
+fn tool_window_spec(id: &str) -> Option<ToolWindowSpec> {
+    let (id, title, width, height, min_width, min_height, resizable, decorations, icon): (_, _, _, _, _, _, _, _, Option<&'static [u8]>) = match id {
+        "json" => ("json", "JSON 格式化", 1200.0, 760.0, 1200.0, 600.0, true, false, Some(include_bytes!("../../src/assets/icons/json/64x64.png"))),
+        "toto" => ("toto", "ToTo 日程", 1200.0, 742.0, 1200.0, 420.0, false, false, Some(include_bytes!("../../src/assets/icons/toto/64x64.png"))),
+        "toto-history" => ("toto-history", "ToTo 历史事项", 1360.0, 841.0, 1200.0, 425.0, false, false, Some(include_bytes!("../../src/assets/icons/toto/64x64.png"))),
+        "design-system" => ("design-system", "设计系统工作台", 1180.0, 820.0, 960.0, 640.0, true, true, Some(include_bytes!("../../src/assets/icons/design/64x64.png"))),
+        "echo" | "echohttp" => ("echo", "EchoHttp", 640.0, 440.0, 560.0, 360.0, true, true, None),
+        "kairos" => ("kairos", "Kairos", 640.0, 440.0, 560.0, 360.0, true, true, None),
+        "mysqlschema" => ("mysqlschema", "MySQL Schema", 640.0, 440.0, 560.0, 360.0, true, true, None),
+        _ => return None,
+    };
+    Some(ToolWindowSpec { id, title, width, height, min_width, min_height, resizable, decorations, icon })
+}
+
+fn tool_window_owner_and_label(id: &str) -> (&str, String) {
+    match id {
+        "toto" => ("toto", "toto".into()),
+        "toto-history" => ("toto", "toto-history".into()),
+        _ => (id, format!("tool-{id}")),
+    }
+}
+
+fn request_tool_window(app: &AppHandle, id: &str) -> Result<(), String> {
+    let spec = tool_window_spec(id).ok_or("未知工具。")?;
+    let checks = app.state::<tool_close::ToolCloseChecks>();
+    let _creation = checks.begin_creation()?;
+    let (owner, label) = tool_window_owner_and_label(spec.id);
+    let operations = app.state::<window_operations::WindowOperations>();
+    let lock = operations.lock_for(&label).ok_or("工具窗口未注册。")?;
+    let _lock = lock.lock().map_err(|_| "工具窗口状态不可用。")?;
+    let reloaded = prepare_tool_window(app.clone(), owner.to_string())?;
+    if let Some(window) = app.get_webview_window(&label) {
+        if !operations.has_instance(&label)? {
+            return Err("工具窗口正在关闭，请稍后重试。".into());
+        }
+        if reloaded && spec.id == "json" {
+            let _ = app.emit_to(&label, "app:json-cache-refreshed", ());
+        }
+        window.show().map_err(|error| error.to_string())?;
+        window.unminimize().map_err(|error| error.to_string())?;
+        return window.set_focus().map_err(|error| error.to_string());
+    }
+    let position = app.try_state::<WindowPositionStore>()
+        .and_then(|store| store.0.lock().ok().and_then(|positions| positions.get(&label).copied()));
+    let mut height = spec.height;
+    if spec.id == "toto" {
+        let monitor = app.get_webview_window("main")
+            .and_then(|window| window.current_monitor().ok().flatten())
+            .or_else(|| app.monitor_from_point(0.0, 0.0).ok().flatten());
+        if let Some(monitor) = monitor {
+            height = (monitor.work_area().size.height as f64 / monitor.scale_factor() - 24.0)
+                .min(height).max(spec.min_height);
+        }
+    }
+    let maximized = if let Some(position) = position {
+        position.maximized
+    } else if spec.id == "json" {
+        settings::load_json_tool_settings(app)?.get("openMaximized").and_then(serde_json::Value::as_bool).unwrap_or(false)
+    } else { false };
+    let width = position.and_then(|p| p.width).unwrap_or(spec.width).max(spec.min_width);
+    let height = position.and_then(|p| p.height).unwrap_or(height).max(spec.min_height);
+    let ready_id = uuid::Uuid::new_v4().to_string();
+    let mut builder = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App(format!("/?tool={}&instance={ready_id}", spec.id).into()))
+        .title(spec.title).inner_size(width, height).min_inner_size(spec.min_width, spec.min_height)
+        .resizable(spec.resizable).decorations(spec.decorations).maximized(maximized).visible(false);
+    if let Some(position) = position { builder = builder.position(position.x, position.y); }
+    else { builder = builder.center(); }
+    if let Some(bytes) = spec.icon {
+        builder = builder.icon(tauri::image::Image::from_bytes(bytes).map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
+    }
+    let ready = app.state::<window_ready::WindowReady>();
+    let receiver = ready.register(&ready_id, &label)?;
+    let window = match builder.build() {
+        Ok(window) => window,
+        Err(error) => {
+            ready.cancel(&ready_id);
+            return Err(error.to_string());
+        }
+    };
+    if let Err(error) = operations.activate(&label, &ready_id) {
+        ready.cancel(&ready_id);
+        if let Err(cleanup) = window.destroy() {
+            log::error!("无法清理工具窗口 {label}：{cleanup}");
+        }
+        return Err(error);
+    }
+    if receiver.recv_timeout(Duration::from_secs(30)).is_err() {
+        ready.cancel(&ready_id);
+        if let Err(error) = window.destroy() {
+            log::error!("无法清理未就绪的工具窗口 {label}：{error}");
+        }
+        let _ = operations.remove(&label, &ready_id);
+        return Err(format!("等待工具窗口 {label} 就绪超时。"));
+    }
+    if let Err(error) = window.show() {
+        if let Err(cleanup) = window.destroy() {
+            log::error!("无法清理显示失败的工具窗口 {label}：{cleanup}");
+        }
+        let _ = operations.remove(&label, &ready_id);
+        return Err(error.to_string());
+    }
+    if let Err(error) = window.unminimize().and_then(|_| window.set_focus()) {
+        log::warn!("无法激活已显示的工具窗口 {label}：{error}");
+    }
+    log::debug!("工具窗口已就绪 工具={} 标签={label} 实例={ready_id}", spec.id);
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_window_command(window: tauri::WebviewWindow, label: String, instance: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || close_window(window, label, instance))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn complete_window_ready(window: tauri::WebviewWindow, ready: State<'_, window_ready::WindowReady>, instance: String) -> Result<(), String> {
+    ready.complete(&instance, window.label())
+}
+
+#[tauri::command]
+async fn open_registered_tool_window(app: AppHandle, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || request_tool_window(&app, &id))
+        .await.map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 fn refresh_json_documents(app: AppHandle) -> Result<Vec<json_documents::JsonDocument>, String> {
     json_documents::refresh(&app)
@@ -1336,18 +1564,25 @@ fn copy_json_document_file(app: AppHandle, id: String) -> Result<String, String>
 fn show_main(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(error) = ensure_main_window(&app, None) {
+        if let Err(error) = ensure_main_window(&app) {
             log::error!("无法打开主界面：{error}");
         }
     });
 }
 
-fn ensure_main_window(app: &AppHandle, tool: Option<&str>) -> Result<(), String> {
-    let _guard = MAIN_WINDOW_LOCK.lock().map_err(|_| "主界面状态不可用。")?;
-    if let Some(tool) = tool {
-        PENDING_TOOL_LAUNCHES.lock().map_err(|_| "工具启动队列不可用。")?.push_back(tool.to_owned());
-    }
+fn ensure_main_window(app: &AppHandle) -> Result<(), String> {
+    ensure_main_window_with_policy(app, false)
+}
+
+fn ensure_main_window_with_policy(app: &AppHandle, ignore_existing: bool) -> Result<(), String> {
+    let checks = app.state::<tool_close::ToolCloseChecks>();
+    let _admission = checks.begin_creation()?;
+    let operations = app.state::<window_operations::WindowOperations>();
+    let lock = operations.lock_for("main").ok_or("主界面未注册。")?;
+    let _guard = lock.lock().map_err(|_| "主界面状态不可用。")?;
     if let Some(window) = app.get_webview_window("main") {
+        if ignore_existing { return Ok(()); }
+        if !operations.has_instance("main")? { return Err("主界面正在关闭，请稍后重试。".into()); }
         if let Some(position_store) = app.try_state::<WindowPositionStore>() {
             if let Ok(positions) = position_store.0.lock() {
                 if let Some(position) = positions.get("main") {
@@ -1360,54 +1595,134 @@ fn ensure_main_window(app: &AppHandle, tool: Option<&str>) -> Result<(), String>
         window.show().map_err(|error| error.to_string())?;
         window.unminimize().map_err(|error| error.to_string())?;
         window.set_focus().map_err(|error| error.to_string())?;
-        if let Some(tool) = tool {
-            log::debug!("工具启动已排队：{tool}");
-            app.emit_to("main", "app:pending-tool-launch", ()).map_err(|error| error.to_string())?;
-        }
     } else {
-        let mut builder = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
+        let instance = uuid::Uuid::new_v4().to_string();
+        let mut builder = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App(format!("/?instance={instance}").into()))
             .title("JuJu").inner_size(750.0, 464.0).min_inner_size(750.0, 320.0)
-            .decorations(false).resizable(false);
+            .decorations(false).resizable(false).visible(false);
         let position = app.try_state::<WindowPositionStore>()
             .and_then(|store| store.0.lock().ok().and_then(|positions| positions.get("main").copied()));
         if let Some(position) = position { builder = builder.position(position.x, position.y); }
         else { builder = builder.center(); }
-        builder.build().map_err(|error| error.to_string())?;
+        let window = build_managed_window(app, "main", &instance, || builder.build().map_err(|error| error.to_string()))?;
+        if let Err(error) = window.set_focus() { log::warn!("无法激活主界面：{error}"); }
     }
     Ok(())
 }
 
-#[tauri::command]
-fn take_pending_tool_launch(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
-    if window.label() != "main" { return Err("无权读取启动队列。".into()); }
-    Ok(PENDING_TOOL_LAUNCHES.lock().map_err(|_| "工具启动队列不可用。")?.pop_front())
+fn valid_settings_section(section: &str) -> bool {
+    matches!(section, "general" | "shortcuts" | "storage" | "display" | "holidays" | "updates" | "json" | "toto" | "echo" | "kairos")
 }
 
-fn request_settings_window(app: &AppHandle) -> Result<(), String> {
+fn open_main_from_tray(app: &AppHandle) {
+    if app.get_webview_window("main").is_some() { return; }
+    let gate = app.state::<Arc<tray_open_gate::TrayOpenGate>>().inner().clone();
+    let Some(lease) = gate.try_begin() else { return };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _lease = lease;
+        if let Err(error) = ensure_main_window_with_policy(&app, true) {
+            log::error!("无法从托盘打开主界面：{error}");
+        }
+    });
+}
+
+fn request_settings_window(app: &AppHandle, section: Option<&str>) -> Result<(), String> {
+    if section.is_some_and(|section| !valid_settings_section(section)) {
+        return Err("未知设置页面。".into());
+    }
+    let checks = app.state::<tool_close::ToolCloseChecks>();
+    let _admission = checks.begin_creation()?;
+    let operations = app.state::<window_operations::WindowOperations>();
+    let lock = operations.lock_for("settings").ok_or("设置窗口未注册。")?;
+    let _lock = lock.lock().map_err(|_| "设置窗口状态不可用。")?;
     if let Some(window) = app.get_webview_window("settings") {
+        if !operations.has_instance("settings")? {
+            return Err("设置窗口正在关闭，请稍后重试。".into());
+        }
+        if let Some(section) = section {
+            app.emit_to("settings", "app:navigate-settings", section).map_err(|error| error.to_string())?;
+        }
         window.show().map_err(|error| error.to_string())?;
+        window.unminimize().map_err(|error| error.to_string())?;
         return window.set_focus().map_err(|error| error.to_string());
     }
-    tauri::WebviewWindowBuilder::new(app, "settings", tauri::WebviewUrl::App("/?window=settings".into()))
-        .title("JuJu 设置").inner_size(860.0, 590.0).min_inner_size(670.0, 470.0)
-        .decorations(false).center().build().map_err(|error| error.to_string())?;
+    let instance = uuid::Uuid::new_v4().to_string();
+    let url = format!("/?window=settings&instance={instance}{}", section.map(|section| format!("&section={section}")).unwrap_or_default());
+    let position = app.try_state::<WindowPositionStore>()
+        .and_then(|store| store.0.lock().ok().and_then(|positions| positions.get("settings").copied()));
+    let mut builder = tauri::WebviewWindowBuilder::new(app, "settings", tauri::WebviewUrl::App(url.into()))
+        .title("JuJu 设置")
+        .inner_size(position.and_then(|p| p.width).unwrap_or(860.0).max(670.0), position.and_then(|p| p.height).unwrap_or(590.0).max(470.0))
+        .min_inner_size(670.0, 470.0).decorations(false).visible(false)
+        .maximized(position.is_some_and(|p| p.maximized));
+    if let Some(position) = position { builder = builder.position(position.x, position.y); }
+    else { builder = builder.center(); }
+    let ready = app.state::<window_ready::WindowReady>();
+    let receiver = ready.register(&instance, "settings")?;
+    let window = match builder.build() {
+        Ok(window) => window,
+        Err(error) => { ready.cancel(&instance); return Err(error.to_string()); }
+    };
+    if let Err(error) = operations.activate("settings", &instance) {
+        ready.cancel(&instance);
+        if let Err(cleanup) = window.destroy() { log::error!("无法清理设置窗口：{cleanup}"); }
+        return Err(error);
+    }
+    if receiver.recv_timeout(Duration::from_secs(30)).is_err() {
+        ready.cancel(&instance);
+        if let Err(error) = window.destroy() { log::error!("无法清理未就绪的设置窗口：{error}"); }
+        let _ = operations.remove("settings", &instance);
+        return Err("等待设置窗口就绪超时。".into());
+    }
+    if let Err(error) = window.show() {
+        if let Err(cleanup) = window.destroy() { log::error!("无法清理设置窗口：{cleanup}"); }
+        let _ = operations.remove("settings", &instance);
+        return Err(error.to_string());
+    }
+    if let Err(error) = window.unminimize().and_then(|_| window.set_focus()) {
+        log::warn!("无法激活设置窗口：{error}");
+    }
     Ok(())
 }
 
 fn toggle_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        if window.is_visible().unwrap_or(false) {
-            let _ = window.destroy();
-        } else {
-            show_main(app);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = (|| -> Result<bool, String> {
+            let checks = app.state::<tool_close::ToolCloseChecks>();
+            let _admission = checks.begin_creation()?;
+            let operations = app.state::<window_operations::WindowOperations>();
+            let lock = operations.lock_for("main").ok_or("主界面未注册。")?;
+            let _guard = lock.lock().map_err(|_| "主界面状态不可用。")?;
+            if let Some(window) = app.get_webview_window("main") {
+                if window.is_visible().map_err(|error| error.to_string())? {
+                    let instance = operations.current_instance("main")?.ok_or("主界面正在关闭。")?;
+                    window.destroy().map_err(|error| error.to_string())?;
+                    operations.remove("main", &instance)?;
+                    return Ok(false);
+                }
+                return Err("主界面正在启动或关闭。".into());
+            }
+            Ok(true)
+        })();
+        match result {
+            Ok(true) => { if let Err(error) = ensure_main_window(&app) { log::error!("无法打开主界面：{error}"); } }
+            Ok(false) => {}
+            Err(error) => log::warn!("无法切换主界面：{error}"),
         }
-    } else {
-        show_main(app);
-    }
+    });
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let menu = tauri::menu::MenuBuilder::new(app)
+        .text("show", "JuJu")
+        .text("settings", "设置")
+        .separator()
+        .text("exit", "退出")
+        .build()?;
     let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
         .show_menu_on_left_click(false)
         .tooltip("JuJu");
 
@@ -1416,20 +1731,25 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     }
 
     builder
+        .on_menu_event(|app, event| {
+            match tray_action(event.id().as_ref()) {
+                Some(TrayAction::Show) => show_main(app),
+                Some(TrayAction::Settings) => {
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        if let Err(error) = request_settings_window(&app, None) {
+                            log::error!("无法打开设置窗口：{error}");
+                        }
+                    });
+                }
+                Some(TrayAction::Exit) => exit_app(app),
+                None => {}
+            }
+        })
         .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Right,
-                button_state: MouseButtonState::Up,
-                position,
-                ..
-            } = event {
-                let app = tray.app_handle().clone();
-                std::thread::spawn(move || {
-                    if let Err(error) = show_tray_menu(&app, position) {
-                        log::error!("无法打开托盘菜单：{error}");
-                    }
-                });
-                return;
+            if matches!(&event, TrayIconEvent::Click { button: MouseButton::Left, .. }
+                | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }) {
+                let _ = tray.app_handle().emit_to("main", "app:tray-left-click", ());
             }
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -1437,18 +1757,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = event
             {
-                let app = tray.app_handle();
-                if app
-                    .get_webview_window("main")
-                    .and_then(|window| window.is_visible().ok())
-                    .unwrap_or(false)
-                {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.destroy();
-                    }
-                } else {
-                    show_main(app);
-                }
+                open_main_from_tray(tray.app_handle());
             }
         })
         .build(app)?;
@@ -1492,121 +1801,22 @@ fn open_data_directory(app: AppHandle, path: String) -> Result<(), String> {
 
 fn active_tool_window_labels(app: &AppHandle) -> Vec<String> {
     let mut labels: Vec<_> = app.webview_windows().keys()
-        .filter(|label| !matches!(label.as_str(), "main" | "settings" | "tray-menu"))
+        .filter(|label| !matches!(label.as_str(), "main" | "settings"))
         .cloned().collect();
     labels.sort();
     labels
 }
 
-fn tray_menu_position(x: f64, y: f64, area: &tauri::PhysicalRect<i32, u32>, scale: f64) -> PhysicalPosition<i32> {
-    let width = (160.0 * scale).round() as i32;
-    let height = (116.0 * scale).round() as i32;
-    let left = area.position.x;
-    let top = area.position.y;
-    let right = left.saturating_add(area.size.width as i32);
-    let bottom = top.saturating_add(area.size.height as i32);
-    PhysicalPosition::new(
-        (x as i32 - width).clamp(left, (right - width).max(left)),
-        (y as i32 - height).clamp(top, (bottom - height).max(top)),
-    )
-}
+#[derive(Debug, PartialEq, Eq)]
+enum TrayAction { Show, Settings, Exit }
 
-#[derive(Default)]
-struct TrayMenuFocus {
-    activated: bool,
-    focused: bool,
-    generation: u64,
-}
-
-impl TrayMenuFocus {
-    fn observe(&mut self, focused: bool) -> Option<u64> {
-        self.generation = self.generation.wrapping_add(1);
-        self.focused = focused;
-        if focused {
-            self.activated = true;
-            None
-        } else if self.activated {
-            Some(self.generation)
-        } else {
-            None
-        }
+fn tray_action(id: &str) -> Option<TrayAction> {
+    match id {
+        "show" => Some(TrayAction::Show),
+        "settings" => Some(TrayAction::Settings),
+        "exit" => Some(TrayAction::Exit),
+        _ => None,
     }
-
-    fn should_dismiss(&self, generation: u64) -> bool {
-        self.activated && !self.focused && self.generation == generation
-    }
-}
-
-fn show_tray_menu(app: &AppHandle, position: PhysicalPosition<f64>) -> Result<(), String> {
-    let _guard = TRAY_MENU_LOCK.lock().map_err(|_| "托盘菜单状态不可用。")?;
-    let window = if let Some(window) = app.get_webview_window("tray-menu") {
-        window
-    } else {
-        let window = tauri::WebviewWindowBuilder::new(app, "tray-menu", tauri::WebviewUrl::App("/?window=tray-menu".into()))
-            .title("JuJu")
-            .inner_size(160.0, 116.0)
-            .decorations(false)
-            .resizable(false)
-            .skip_taskbar(true)
-            .always_on_top(true)
-            .visible(false)
-            .build().map_err(|error| error.to_string())?;
-        let popup = window.clone();
-        let focus = Arc::new(Mutex::new(TrayMenuFocus::default()));
-        window.on_window_event(move |event| {
-            if let WindowEvent::Focused(focused) = event {
-                let generation = match focus.lock() {
-                    Ok(mut focus) => focus.observe(*focused),
-                    Err(_) => { log::error!("托盘菜单焦点状态不可用。"); return; }
-                };
-                let Some(generation) = generation else { return };
-                let popup = popup.clone();
-                let focus = Arc::clone(&focus);
-                std::thread::spawn(move || {
-                    let should_dismiss = focus.lock()
-                        .map(|focus| focus.should_dismiss(generation))
-                        .unwrap_or(false);
-                    if !should_dismiss { return; }
-                    match popup.is_focused() {
-                        Ok(false) => {
-                            if let Err(error) = popup.destroy() { log::debug!("关闭托盘菜单：{error}"); }
-                        }
-                        Ok(true) => {}
-                        Err(error) => log::debug!("无法读取托盘菜单焦点：{error}"),
-                    }
-                });
-            }
-        });
-        window
-    };
-    if let Some(monitor) = app.monitor_from_point(position.x, position.y).map_err(|error| error.to_string())? {
-        window.set_position(Position::Physical(tray_menu_position(position.x, position.y, monitor.work_area(), monitor.scale_factor())))
-            .map_err(|error| error.to_string())?;
-    }
-    window.show().map_err(|error| error.to_string())?;
-    window.set_focus().map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-fn tray_menu_action(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
-    if window.label() != "tray-menu" { return Err("无权操作托盘菜单。".into()); }
-    let app = window.app_handle();
-    let app = app.clone();
-    window.destroy().map_err(|error| error.to_string())?;
-    match action.as_str() {
-        "show" => show_main(&app),
-        "settings" => {
-            std::thread::spawn(move || {
-                if let Err(error) = request_settings_window(&app) {
-                    log::error!("无法打开设置窗口：{error}");
-                }
-            });
-        }
-        "exit" => exit_app(&app),
-        "dismiss" => {}
-        _ => return Err("未知托盘菜单操作。".into()),
-    }
-    Ok(())
 }
 
 fn prepare_tool_windows_for_exit(app: &AppHandle) -> Result<bool, String> {
@@ -1679,8 +1889,56 @@ fn exit_app(app: &AppHandle) {
 
 #[cfg(test)]
 mod tool_activation_tests {
-    use super::{active_tool_shortcuts, should_keep_running_without_windows, tray_menu_position, validate_closable_window_label, TrayMenuFocus};
+    use super::{active_tool_shortcuts, should_keep_running_without_windows, tool_window_spec, tray_action, validate_closable_window_label, TrayAction};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn registered_tool_windows_have_valid_fixed_specs() {
+        for registration in super::tool_registry::TOOLS {
+            let spec = tool_window_spec(registration.id).expect("registered tool needs a window spec");
+            assert_eq!(spec.id, registration.id);
+            assert!(spec.width >= spec.min_width && spec.height >= spec.min_height);
+            assert!(spec.min_width > 0.0 && spec.min_height > 0.0);
+        }
+        assert_eq!(tool_window_spec("echohttp").unwrap().id, "echo");
+        assert!(tool_window_spec("../settings").is_none());
+        assert!(tool_window_spec("unknown").is_none());
+    }
+
+    #[test]
+    fn settings_section_is_restricted_to_known_pages() {
+        for section in ["general", "shortcuts", "storage", "display", "holidays", "updates", "json", "toto", "echo", "kairos"] {
+            assert!(super::valid_settings_section(section));
+        }
+        assert!(!super::valid_settings_section("../settings"));
+        assert!(!super::valid_settings_section("json&instance=other"));
+        assert!(!super::valid_settings_section(""));
+    }
+
+    #[test]
+    fn toto_history_is_an_independent_window_owned_by_toto() {
+        let spec = tool_window_spec("toto-history").unwrap();
+        assert_eq!(super::tool_window_owner_and_label(spec.id), ("toto", "toto-history".to_string()));
+        assert_eq!((spec.width, spec.height, spec.min_width, spec.min_height), (1360.0, 841.0, 1200.0, 425.0));
+        assert!(!spec.resizable);
+        assert!(!spec.decorations);
+        assert!(spec.icon.is_some());
+        let toto = super::tool_registry::get("toto").unwrap();
+        assert!((toto.owns_extra_window)("toto-history"));
+        assert!(!(toto.owns_extra_window)("settings"));
+    }
+
+    #[test]
+    fn reminder_slots_reuse_the_first_available_position() {
+        let mut slots = std::collections::HashMap::new();
+        assert_eq!(super::next_reminder_slot(&slots), 0);
+        slots.insert("one".to_string(), (0, "first".to_string()));
+        slots.insert("two".to_string(), (2, "second".to_string()));
+        assert_eq!(super::next_reminder_slot(&slots), 1);
+        slots.insert("three".to_string(), (1, "third".to_string()));
+        slots.insert("four".to_string(), (3, "fourth".to_string()));
+        assert_eq!(super::next_reminder_slot(&slots), 3);
+    }
 
     #[test]
     fn disabled_tools_do_not_register_shortcuts_and_others_default_enabled() {
@@ -1710,27 +1968,11 @@ mod tool_activation_tests {
     }
 
     #[test]
-    fn tray_menu_ignores_initial_blur_and_stale_focus_events() {
-        let mut focus = TrayMenuFocus::default();
-        assert_eq!(focus.observe(false), None);
-        assert_eq!(focus.observe(true), None);
-        let first_blur = focus.observe(false).unwrap();
-        assert!(focus.should_dismiss(first_blur));
-        assert_eq!(focus.observe(true), None);
-        assert!(!focus.should_dismiss(first_blur));
-        let second_blur = focus.observe(false).unwrap();
-        assert!(focus.should_dismiss(second_blur));
-    }
-
-    #[test]
-    fn tray_popup_stays_inside_monitor_work_area() {
-        let area = tauri::PhysicalRect {
-            position: tauri::PhysicalPosition::new(-1920, 0),
-            size: tauri::PhysicalSize::new(1920, 1040),
-        };
-        assert_eq!(tray_menu_position(-5.0, 1070.0, &area, 1.0), tauri::PhysicalPosition::new(-165, 924));
-        assert_eq!(tray_menu_position(-1915.0, 5.0, &area, 1.0), tauri::PhysicalPosition::new(-1920, 0));
-        assert_eq!(tray_menu_position(-5.0, 1070.0, &area, 1.5), tauri::PhysicalPosition::new(-245, 866));
+    fn native_tray_actions_match_menu_ids() {
+        assert_eq!(tray_action("show"), Some(TrayAction::Show));
+        assert_eq!(tray_action("settings"), Some(TrayAction::Settings));
+        assert_eq!(tray_action("exit"), Some(TrayAction::Exit));
+        assert_eq!(tray_action("unknown"), None);
     }
 
 }
@@ -1739,20 +1981,13 @@ mod tool_activation_tests {
 pub fn run() {
     tauri::Builder::default()
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, WindowEvent::Destroyed)
-                && PENDING_TOOL_LAUNCHES.lock().map(|queue| !queue.is_empty()).unwrap_or(false)
-                && !window.app_handle().state::<tool_close::ToolCloseChecks>().is_busy()
-            {
-                show_main(window.app_handle());
-            }
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
+                if window.label().starts_with("toto-reminder-") {
                     api.prevent_close();
-                    let window = window.clone();
-                    std::thread::spawn(move || {
-                        if let Err(error) = window.destroy() { log::error!("无法关闭主界面：{error}"); }
-                    });
-                } else if window.label() == "toto" || window.label().starts_with("tool-") {
+                    if let Err(error) = window.app_handle().emit_to(window.label(), "app:request-reminder-close", ()) {
+                        log::error!("无法请求提醒窗口安全关闭 {}：{error}", window.label());
+                    }
+                } else if matches!(window.label(), "main" | "settings" | "toto" | "toto-history") || window.label().starts_with("tool-") || window.label().starts_with("toto-daily-") {
                     api.prevent_close();
                     if let Err(error) = window.app_handle().emit_to(window.label(), "app:request-tool-window-close", ()) {
                         log::error!("无法请求工具窗口安全关闭 {}：{error}", window.label());
@@ -1853,8 +2088,11 @@ pub fn run() {
                         if let Some(tool) = tool {
                             let app = app.clone();
                             std::thread::spawn(move || {
-                                if let Err(error) = ensure_main_window(&app, Some(&tool)) {
-                                    log::error!("无法通过快捷键打开工具 {tool}：{error}");
+                                if let Err(error) = request_tool_window(&app, &tool) {
+                                    let message = format!("无法通过快捷键打开工具 {tool}：{error}");
+                                    if let Err(reason) = update_check::notify_issue(app.clone(), message) {
+                                        log::error!("无法显示工具启动错误：{reason}");
+                                    }
                                 }
                             });
                         }
@@ -1866,6 +2104,11 @@ pub fn run() {
         .manage(DeadlineScheduler::new())
         .manage(ReminderWindows::default())
         .manage(tool_close::ToolCloseChecks::default())
+        .manage(window_ready::WindowReady::default())
+        .manage(Arc::new(tray_open_gate::TrayOpenGate::default()))
+        .manage(window_operations::WindowOperations::new(tool_registry::TOOLS.iter().map(|tool| {
+            if tool.id == "toto" { "toto".to_string() } else { format!("tool-{}", tool.id) }
+        }).chain(["main".to_string(), "settings".to_string(), "toto-history".to_string()])))
         .manage(tool_execution::ToolExecutionGate::default())
         .manage(update_check::UpdateOperation::default())
         .manage(update_check::UpdateCheckState::default())
@@ -1878,7 +2121,6 @@ pub fn run() {
             logging::log_frontend_error,
             logging::log_frontend_debug,
             logging::log_directory_path,
-            tray_menu_action,
             holidays::holiday_snapshot,
             holidays::holiday_set_overrides,
             holidays::holiday_toggle_overrides,
@@ -1893,10 +2135,8 @@ pub fn run() {
             schedule_demo_task,
             cancel_scheduled_task,
             hide_main_window,
-            take_pending_tool_launch,
             show_main_window,
             open_settings_window_command,
-            navigate_settings_window,
             close_window_command,
             complete_tool_close_check,
             get_window_position,
@@ -1923,6 +2163,8 @@ pub fn run() {
             list_json_documents,
             refresh_json_documents,
             prepare_tool_window,
+            open_registered_tool_window,
+            complete_window_ready,
             open_json_document,
             create_json_document,
             save_json_document,
@@ -1944,9 +2186,6 @@ pub fn run() {
                     }
                 }
             }
-            let main_window = app
-                .get_webview_window("main")
-                .expect("main window must be configured");
             build_tray(app)?;
 
             let mut settings =
@@ -2002,9 +2241,7 @@ pub fn run() {
                 log::warn!("Could not register one or more tool shortcuts: {error}");
             }
 
-            if settings.start_minimized {
-                main_window.destroy()?;
-            }
+            if !settings.start_minimized { show_main(app.handle()); }
 
             if settings.auto_check_updates {
                 update_check::start_automatic_check(app.handle().clone());

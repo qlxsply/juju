@@ -4,7 +4,6 @@ import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./styles.css";
 import { ThemeProvider } from "./design-system/ThemeProvider";
-import { TrayMenu } from "./components/shell/TrayMenu";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 export function logFrontendError(message: string, stack: string) {
@@ -25,7 +24,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
         <ErrorBoundary>
             <ThemeProvider>
-                {new URLSearchParams(window.location.search).get("window") === "tray-menu" ? <TrayMenu /> : <App />}
+                <App />
             </ThemeProvider>
         </ErrorBoundary>
     </React.StrictMode>,

@@ -1,10 +1,9 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
-type Pending = HashMap<String, (String, mpsc::Sender<bool>)>;
+type Pending = HashMap<String, (String, Option<String>, mpsc::Sender<bool>)>;
 
 /// All windows must agree and the observed window set must remain stable.
 pub fn check_in_order(
@@ -55,35 +54,70 @@ pub fn destroy_in_order(
 #[derive(Default)]
 pub struct ToolCloseChecks {
     pending: Mutex<Pending>,
-    exiting: AtomicBool,
+    admission: Mutex<Admission>,
+}
+
+#[derive(Default)]
+struct Admission {
+    exiting: bool,
+    creating: usize,
+}
+
+/// Keeps a creation admitted until the window is visible to close checks.
+pub struct CreationLease<'a> {
+    checks: &'a ToolCloseChecks,
+}
+
+impl Drop for CreationLease<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut admission) = self.checks.admission.lock() {
+            admission.creating -= 1;
+        }
+    }
 }
 
 impl ToolCloseChecks {
     pub fn begin_exit(&self) -> bool {
-        self.exiting.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok()
+        let Ok(mut admission) = self.admission.lock() else { return false };
+        if admission.exiting || admission.creating != 0 {
+            return false;
+        }
+        admission.exiting = true;
+        true
     }
 
     pub fn end_exit(&self) {
-        self.exiting.store(false, Ordering::Release);
+        if let Ok(mut admission) = self.admission.lock() {
+            admission.exiting = false;
+        }
     }
 
     pub fn is_busy(&self) -> bool {
-        self.exiting.load(Ordering::Acquire)
+        self.admission.lock().map(|admission| admission.exiting).unwrap_or(true)
     }
 
-    fn insert(&self, request: &str, label: &str, sender: mpsc::Sender<bool>) -> Result<(), String> {
+    pub fn begin_creation(&self) -> Result<CreationLease<'_>, String> {
+        let mut admission = self.admission.lock().map_err(|_| "窗口创建门禁不可用。")?;
+        if admission.exiting {
+            return Err("正在退出或停用工具，无法创建窗口。".into());
+        }
+        admission.creating = admission.creating.checked_add(1).ok_or("窗口创建数量溢出。")?;
+        Ok(CreationLease { checks: self })
+    }
+
+    fn insert(&self, request: &str, label: &str, instance: Option<&str>, sender: mpsc::Sender<bool>) -> Result<(), String> {
         self.pending.lock().map_err(|_| "关闭检测不可用。")?
-            .insert(request.to_string(), (label.to_string(), sender));
+            .insert(request.to_string(), (label.to_string(), instance.map(str::to_owned), sender));
         Ok(())
     }
 
-    pub fn respond(&self, request: &str, label: &str, allowed: bool) -> Result<(), String> {
+    pub fn respond(&self, request: &str, label: &str, instance: Option<&str>, allowed: bool) -> Result<(), String> {
         let mut pending = self.pending.lock().map_err(|_| "关闭检测不可用。")?;
         match pending.get(request) {
-            Some((expected, _)) if expected == label => {}
+            Some((expected, expected_instance, _)) if expected == label && expected_instance.as_deref() == instance => {}
             _ => return Err("关闭检测请求无效或已过期。".into()),
         }
-        let (_, sender) = pending.remove(request).ok_or("关闭检测请求已过期。")?;
+        let (_, _, sender) = pending.remove(request).ok_or("关闭检测请求已过期。")?;
         sender.send(allowed).map_err(|_| "关闭检测已结束。".into())
     }
 
@@ -91,12 +125,19 @@ impl ToolCloseChecks {
         if app.get_webview_window(label).is_none() {
             return Ok(true);
         }
+        let operations = app.state::<crate::window_operations::WindowOperations>();
+        let instance = if operations.lock_for(label).is_some() {
+            Some(operations.current_instance(label)?.ok_or_else(|| format!("窗口 {label} 的实例状态不可用。"))?)
+        } else {
+            None
+        };
         let request = uuid::Uuid::new_v4().to_string();
         let (sender, receiver) = mpsc::channel();
-        self.insert(&request, label, sender)?;
+        self.insert(&request, label, instance.as_deref(), sender)?;
         let sent = app.emit_to(label, "app:prepare-tool-close", serde_json::json!({
             "requestId": request,
             "reason": reason,
+            "instance": instance,
         }));
         let result = match sent {
             Ok(()) => receiver.recv_timeout(Duration::from_secs(300))
@@ -106,7 +147,13 @@ impl ToolCloseChecks {
         if let Ok(mut pending) = self.pending.lock() {
             pending.remove(&request);
         }
-        result
+        let allowed = result?;
+        if let Some(instance) = instance.as_deref() {
+            if app.get_webview_window(label).is_none() || !operations.is_current(label, instance)? {
+                return Err(format!("窗口 {label} 在关闭检查期间发生变化。"));
+            }
+        }
+        Ok(allowed)
     }
 }
 
@@ -150,11 +197,18 @@ mod tests {
     fn responses_are_bound_to_the_expected_window_and_request() {
         let checks = ToolCloseChecks::default();
         let (sender, receiver) = mpsc::channel();
-        checks.insert("request", "tool-json", sender).unwrap();
-        assert!(checks.respond("request", "toto", true).is_err());
-        checks.respond("request", "tool-json", false).unwrap();
+        checks.insert("request", "tool-json", Some("old"), sender).unwrap();
+        assert!(checks.respond("request", "toto", Some("old"), true).is_err());
+        assert!(checks.respond("request", "tool-json", Some("new"), true).is_err());
+        assert!(checks.respond("request", "tool-json", None, true).is_err());
+        checks.respond("request", "tool-json", Some("old"), false).unwrap();
         assert!(!receiver.recv().unwrap());
-        assert!(checks.respond("request", "tool-json", true).is_err());
+        assert!(checks.respond("request", "tool-json", Some("old"), true).is_err());
+        let (sender, receiver) = mpsc::channel();
+        checks.insert("legacy", "toto-history", None, sender).unwrap();
+        assert!(checks.respond("legacy", "toto-history", Some("old"), true).is_err());
+        checks.respond("legacy", "toto-history", None, true).unwrap();
+        assert!(receiver.recv().unwrap());
     }
 
     #[test]
@@ -164,6 +218,51 @@ mod tests {
         assert!(!checks.begin_exit());
         checks.end_exit();
         assert!(checks.begin_exit());
+    }
+
+    #[test]
+    fn creation_and_exit_admission_are_mutually_exclusive() {
+        let checks = ToolCloseChecks::default();
+        let first = checks.begin_creation().unwrap();
+        let second = checks.begin_creation().unwrap();
+        assert!(!checks.begin_exit());
+        drop(first);
+        assert!(!checks.begin_exit());
+        drop(second);
+        assert!(checks.begin_exit());
+        assert!(checks.begin_creation().is_err());
+        checks.end_exit();
+        assert!(checks.begin_creation().is_ok());
+    }
+
+    #[test]
+    fn concurrent_creation_and_exit_cannot_both_enter() {
+        use std::sync::{Arc, Barrier};
+        let checks = Arc::new(ToolCloseChecks::default());
+        let start = Arc::new(Barrier::new(3));
+        let finish = Arc::new(Barrier::new(3));
+        let creation = {
+            let (checks, start, finish) = (checks.clone(), start.clone(), finish.clone());
+            std::thread::spawn(move || {
+                start.wait();
+                let lease = checks.begin_creation().ok();
+                let admitted = lease.is_some();
+                finish.wait();
+                admitted
+            })
+        };
+        let exit = {
+            let (checks, start, finish) = (checks.clone(), start.clone(), finish.clone());
+            std::thread::spawn(move || {
+                start.wait();
+                let admitted = checks.begin_exit();
+                finish.wait();
+                admitted
+            })
+        };
+        start.wait();
+        finish.wait();
+        assert_ne!(creation.join().unwrap(), exit.join().unwrap());
     }
 
     #[test]

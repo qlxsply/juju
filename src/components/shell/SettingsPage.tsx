@@ -28,6 +28,7 @@ import {
     JuTimePicker,
 } from "../ju";
 import type { AppSettings } from "../../services/desktop";
+import { windowReadiness } from "../../services/window-readiness";
 import jujuIcon from "../../assets/icons/juju.png";
 import jsonIcon from "../../assets/icons/json/64x64.png";
 import totoIcon from "../../assets/icons/toto/64x64.png";
@@ -195,15 +196,19 @@ export function SettingsPage({
     useEffect(() => {
         if (!isTauri()) return;
         let unlisten: (() => void) | undefined;
+        let unmark: (() => void) | undefined;
         let active = true;
         void listen<string>("app:navigate-settings", (event) => {
             const valid: PageId[] = ["general", "shortcuts", "storage", "display", "holidays", "updates", "json", "toto", "echo", "kairos"];
             if (valid.includes(event.payload as PageId)) setPage(event.payload as PageId);
         }).then((stopListening) => {
-            if (active) unlisten = stopListening;
+            if (active) {
+                unlisten = stopListening;
+                unmark = windowReadiness.mark("settings-navigation");
+            }
             else stopListening();
         });
-        return () => { active = false; unlisten?.(); };
+        return () => { active = false; unmark?.(); unlisten?.(); };
     }, []);
 
     const commit = async (next: AppSettings): Promise<boolean> => {

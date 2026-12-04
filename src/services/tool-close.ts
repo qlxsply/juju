@@ -4,12 +4,19 @@ export type ToolCloseGuard = (reason: ToolCloseReason) => boolean | Promise<bool
 /** Per-window close checks. A registered guard must explicitly allow the operation. */
 export class ToolCloseCoordinator {
     private guards = new Map<string, ToolCloseGuard>();
+    private listeners = new Set<() => void>();
 
     register(id: string, guard: ToolCloseGuard): () => void {
         this.guards.set(id, guard);
+        this.listeners.forEach((listener) => listener());
         return () => {
             if (this.guards.get(id) === guard) this.guards.delete(id);
         };
+    }
+
+    subscribe(listener: () => void): () => void {
+        this.listeners.add(listener);
+        return () => { this.listeners.delete(listener); };
     }
 
     async prepare(reason: ToolCloseReason): Promise<boolean> {

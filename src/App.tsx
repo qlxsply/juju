@@ -14,9 +14,11 @@ import {
     Settings as SettingsIcon,
 } from "lucide-react";
 import jujuIcon from "./assets/icons/juju.png";
-import { orderedTools, toolCatalog } from "./tools/catalog";
+import { orderedTools } from "./tools/catalog";
 import { launcherTabWrapIndex } from "./tools/launcher-focus.mjs";
+import { createLauncherBlurGuard } from "./tools/launcher-blur-guard.mjs";
 import { toolCloseCoordinator } from "./services/tool-close";
+import { windowReadiness } from "./services/window-readiness";
 import {
     JuBadge,
     JuButton,
@@ -192,56 +194,78 @@ function AppContent() {
     const closingRef = useRef(false);
     const [appSettings, setAppSettings] =
         useState<AppSettings>(defaultAppSettings);
-    const [settingsLoaded, setSettingsLoaded] = useState(false);
-    const processingPendingLaunch = useRef(false);
+    const [launcherSettingsLoaded, setLauncherSettingsLoaded] = useState(false);
 
     useEffect(() => {
         if (!isTauri()) return;
         let active = true;
+        let listenersReady = false;
+        let readySent = false;
         const stops: (() => void)[] = [];
         const track = (stop: () => void) => { if (active) stops.push(stop); else stop(); };
         const window = getCurrentWindow();
-        void window.listen<{ requestId: string; reason: "exit" | "disable" }>("app:prepare-tool-close", async ({ payload }) => {
+        const instance = new URLSearchParams(globalThis.location.search).get("instance");
+        const requiresGuard = nativeLabel === "tool-json" || nativeLabel === "toto" || nativeLabel.startsWith("toto-reminder-");
+        const signalReady = () => {
+            if (!active || !instance || readySent || !listenersReady
+                || (requiresGuard && !toolCloseCoordinator.hasGuards())
+                || (nativeLabel.startsWith("toto-reminder-")
+                    && (!windowReadiness.has("reminder-updates") || !windowReadiness.has("reminder-close")))
+                || (nativeLabel === "main"
+                    && (!windowReadiness.has("launcher-settings") || !windowReadiness.has("launcher-keyboard")
+                        || !windowReadiness.has("launcher-tray-listener")))
+                || (nativeLabel === "settings" && !windowReadiness.has("settings-navigation"))) return;
+            readySent = true;
+            void invoke("complete_window_ready", { instance }).catch((error: unknown) => {
+                console.error("无法确认工具窗口已就绪：", error);
+            });
+        };
+        const unsubscribeGuard = toolCloseCoordinator.subscribe(signalReady);
+        const unsubscribeReadiness = windowReadiness.subscribe(signalReady);
+        const registrations: Promise<void>[] = [];
+        registrations.push(window.listen<{ requestId: string; reason: "exit" | "disable"; instance: string | null }>("app:prepare-tool-close", async ({ payload }) => {
             let allowed = false;
             try {
-                const requiresGuard = nativeLabel === "tool-json" || nativeLabel === "toto";
-                allowed = (!requiresGuard || toolCloseCoordinator.hasGuards()) && await toolCloseCoordinator.prepare(payload.reason);
+                allowed = payload.instance === instance && (!requiresGuard || toolCloseCoordinator.hasGuards()) && await toolCloseCoordinator.prepare(payload.reason);
                 if (allowed) document.documentElement.inert = true;
             } catch (error) {
                 console.error("工具关闭检测失败：", error);
             }
-            await invoke("complete_tool_close_check", { requestId: payload.requestId, allowed }).catch((error: unknown) => {
+            await invoke("complete_tool_close_check", { requestId: payload.requestId, instance, allowed }).catch((error: unknown) => {
                 document.documentElement.inert = false;
                 console.error("无法响应工具关闭检测：", error);
             });
-        }).then(track);
-        void window.listen("app:exit-check-started", () => {
+        }).then(track));
+        registrations.push(window.listen("app:exit-check-started", () => {
             closingRef.current = true;
             if (nativeLabel === "main" || nativeLabel === "settings") document.documentElement.inert = true;
-        }).then(track);
-        if (nativeLabel === "toto" || nativeLabel.startsWith("tool-")) {
-            void window.listen("app:request-tool-window-close", () => {
+        }).then(track));
+        if (nativeLabel === "main" || nativeLabel === "settings" || nativeLabel === "toto" || nativeLabel === "toto-history" || nativeLabel.startsWith("toto-daily-") || nativeLabel.startsWith("tool-")) {
+            registrations.push(window.listen("app:request-tool-window-close", () => {
                 if (!closingRef.current) {
                     if ((nativeLabel === "tool-json" || nativeLabel === "toto") && !toolCloseCoordinator.hasGuards()) {
                         console.error("工具尚未完成初始化，无法安全关闭。");
                         return;
                     }
-                    void closeCurrentToolWindow().catch((error: unknown) => console.error("无法关闭工具窗口：", error));
+                    const close = nativeLabel === "main" ? hideMainWindow : closeCurrentToolWindow;
+                    void close().catch((error: unknown) => console.error("无法关闭窗口：", error));
                 }
-            }).then(track);
+            }).then(track));
         }
-        void window.listen("app:exit-check-cancelled", () => { closingRef.current = false; document.documentElement.inert = false; }).then(track);
-        return () => { active = false; stops.forEach((stop) => stop()); document.documentElement.inert = false; };
+        registrations.push(window.listen("app:exit-check-cancelled", () => { closingRef.current = false; document.documentElement.inert = false; }).then(track));
+        void Promise.all(registrations).then(() => { listenersReady = true; signalReady(); }).catch((error: unknown) => {
+            console.error("无法注册窗口生命周期监听器：", error);
+        });
+        return () => { active = false; unsubscribeGuard(); unsubscribeReadiness(); stops.forEach((stop) => stop()); document.documentElement.inert = false; };
     }, [nativeLabel]);
 
     const launchTool = useCallback(async (toolId: string) => {
         const tool = toolId.toLowerCase();
         if (closingRef.current || appSettings.toolEnabled?.[tool === "echohttp" ? "echo" : tool] === false) return;
-        const title = tool === "echohttp" ? "EchoHttp" : toolCatalog.find((item) => item.id === tool)?.title;
         try {
             if (isTauri()) window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: true }));
             if (tool === "toto") await openTotoToolWindow();
-            else await openToolWindow(tool, title ?? tool);
+            else await openToolWindow(tool);
             if (isTauri()) await hideMainWindow();
         } catch (reason) {
             window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: false }));
@@ -256,8 +280,8 @@ function AppContent() {
             .then((settings) => {
                 if (active) {
                     setAppSettings(settings);
-                    setSettingsLoaded(true);
                     useThemeStore.getState().setMode(settings.theme);
+                    setLauncherSettingsLoaded(true);
                 }
             })
             .catch((error: unknown) => {
@@ -269,34 +293,9 @@ function AppContent() {
     }, []);
 
     useEffect(() => {
-        if (nativeLabel !== "main" || !settingsLoaded || !isTauri()) return;
-        let active = true;
-        let unlisten: (() => void) | undefined;
-        let pendingSignal = false;
-        const launchPending = async () => {
-            if (!active) return;
-            if (processingPendingLaunch.current) { pendingSignal = true; return; }
-            processingPendingLaunch.current = true;
-            try {
-                const tool = await invoke<string | null>("take_pending_tool_launch");
-                if (tool && active) await launchTool(tool);
-            } catch (error) {
-                console.error("无法读取工具启动队列：", error);
-            } finally {
-                processingPendingLaunch.current = false;
-                if (active && pendingSignal) {
-                    pendingSignal = false;
-                    void launchPending();
-                }
-            }
-        };
-        void getCurrentWindow().listen("app:pending-tool-launch", () => { void launchPending(); }).then((stop) => {
-            if (!active) { stop(); return; }
-            unlisten = stop;
-            void launchPending();
-        });
-        return () => { active = false; unlisten?.(); };
-    }, [nativeLabel, settingsLoaded, launchTool]);
+        if (nativeLabel !== "main" || !launcherSettingsLoaded) return;
+        return windowReadiness.mark("launcher-settings");
+    }, [nativeLabel, launcherSettingsLoaded]);
 
     useEffect(() => {
         if (!isTauri() || getCurrentWindow().label !== "main") return;
@@ -1085,12 +1084,32 @@ function Launcher({
             onSelectTool(tool);
         };
         window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
+        const unmark = windowReadiness.mark("launcher-keyboard");
+        return () => { unmark(); window.removeEventListener("keydown", handleKeyDown); };
     }, [onSelectTool, settings.toolKeys, settings.toolEnabled]);
 
     useEffect(() => {
         let dragging = false;
         let settingsSuspended = false;
+        let active = true;
+        let unlistenTray: (() => void) | undefined;
+        let unmarkTray: (() => void) | undefined;
+        const blurGuard = createLauncherBlurGuard({
+            dismiss: () => {
+                if (settings.autoHideLauncher && !suppressAutoHide && !settingsSuspended && !dragging) {
+                    void hideMainWindow().catch(() => undefined);
+                }
+            },
+        });
+        if (isTauri()) {
+            void getCurrentWindow().listen("app:tray-left-click", () => blurGuard.trayClick()).then((stop) => {
+                if (active) {
+                    unlistenTray = stop;
+                    unmarkTray = windowReadiness.mark("launcher-tray-listener");
+                }
+                else stop();
+            }).catch((error: unknown) => console.error("无法监听托盘点击：", error));
+        }
         const onWindowDrag = (event: Event) => {
             dragging = (event as CustomEvent<boolean>).detail;
         };
@@ -1103,19 +1122,24 @@ function Launcher({
         };
         const handleBlur = () => {
             if (settings.autoHideLauncher && isTauri() && !suppressAutoHide && !settingsSuspended && !dragging) {
-                void hideMainWindow().catch(() => undefined);
+                blurGuard.blur();
             }
         };
+        const handleFocus = () => { blurGuard.focus(); endWindowDrag(); };
         window.addEventListener("juju:window-drag", onWindowDrag);
         window.addEventListener("juju:suspend-launcher-autohide", onSettingsSuspended);
         window.addEventListener("mouseup", endWindowDrag);
-        window.addEventListener("focus", endWindowDrag);
+        window.addEventListener("focus", handleFocus);
         window.addEventListener("blur", handleBlur);
         return () => {
+            active = false;
+            unmarkTray?.();
+            unlistenTray?.();
+            blurGuard.dispose();
             window.removeEventListener("juju:window-drag", onWindowDrag);
             window.removeEventListener("juju:suspend-launcher-autohide", onSettingsSuspended);
             window.removeEventListener("mouseup", endWindowDrag);
-            window.removeEventListener("focus", endWindowDrag);
+            window.removeEventListener("focus", handleFocus);
             window.removeEventListener("blur", handleBlur);
         };
     }, [settings.autoHideLauncher, suppressAutoHide]);
