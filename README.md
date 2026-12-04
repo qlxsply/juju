@@ -155,7 +155,7 @@ pnpm exec tauri build --bundles nsis --target x86_64-pc-windows-msvc
 
 推送 `juju_vx.y.z` tag 会触发 Windows 安装包构建；所有检查通过后工作流会**自动正式发布 Release**，无需手动发布草稿。发布工作流使用 `production` 环境中的 `RELEASE_SIGNING_PRIVATE_KEY` 作为 Tauri 签名私钥。如果生成密钥时设置了密码，还需设置 `RELEASE_SIGNING_PRIVATE_KEY_PASSWORD`；无密码时可不设置。私钥不能提交到仓库或发送给其他人，应另行安全备份。
 
-`main` 分支的 **Warm Rust dependency cache** 工作流会预下载 Cargo 依赖，发布时按 `Cargo.lock` 复用该缓存；也可在 GitHub Actions 页面手动运行。缓存只包含下载的依赖，不包含编译产物或签名密钥，单个缓存原始大小超过 1 GiB 时不会保存。发布构建限制为单任务编译以降低内存占用，因此即使命中缓存仍需编译。缓存未预热、依赖变化或缓存过期时，发布仍可正常进行，但需要重新下载依赖。不同标签的缓存不能互相复用。
+**Warm Rust dependency cache** 工作流仅在 GitHub Actions 页面手动运行，不再随 `main` 分支提交自动执行。发布时仍可按 `Cargo.lock` 复用已有缓存；缓存只包含下载的依赖，不包含编译产物或签名密钥，单个缓存原始大小超过 1 GiB 时不会保存。发布构建限制为单任务编译以降低内存占用，因此即使命中缓存仍需编译。缓存未预热、依赖变化或缓存过期时，发布仍可正常进行，但需要重新下载依赖。不同标签的缓存不能互相复用。
 
 客户端的 Tauri 更新公钥来自仓库根目录的 `juju.key.pub`：应用构建时嵌入该文件，发布工作流会从同一文件生成临时 Tauri 打包配置，并在构建前签名验证样本，确认私钥和公钥匹配。替换该文件并提交后，后续构建会使用新公钥；GitHub `production` 环境中的私钥也必须与之匹配，否则发布校验失败。
 

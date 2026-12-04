@@ -1,8 +1,6 @@
 name: Warm Rust dependency cache
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
