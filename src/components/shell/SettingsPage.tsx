@@ -26,6 +26,7 @@ import {
     JuSelect,
     JuSwitch,
     JuTimePicker,
+    ValidationIndicator,
 } from "../ju";
 import type { AppSettings } from "../../services/desktop";
 import { windowReadiness } from "../../services/window-readiness";
@@ -35,6 +36,7 @@ import totoIcon from "../../assets/icons/toto/64x64.png";
 import { useTimeContext } from "../date-time/time-context";
 import {
     chooseDataRoot,
+    setPendingDataRoot,
     restartForDataRoot,
     checkForUpdates,
     installUpdate,
@@ -211,6 +213,23 @@ export function SettingsPage({
         return () => { active = false; unmark?.(); unlisten?.(); };
     }, []);
 
+    useEffect(() => {
+        if (!isTauri()) return;
+        let active = true;
+        let unlisten: (() => void) | undefined;
+        void listen("app:settings-reopened", () => {
+            void Promise.all([loadSettingsPageSettings(), loadTotoSettingsForSettings()])
+                .then(([appSettings, loaded]) => {
+                    if (!active) return;
+                    onSettingsChanged(appSettings);
+                    setTotoSettings(loaded);
+                    setDailyStartDraft(loaded.daily_review_start_time ?? "");
+                    setDailyEndDraft(loaded.daily_review_end_time ?? "");
+                }).catch((reason: unknown) => { if (active) setError(String(reason)); });
+        }).then((stop) => { if (active) unlisten = stop; else stop(); });
+        return () => { active = false; unlisten?.(); };
+    }, [onSettingsChanged]);
+
     const commit = async (next: AppSettings): Promise<boolean> => {
         const previous = settings;
         onSettingsChanged(next);
@@ -312,15 +331,15 @@ export function SettingsPage({
                         }
                     />
                 </SettingRow>
-                <SettingRow kind="toggle" label="点击空白区域时自动隐藏应用">
-                    <ToolSwitch
-                        label="点击空白区域时自动隐藏应用"
-                        checked={settings.autoHideLauncher}
-                        onChange={(value) => update("autoHideLauncher", value)}
-                    />
-                </SettingRow>
             </SettingsSection>
             <SettingsSection title="窗口行为">
+                <SettingRow kind="toggle" label="关闭窗口时释放内存" info="开启后关闭窗口将释放内存，下次打开时重新创建；关闭后保留常用窗口以加快打开速度，内存占用会增加。">
+                    <ToolSwitch
+                        label="关闭窗口时释放内存"
+                        checked={settings.releaseMemoryOnWindowClose}
+                        onChange={(value) => update("releaseMemoryOnWindowClose", value)}
+                    />
+                </SettingRow>
                 <SettingRow kind="toggle" label="工具关闭后重新显示入口">
                     <ToolSwitch
                         label="工具关闭后重新显示入口"
@@ -691,13 +710,16 @@ export function SettingsPage({
                 <SettingsSection title="存储设置">
                     <PathRow
                         path={settings.pendingDataRoot ?? settings.dataRoot}
+                        info={settings.pendingDataRoot ? "新目录将在下次启动时生效，当前仍使用原目录。" : undefined}
                         editable
                         onChange={(path) => {
                             const pending = path === settings.dataRoot ? null : path;
                             if (pending === settings.pendingDataRoot) return;
-                            void update("pendingDataRoot", pending).then((saved) => {
-                                if (saved && pending) setRestartPrompt(true);
-                            });
+                            void setPendingDataRoot(pending).then(() => {
+                                onSettingsChanged({ ...settings, pendingDataRoot: pending });
+                                setError("");
+                                if (pending) setRestartPrompt(true);
+                            }).catch((reason: unknown) => setError(String(reason)));
                         }}
                     />
                 </SettingsSection>
@@ -951,17 +973,20 @@ function SettingRow({
     label,
     children,
     description,
+    info,
     kind = "control",
 }: {
     label: string;
     children: ReactNode;
     description?: string;
+    info?: string;
     kind?: "control" | "toggle" | "numeric" | "time" | "select" | "shortcut" | "status" | "info";
 }) {
+    const fieldId = useId();
     return (
         <div className={`setting-row setting-row--${kind}`}>
             <div className="setting-label">
-                {label}
+                <span className="ju-field-heading">{label}{info && <ValidationIndicator fieldId={fieldId} messages={[{ level: "info", text: info }]} />}</span>
                 {description && (
                     <div className="setting-description">{description}</div>
                 )}
@@ -1040,21 +1065,25 @@ function PathRow({
     path,
     label,
     onOpen,
+    info,
     editable = false,
     onChange,
 }: {
     path: string;
     label?: string;
     onOpen?: () => Promise<void>;
+    info?: string;
     editable?: boolean;
     onChange?: (path: string) => void;
 }) {
     const [error, setError] = useState("");
+    const fieldId = useId();
     return (
         <>
         <div className="setting-row setting-row--path">
             <div className="setting-label path-label">
                 <span className="path-name">{label ?? (editable ? "根目录" : "数据目录")}</span>
+                {info && <ValidationIndicator fieldId={fieldId} messages={[{ level: "info", text: info }]} />}
                 <span className="path-value" title={path}>{path}</span>
             </div>
             <div className="setting-control">

@@ -15,6 +15,7 @@ mod update_check;
 mod window_ready;
 mod window_operations;
 mod tray_open_gate;
+mod launcher_position;
 // The model is introduced separately before production window paths migrate.
 #[allow(dead_code)]
 mod window_lifecycle;
@@ -28,7 +29,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalPosition, Manager, Position, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use toto::{TotoHistoryItem, TotoHoliday, TotoItem};
@@ -48,6 +49,8 @@ struct WindowPosition {
 }
 
 struct WindowPositionStore(Arc<Mutex<HashMap<String, WindowPosition>>>);
+#[derive(Default)]
+struct LauncherPositionStore(Mutex<Option<PhysicalPosition<i32>>>);
 static TOTO_SYNC_LOCK: Mutex<()> = Mutex::new(());
 static DAILY_REVIEW_LOCK: Mutex<()> = Mutex::new(());
 static SETTINGS_TRANSACTION_LOCK: Mutex<()> = Mutex::new(());
@@ -850,7 +853,8 @@ fn active_tool_shortcuts(shortcuts: &BTreeMap<String, String>, enabled: &BTreeMa
     shortcuts
         .iter()
         .filter(|(tool, shortcut)| {
-            enabled.get(*tool).copied().unwrap_or(true)
+            tool_registry::get(tool).is_some()
+                && enabled.get(*tool).copied().unwrap_or(true)
                 && !shortcut.trim().is_empty() && !shortcut.eq_ignore_ascii_case("None")
         })
         .map(|(tool, shortcut)| (tool.clone(), normalize_shortcut(shortcut)))
@@ -943,8 +947,16 @@ async fn hide_main_window(window: tauri::WebviewWindow, instance: String) -> Res
         let lock = operations.lock_for("main").ok_or("主界面未注册。")?;
         let _guard = lock.lock().map_err(|_| "主界面状态不可用。")?;
         if !operations.is_current("main", &instance)? { return Err("主界面实例已关闭或发生变化。".into()); }
-        window.destroy().map_err(|error| error.to_string())?;
-        operations.remove("main", &instance)?;
+        if let Ok(position) = window.outer_position() {
+            remember_launcher_position(&app, position, window.is_visible().unwrap_or(false),
+                window.is_minimized().unwrap_or(true), window.is_maximized().unwrap_or(true));
+        }
+        if AppSettings::load(&app)?.release_memory_on_window_close {
+            window.destroy().map_err(|error| error.to_string())?;
+            operations.remove("main", &instance)?;
+        } else {
+            window.hide().map_err(|error| error.to_string())?;
+        }
         Ok(())
     }).await.map_err(|error| error.to_string())?
 }
@@ -994,6 +1006,27 @@ fn remember_window_position(
 async fn open_settings_window_command(app: AppHandle, section: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || request_settings_window(&app, section.as_deref()))
         .await.map_err(|error| error.to_string())?
+}
+
+fn should_destroy_closed_window(label: &str, release_memory: bool) -> bool {
+    release_memory || !(label == "settings" || label == "toto" || label == "toto-history" || label.starts_with("tool-"))
+}
+
+#[cfg(test)]
+mod window_close_policy_tests {
+    use super::should_destroy_closed_window;
+
+    #[test]
+    fn common_windows_follow_preference_and_temporary_windows_are_destroyed() {
+        for label in ["settings", "toto", "toto-history", "tool-json", "tool-design-system"] {
+            assert!(should_destroy_closed_window(label, true));
+            assert!(!should_destroy_closed_window(label, false));
+        }
+        for label in ["toto-reminder-123", "toto-daily-review", "demo-tool"] {
+            assert!(should_destroy_closed_window(label, true));
+            assert!(should_destroy_closed_window(label, false));
+        }
+    }
 }
 
 fn close_window(window: tauri::WebviewWindow, label: String, instance: Option<String>) -> Result<(), String> {
@@ -1048,15 +1081,17 @@ fn close_window(window: tauri::WebviewWindow, label: String, instance: Option<St
             });
         should_return_to_launcher_on_close(&label, preferred)
     };
-    let result = if label == "settings" {
-        let _ = app.emit_to("main", "app:settings-closed", ());
-        window.destroy().map_err(|error| error.to_string())
+    let destroy = should_destroy_closed_window(&label, AppSettings::load(&app)?.release_memory_on_window_close);
+    if destroy {
+        window.destroy().map_err(|error| error.to_string())?;
+        if let Some(instance) = instance.as_deref() {
+            if lock.is_some() { operations.remove(&label, instance)?; }
+        }
     } else {
-        window.destroy().map_err(|error| error.to_string())
-    };
-    result?;
-    if let Some(instance) = instance.as_deref() {
-        if lock.is_some() { operations.remove(&label, instance)?; }
+        window.hide().map_err(|error| error.to_string())?;
+    }
+    if label == "settings" {
+        let _ = app.emit_to("main", "app:settings-closed", ());
     }
     if let Some(id) = label.strip_prefix("tool-") {
         if let Some(tool) = tool_registry::get(id) { tool.idle()?; }
@@ -1271,6 +1306,17 @@ fn prepare_tool_window(app: AppHandle, id: String) -> Result<bool, String> {
     tool.prepare(&app)
 }
 
+#[tauri::command]
+fn set_pending_data_root(app: AppHandle, pending: Option<String>) -> Result<(), String> {
+    let _guard = SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请稍后重试。")?;
+    settings::set_pending_data_root(&app, pending.as_deref())?;
+    match load_settings_page_settings(app.clone()) {
+        Ok(settings) => { let _ = app.emit("app:settings-changed", settings); }
+        Err(error) => log::warn!("待切换目录已保存，但无法广播设置：{error}"),
+    }
+    Ok(())
+}
+
 /// Caller holds the window identity lock and an admission lease.
 fn build_managed_window(
     app: &AppHandle,
@@ -1361,7 +1407,7 @@ fn request_tool_window(app: &AppHandle, id: &str) -> Result<(), String> {
         if !operations.has_instance(&label)? {
             return Err("工具窗口正在关闭，请稍后重试。".into());
         }
-        if reloaded && spec.id == "json" {
+        if spec.id == "json" && (reloaded || !window.is_visible().map_err(|error| error.to_string())?) {
             let _ = app.emit_to(&label, "app:json-cache-refreshed", ());
         }
         window.show().map_err(|error| error.to_string())?;
@@ -1574,6 +1620,27 @@ fn ensure_main_window(app: &AppHandle) -> Result<(), String> {
     ensure_main_window_with_policy(app, false)
 }
 
+fn remember_launcher_position(app: &AppHandle, position: PhysicalPosition<i32>, visible: bool, minimized: bool, maximized: bool) {
+    if launcher_position::recordable(position, visible, minimized, maximized) {
+        if let Ok(mut stored) = app.state::<LauncherPositionStore>().0.lock() {
+            *stored = Some(position);
+        }
+    }
+}
+
+fn restored_launcher_position(app: &AppHandle) -> Option<PhysicalPosition<i32>> {
+    let position = *app.state::<LauncherPositionStore>().0.lock().ok()?;
+    let areas: Vec<_> = app.available_monitors().ok()?.iter().map(|monitor| {
+        let area = monitor.work_area();
+        launcher_position::WorkArea {
+            x: area.position.x, y: area.position.y,
+            width: area.size.width, height: area.size.height,
+            scale: monitor.scale_factor(),
+        }
+    }).collect();
+    launcher_position::restore(position?, &areas)
+}
+
 fn ensure_main_window_with_policy(app: &AppHandle, ignore_existing: bool) -> Result<(), String> {
     let checks = app.state::<tool_close::ToolCloseChecks>();
     let _admission = checks.begin_creation()?;
@@ -1581,30 +1648,26 @@ fn ensure_main_window_with_policy(app: &AppHandle, ignore_existing: bool) -> Res
     let lock = operations.lock_for("main").ok_or("主界面未注册。")?;
     let _guard = lock.lock().map_err(|_| "主界面状态不可用。")?;
     if let Some(window) = app.get_webview_window("main") {
-        if ignore_existing { return Ok(()); }
+        if ignore_existing && window.is_visible().map_err(|error| error.to_string())? { return Ok(()); }
         if !operations.has_instance("main")? { return Err("主界面正在关闭，请稍后重试。".into()); }
-        if let Some(position_store) = app.try_state::<WindowPositionStore>() {
-            if let Ok(positions) = position_store.0.lock() {
-                if let Some(position) = positions.get("main") {
-                    let _ = window.set_position(Position::Logical(LogicalPosition::new(
-                        position.x, position.y,
-                    )));
-                }
-            }
-        }
         window.show().map_err(|error| error.to_string())?;
         window.unminimize().map_err(|error| error.to_string())?;
         window.set_focus().map_err(|error| error.to_string())?;
     } else {
         let instance = uuid::Uuid::new_v4().to_string();
-        let mut builder = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App(format!("/?instance={instance}").into()))
+        let builder = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App(format!("/?instance={instance}").into()))
             .title("JuJu").inner_size(750.0, 464.0).min_inner_size(750.0, 320.0)
-            .decorations(false).resizable(false).visible(false);
-        let position = app.try_state::<WindowPositionStore>()
-            .and_then(|store| store.0.lock().ok().and_then(|positions| positions.get("main").copied()));
-        if let Some(position) = position { builder = builder.position(position.x, position.y); }
-        else { builder = builder.center(); }
-        let window = build_managed_window(app, "main", &instance, || builder.build().map_err(|error| error.to_string()))?;
+            .decorations(false).resizable(false).visible(false).center();
+        let position = restored_launcher_position(app);
+        let window = build_managed_window(app, "main", &instance, || {
+            let window = builder.build().map_err(|error| error.to_string())?;
+            if let Some(position) = position {
+                if let Err(error) = window.set_position(Position::Physical(position)) {
+                    log::warn!("无法恢复主界面位置：{error}");
+                }
+            }
+            Ok(window)
+        })?;
         if let Err(error) = window.set_focus() { log::warn!("无法激活主界面：{error}"); }
     }
     Ok(())
@@ -1615,7 +1678,7 @@ fn valid_settings_section(section: &str) -> bool {
 }
 
 fn open_main_from_tray(app: &AppHandle) {
-    if app.get_webview_window("main").is_some() { return; }
+    if app.get_webview_window("main").is_some_and(|window| window.is_visible().unwrap_or(false)) { return; }
     let gate = app.state::<Arc<tray_open_gate::TrayOpenGate>>().inner().clone();
     let Some(lease) = gate.try_begin() else { return };
     let app = app.clone();
@@ -1642,6 +1705,9 @@ fn request_settings_window(app: &AppHandle, section: Option<&str>) -> Result<(),
         }
         if let Some(section) = section {
             app.emit_to("settings", "app:navigate-settings", section).map_err(|error| error.to_string())?;
+        }
+        if !window.is_visible().map_err(|error| error.to_string())? {
+            app.emit_to("settings", "app:settings-reopened", ()).map_err(|error| error.to_string())?;
         }
         window.show().map_err(|error| error.to_string())?;
         window.unminimize().map_err(|error| error.to_string())?;
@@ -1686,34 +1752,6 @@ fn request_settings_window(app: &AppHandle, section: Option<&str>) -> Result<(),
     Ok(())
 }
 
-fn toggle_main(app: &AppHandle) {
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let result = (|| -> Result<bool, String> {
-            let checks = app.state::<tool_close::ToolCloseChecks>();
-            let _admission = checks.begin_creation()?;
-            let operations = app.state::<window_operations::WindowOperations>();
-            let lock = operations.lock_for("main").ok_or("主界面未注册。")?;
-            let _guard = lock.lock().map_err(|_| "主界面状态不可用。")?;
-            if let Some(window) = app.get_webview_window("main") {
-                if window.is_visible().map_err(|error| error.to_string())? {
-                    let instance = operations.current_instance("main")?.ok_or("主界面正在关闭。")?;
-                    window.destroy().map_err(|error| error.to_string())?;
-                    operations.remove("main", &instance)?;
-                    return Ok(false);
-                }
-                return Err("主界面正在启动或关闭。".into());
-            }
-            Ok(true)
-        })();
-        match result {
-            Ok(true) => { if let Err(error) = ensure_main_window(&app) { log::error!("无法打开主界面：{error}"); } }
-            Ok(false) => {}
-            Err(error) => log::warn!("无法切换主界面：{error}"),
-        }
-    });
-}
-
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = tauri::menu::MenuBuilder::new(app)
         .text("show", "JuJu")
@@ -1747,10 +1785,6 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             }
         })
         .on_tray_icon_event(|tray, event| {
-            if matches!(&event, TrayIconEvent::Click { button: MouseButton::Left, .. }
-                | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }) {
-                let _ = tray.app_handle().emit_to("main", "app:tray-left-click", ());
-            }
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
@@ -1828,7 +1862,7 @@ fn prepare_tool_windows_for_exit(app: &AppHandle) -> Result<bool, String> {
             |label| checks.check_window(app, label, "exit"),
             || active_tool_window_labels(app),
         ),
-        || AppSettings::apply_pending_data_root(app),
+        || Ok(()),
     )
 }
 
@@ -1945,10 +1979,12 @@ mod tool_activation_tests {
         let shortcuts = BTreeMap::from([
             ("toto".to_string(), "Alt+T".to_string()),
             ("json".to_string(), "Alt+J".to_string()),
+            ("future".to_string(), "invalid++".to_string()),
         ]);
         let enabled = BTreeMap::from([("toto".to_string(), false)]);
         let active = active_tool_shortcuts(&shortcuts, &enabled);
         assert!(!active.contains_key("toto"));
+        assert!(!active.contains_key("future"));
         assert_eq!(active.get("json").map(String::as_str), Some("Alt+J"));
     }
 
@@ -2002,7 +2038,8 @@ pub fn run() {
                 }
             }
             if let WindowEvent::Moved(position) = event {
-                if let Some(store) = window.app_handle().try_state::<WindowPositionStore>() {
+                if window.label() != "main"
+                    && let Some(store) = window.app_handle().try_state::<WindowPositionStore>() {
                     if let Ok(mut positions) = store.0.lock() {
                         let scale = window.scale_factor().unwrap_or(1.0);
                         if !window.is_maximized().unwrap_or(false) {
@@ -2022,7 +2059,7 @@ pub fn run() {
                 }
             }
             if let WindowEvent::Resized(size) = event {
-                if !window.is_maximized().unwrap_or(false)
+                if window.label() != "main" && !window.is_maximized().unwrap_or(false)
                     && !window.is_minimized().unwrap_or(false)
                 {
                     if let (Some(store), Ok(position), Ok(scale)) = (
@@ -2077,7 +2114,7 @@ pub fn run() {
                             })
                             .unwrap_or(false);
                         if is_launcher {
-                            toggle_main(app);
+                            show_main(app);
                             return;
                         }
                         let tool = status.tools.lock().ok().and_then(|registered| {
@@ -2105,6 +2142,7 @@ pub fn run() {
         .manage(ReminderWindows::default())
         .manage(tool_close::ToolCloseChecks::default())
         .manage(window_ready::WindowReady::default())
+        .manage(LauncherPositionStore::default())
         .manage(Arc::new(tray_open_gate::TrayOpenGate::default()))
         .manage(window_operations::WindowOperations::new(tool_registry::TOOLS.iter().map(|tool| {
             if tool.id == "toto" { "toto".to_string() } else { format!("tool-{}", tool.id) }
@@ -2131,6 +2169,7 @@ pub fn run() {
             load_app_settings,
             load_settings_page_settings,
             save_app_settings,
+            set_pending_data_root,
             set_tool_enabled,
             schedule_demo_task,
             cancel_scheduled_task,

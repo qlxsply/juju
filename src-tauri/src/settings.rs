@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager};
 
 const SETTINGS_FILE: &str = "config.json";
 const DATA_ROOT_POINTER: &str = "data-location.json";
+const PENDING_DATA_ROOT_POINTER: &str = "data-location.pending.json";
 
 struct CachedAppSettings {
     root: PathBuf,
@@ -46,6 +47,7 @@ pub struct AppSettings {
     pub auto_check_updates: bool,
     pub debug_logging: bool,
     pub return_to_launcher_on_tool_close: bool,
+    pub release_memory_on_window_close: bool,
     pub launcher_timeout_milliseconds: u32,
     pub leader_shortcut: String,
     pub tool_order: Vec<String>,
@@ -193,6 +195,7 @@ impl Default for AppSettings {
             auto_check_updates: true,
             debug_logging: false,
             return_to_launcher_on_tool_close: false,
+            release_memory_on_window_close: true,
             launcher_timeout_milliseconds: 2000,
             leader_shortcut: "Ctrl+Alt+Space".into(),
             tool_order: Vec::new(),
@@ -218,23 +221,15 @@ impl Default for AppSettings {
 
 impl AppSettings {
     pub fn startup_check(app: &AppHandle) -> Result<Self, String> {
-        let root = current_data_root(app)?;
+        let directory = app_data_directory(app)?;
+        fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+        activate_pending_data_root(&directory)?;
+        let root = resolve_data_root(&directory)?;
         let mut cache = APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")?;
         ensure_data_root(&root)?;
+        ensure_data_root_pointer(&directory, &root)?;
         let settings = Self::load_from_root(&root)?;
         *cache = Some(CachedAppSettings { root, settings: settings.clone() });
-        if settings.pending_data_root.is_none() {
-            return Ok(settings);
-        }
-        // A previous process may have ended without the normal exit sequence.
-        // Apply its saved pending directory before starting any tools.
-        drop(cache);
-        Self::apply_pending_data_root(app)?;
-        let root = current_data_root(app)?;
-        ensure_data_root(&root)?;
-        let settings = Self::load_from_root(&root)?;
-        *APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")? =
-            Some(CachedAppSettings { root, settings: settings.clone() });
         Ok(settings)
     }
 
@@ -242,13 +237,17 @@ impl AppSettings {
         let mut cache = APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")?;
         if let Some(cached) = cache.as_ref() {
             log::debug!("缓存命中 名称=应用配置 值={:?}", serde_json::to_value(&cached.settings));
-            return Ok(cached.settings.clone());
+            let mut settings = cached.settings.clone();
+            settings.pending_data_root = read_pending_data_root(&app_data_directory(app)?)?;
+            return Ok(settings);
         }
         let root = current_data_root(app)?;
         ensure_data_root(&root)?;
         let settings = Self::load_from_root(&root)?;
         log::debug!("缓存添加 名称=应用配置 路径={} 值={:?}", root.display(), serde_json::to_value(&settings));
         *cache = Some(CachedAppSettings { root, settings: settings.clone() });
+        let mut settings = settings;
+        settings.pending_data_root = read_pending_data_root(&app_data_directory(app)?)?;
         Ok(settings)
     }
 
@@ -256,7 +255,9 @@ impl AppSettings {
     pub fn read_for_refresh(app: &AppHandle) -> Result<Self, String> {
         let root = PathBuf::from(Self::load(app)?.data_root);
         ensure_data_root(&root)?;
-        Self::load_from_root(&root)
+        let mut settings = Self::load_from_root(&root)?;
+        settings.pending_data_root = read_pending_data_root(&app_data_directory(app)?)?;
+        Ok(settings)
     }
 
     fn load_from_root(data_root: &Path) -> Result<Self, String> {
@@ -266,13 +267,27 @@ impl AppSettings {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(format!("无法读取配置 {}：{error}", path.display())),
         };
-        let parsed = contents.as_ref().and_then(|bytes| serde_json::from_slice::<Self>(bytes).ok());
+        let parsed = contents.as_ref().and_then(|bytes| {
+            let mut value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+            let object = value.as_object_mut()?;
+            object.remove("dataRoot");
+            object.remove("pendingDataRoot");
+            // Unregistered tool IDs are not active configuration in this version.
+            // Preserve well-typed future values where the model supports them.
+            if let Some(keys) = object.get_mut("toolKeys").and_then(serde_json::Value::as_object_mut) {
+                keys.retain(|id, value| crate::tool_registry::get(id).is_some() || value.is_string());
+            }
+            if let Some(enabled) = object.get_mut("toolEnabled").and_then(serde_json::Value::as_object_mut) {
+                enabled.retain(|id, value| crate::tool_registry::get(id).is_some() || value.is_boolean());
+            }
+            if let Some(shortcuts) = object.get_mut("toolGlobalShortcuts").and_then(serde_json::Value::as_object_mut) {
+                shortcuts.retain(|id, value| crate::tool_registry::get(id).is_some() || value.is_string());
+            }
+            serde_json::from_value::<Self>(value).ok()
+        });
         let mut reset = parsed.is_none();
         let mut settings = parsed.unwrap_or_default();
         let defaults = Self::default();
-        settings
-            .tool_keys
-            .retain(|tool, _| defaults.tool_keys.contains_key(tool));
         for (tool, key) in defaults.tool_keys {
             settings.tool_keys.entry(tool).or_insert(key);
         }
@@ -283,11 +298,7 @@ impl AppSettings {
                 .or_insert(shortcut);
         }
         settings.data_root = data_root.to_string_lossy().into_owned();
-        if validate_app_settings(&settings).is_err()
-            || settings.pending_data_root.as_ref().is_some_and(|pending| {
-                validate_pending_data_root(Path::new(pending), data_root).is_err()
-            })
-        {
+        if validate_app_settings(&settings).is_err() {
             settings = Self::default();
             settings.data_root = data_root.to_string_lossy().into_owned();
             reset = true;
@@ -306,10 +317,6 @@ impl AppSettings {
         Self::load(app)?;
         let mut cache = APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")?;
         let cached = cache.as_mut().ok_or("应用配置缓存未初始化。")?;
-        let data_root = &cached.root;
-        if let Some(pending) = &settings.pending_data_root {
-            validate_pending_data_root(Path::new(pending), data_root)?;
-        }
         if let Err(error) = cached.commit(settings.clone()) {
             log::error!("应用配置缓存提交失败并失效：{error}");
             *cache = None;
@@ -318,37 +325,12 @@ impl AppSettings {
         Ok(())
     }
 
-    pub fn apply_pending_data_root(app: &AppHandle) -> Result<(), String> {
-        let mut settings = Self::load(app)?;
-        let Some(pending) = settings.pending_data_root.clone() else {
-            return Ok(());
-        };
-        let old_root = PathBuf::from(&settings.data_root);
-        let new_root = PathBuf::from(&pending);
-        validate_pending_data_root(&new_root, &old_root)?;
-        ensure_data_root(&new_root)?;
-
-        settings.pending_data_root = None;
-        Self::save(app, &settings)?;
-        let directory = app_data_directory(app)?;
-        fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-        let pointer = directory.join(DATA_ROOT_POINTER);
-        let contents = serde_json::to_string_pretty(&DataRootPointer {
-            data_root: new_root.to_string_lossy().into_owned(),
-        })
-        .map_err(|error| error.to_string())?;
-        if let Err(error) = write_text_atomic(&pointer, &contents) {
-            settings.pending_data_root = Some(pending);
-            if let Err(rollback) = Self::save(app, &settings) {
-                log::error!("恢复待迁移数据目录设置失败：{rollback}");
-            }
-            return Err(error);
-        }
-        Ok(())
-    }
-
     fn save_to_path(path: &Path, settings: &Self) -> Result<(), String> {
-        let contents = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())?;
+        let mut value = serde_json::to_value(settings).map_err(|error| error.to_string())?;
+        let object = value.as_object_mut().ok_or("应用配置格式无效。")?;
+        object.remove("dataRoot");
+        object.remove("pendingDataRoot");
+        let contents = serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?;
         fs::write_atomic(path, contents).map_err(|error| error.to_string())
     }
 }
@@ -359,7 +341,8 @@ fn validate_app_settings(settings: &AppSettings) -> Result<(), String> {
     }
     if crate::normalize_shortcut(&settings.leader_shortcut)
         .parse::<tauri_plugin_global_shortcut::Shortcut>().is_err()
-        || settings.tool_global_shortcuts.values().any(|shortcut| {
+        || settings.tool_global_shortcuts.iter().any(|(id, shortcut)| {
+            crate::tool_registry::get(id).is_some() &&
             !shortcut.trim().is_empty() && !shortcut.eq_ignore_ascii_case("none")
                 && crate::normalize_shortcut(shortcut)
                     .parse::<tauri_plugin_global_shortcut::Shortcut>().is_err()
@@ -370,7 +353,10 @@ fn validate_app_settings(settings: &AppSettings) -> Result<(), String> {
     if !(250..=30_000).contains(&settings.launcher_timeout_milliseconds) {
         return Err("主界面超时必须在 250 到 30000 毫秒之间。".into());
     }
-    let keys: Vec<_> = settings.tool_keys.values().collect();
+    let keys: Vec<_> = settings.tool_keys.iter()
+        .filter(|(id, _)| crate::tool_registry::get(id).is_some())
+        .map(|(_, key)| key)
+        .collect();
     if keys.iter().any(|key| {
         let mut characters = key.chars();
         !characters.next().is_some_and(char::is_alphanumeric) || characters.next().is_some()
@@ -390,6 +376,172 @@ fn validate_app_settings(settings: &AppSettings) -> Result<(), String> {
 #[serde(rename_all = "camelCase")]
 struct DataRootPointer {
     data_root: String,
+}
+
+fn read_pending_data_root(directory: &Path) -> Result<Option<String>, String> {
+    let path = directory.join(PENDING_DATA_ROOT_POINTER);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("无法读取待切换目录 {}：{error}", path.display())),
+    };
+    let pointer: DataRootPointer = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("待切换目录文件无效：{error}"))?;
+    if !Path::new(&pointer.data_root).is_absolute() {
+        return Err("待切换数据目录必须是绝对路径。".into());
+    }
+
+    Ok(Some(pointer.data_root))
+}
+
+#[cfg(test)]
+mod pointer_tests {
+    use super::{AppSettings, DATA_ROOT_POINTER, PENDING_DATA_ROOT_POINTER, resolve_data_root,
+        ensure_data_root, load_json_tool_settings_at, stage_data_root, activate_pending_data_root,
+        write_data_root_pointer};
+    use std::fs;
+    #[test]
+    fn release_memory_defaults_on_and_round_trips() {
+        let defaults: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(defaults.release_memory_on_window_close);
+        let settings: AppSettings = serde_json::from_str(r#"{"releaseMemoryOnWindowClose":false}"#).unwrap();
+        assert!(!settings.release_memory_on_window_close);
+        assert_eq!(serde_json::to_value(settings).unwrap()["releaseMemoryOnWindowClose"], false);
+    }
+    #[test]
+    fn legacy_paths_and_unknown_fields_are_ignored_without_resetting_settings() {
+        let root = std::env::temp_dir().join(format!("juju-portable-config-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("config.json");
+        fs::write(&path, r#"{"theme":"dark","dataRoot":{"invalid":true},"pendingDataRoot":42,"futureOption":{"x":1},"toolKeys":{"future":42,"future-valid":"J"},"toolEnabled":{"future":false,"future-invalid":{}},"toolGlobalShortcuts":{"future":"invalid++","future-invalid":42},"toolOrder":["future"]}"#).unwrap();
+        let settings = AppSettings::load_from_root(&root).unwrap();
+        assert_eq!(settings.theme, "dark");
+        assert_eq!(settings.data_root, root.to_string_lossy());
+        assert!(settings.pending_data_root.is_none());
+        assert_eq!(settings.tool_enabled.get("future"), Some(&false));
+        assert_eq!(settings.tool_keys.get("future-valid").map(String::as_str), Some("J"));
+        assert_eq!(settings.tool_global_shortcuts.get("future").map(String::as_str), Some("invalid++"));
+        assert_eq!(settings.tool_order, ["future"]);
+        assert!(fs::read_to_string(&path).unwrap().contains("futureOption"));
+        AppSettings::save_to_path(&path, &settings).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(saved.get("dataRoot").is_none());
+        assert!(saved.get("pendingDataRoot").is_none());
+        assert_eq!(saved["theme"], "dark");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn root_change_is_staged_until_startup_and_is_idempotent() {
+        let root = std::env::temp_dir().join(format!("juju-pointer-{}", uuid::Uuid::new_v4()));
+        let local = root.join("local");
+        let old = root.join("old");
+        let new = root.join("new");
+        fs::create_dir_all(&local).unwrap();
+        ensure_data_root(&old).unwrap();
+        ensure_data_root(&new).unwrap();
+        write_data_root_pointer(&local.join(DATA_ROOT_POINTER), &old).unwrap();
+        stage_data_root(&local, &old, Some(new.to_str().unwrap())).unwrap();
+        assert_eq!(resolve_data_root(&local).unwrap(), old);
+        assert!(local.join(PENDING_DATA_ROOT_POINTER).exists());
+        activate_pending_data_root(&local).unwrap();
+        assert_eq!(resolve_data_root(&local).unwrap(), new);
+        assert!(!local.join(PENDING_DATA_ROOT_POINTER).exists());
+        // Simulate a crash after the pointer was written but before pending was removed.
+        write_data_root_pointer(&local.join(PENDING_DATA_ROOT_POINTER), &new).unwrap();
+        activate_pending_data_root(&local).unwrap();
+        assert_eq!(resolve_data_root(&local).unwrap(), new);
+        assert!(!local.join(PENDING_DATA_ROOT_POINTER).exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn invalid_pending_pointer_never_changes_the_active_root() {
+        let root = std::env::temp_dir().join(format!("juju-invalid-pointer-{}", uuid::Uuid::new_v4()));
+        let local = root.join("local");
+        let old = root.join("old");
+        fs::create_dir_all(&local).unwrap();
+        ensure_data_root(&old).unwrap();
+        write_data_root_pointer(&local.join(DATA_ROOT_POINTER), &old).unwrap();
+        fs::write(local.join(PENDING_DATA_ROOT_POINTER), r#"{"dataRoot":"relative"}"#).unwrap();
+        assert!(activate_pending_data_root(&local).is_err());
+        assert_eq!(resolve_data_root(&local).unwrap(), old);
+        assert!(local.join(PENDING_DATA_ROOT_POINTER).exists());
+        stage_data_root(&local, &old, None).unwrap();
+        assert!(!local.join(PENDING_DATA_ROOT_POINTER).exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn json_settings_ignore_unknown_fields_of_any_type() {
+        let root = std::env::temp_dir().join(format!("juju-json-unknown-{}", uuid::Uuid::new_v4()));
+        let directory = root.join("tools/json");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("settings.json"), r#"{"indentSize":4,"futureOption":{"any":true},"shortcuts":{"futureAction":42}}"#).unwrap();
+        let settings = load_json_tool_settings_at(&root).unwrap();
+        assert_eq!(settings["indentSize"], 4);
+        assert!(settings.get("futureOption").is_none());
+        assert!(settings["shortcuts"].get("futureAction").is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+fn write_data_root_pointer(path: &Path, root: &Path) -> Result<(), String> {
+    let contents = serde_json::to_string_pretty(&DataRootPointer {
+        data_root: root.to_string_lossy().into_owned(),
+    }).map_err(|error| error.to_string())?;
+    write_text_atomic(path, &contents)
+}
+
+fn ensure_data_root_pointer(directory: &Path, root: &Path) -> Result<(), String> {
+    let path = directory.join(DATA_ROOT_POINTER);
+    match fs::read(&path) {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => write_data_root_pointer(&path, root),
+        Err(error) => Err(format!("无法读取数据目录指针 {}：{error}", path.display())),
+    }
+}
+
+fn stage_data_root(directory: &Path, current: &Path, pending: Option<&str>) -> Result<(), String> {
+    fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    let path = directory.join(PENDING_DATA_ROOT_POINTER);
+    match pending {
+        Some(value) => {
+            let target = Path::new(value);
+            validate_pending_data_root(target, current)?;
+            if target == current {
+                match fs::remove_file(&path) {
+                    Ok(()) => Ok(()),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(error) => Err(format!("无法取消待切换目录：{error}")),
+                }
+            } else {
+                write_data_root_pointer(&path, target)
+            }
+        }
+        None => match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("无法取消待切换目录：{error}")),
+        },
+    }
+}
+
+pub fn set_pending_data_root(app: &AppHandle, pending: Option<&str>) -> Result<(), String> {
+    let current = PathBuf::from(AppSettings::load(app)?.data_root);
+    stage_data_root(&app_data_directory(app)?, &current, pending)
+}
+
+fn activate_pending_data_root(directory: &Path) -> Result<(), String> {
+    let Some(pending) = read_pending_data_root(directory)? else { return Ok(()) };
+    let current = resolve_data_root(directory)?;
+    let target = PathBuf::from(pending);
+    validate_pending_data_root(&target, &current)?;
+    ensure_data_root(&target)?;
+    write_data_root_pointer(&directory.join(DATA_ROOT_POINTER), &target)?;
+    fs::remove_file(directory.join(PENDING_DATA_ROOT_POINTER))
+        .map_err(|error| format!("数据目录已切换，但无法清理待切换文件：{error}"))?;
+    Ok(())
 }
 
 pub fn app_data_directory(app: &AppHandle) -> Result<PathBuf, String> {

@@ -27,6 +27,7 @@ export interface AppSettings {
     autoCheckUpdates: boolean;
     debugLogging: boolean;
     returnToLauncherOnToolClose: boolean;
+    releaseMemoryOnWindowClose: boolean;
     launcherTimeoutMilliseconds: number;
     leaderShortcut: string;
     toolOrder: string[];
@@ -89,6 +90,7 @@ export const defaultAppSettings: AppSettings = {
     autoCheckUpdates: true,
     debugLogging: false,
     returnToLauncherOnToolClose: false,
+    releaseMemoryOnWindowClose: true,
     launcherTimeoutMilliseconds: 2000,
     leaderShortcut: "Ctrl+Alt+Space",
     toolOrder: [],
@@ -164,6 +166,12 @@ export async function chooseDataRoot(): Promise<string | null> {
         title: "选择 JuJu 数据目录",
     });
     return typeof selected === "string" ? selected : null;
+}
+
+export async function setPendingDataRoot(pending: string | null): Promise<void> {
+    if (isTauri()) return invoke("set_pending_data_root", { pending });
+    const settings = { ...await loadAppSettings(), pendingDataRoot: pending };
+    await saveAppSettings(settings);
 }
 
 export async function restartForDataRoot(): Promise<boolean> {

@@ -243,7 +243,16 @@ export function JsonToolWindow({ settings }: { settings: AppSettings }) {
             await window.unminimize();
             await window.setFocus();
         }
-        return window.confirm("文档尚未保存，仍要关闭 JSON 工具吗？");
+        const discard = window.confirm("文档尚未保存，仍要关闭 JSON 工具吗？");
+        if (discard && reason === "window" && currentRef.current) {
+            const saved = currentRef.current.content;
+            contentRef.current = saved;
+            setContent(saved);
+            validateJson(saved, setValidJson);
+            setStatus("已保存");
+            setError("");
+        }
+        return discard;
     }), [save, status]);
 
     useEffect(() => {

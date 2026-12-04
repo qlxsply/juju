@@ -14,9 +14,8 @@ import {
     Settings as SettingsIcon,
 } from "lucide-react";
 import jujuIcon from "./assets/icons/juju.png";
-import { orderedTools } from "./tools/catalog";
+import { orderedTools, toolCatalog } from "./tools/catalog";
 import { launcherTabWrapIndex } from "./tools/launcher-focus.mjs";
-import { createLauncherBlurGuard } from "./tools/launcher-blur-guard.mjs";
 import { toolCloseCoordinator } from "./services/tool-close";
 import { windowReadiness } from "./services/window-readiness";
 import {
@@ -190,7 +189,6 @@ function AppContent() {
         }
         return "launcher";
     });
-    const [settingsWindowOpen, setSettingsWindowOpen] = useState(false);
     const closingRef = useRef(false);
     const [appSettings, setAppSettings] =
         useState<AppSettings>(defaultAppSettings);
@@ -212,8 +210,7 @@ function AppContent() {
                 || (nativeLabel.startsWith("toto-reminder-")
                     && (!windowReadiness.has("reminder-updates") || !windowReadiness.has("reminder-close")))
                 || (nativeLabel === "main"
-                    && (!windowReadiness.has("launcher-settings") || !windowReadiness.has("launcher-keyboard")
-                        || !windowReadiness.has("launcher-tray-listener")))
+                    && (!windowReadiness.has("launcher-settings") || !windowReadiness.has("launcher-keyboard")))
                 || (nativeLabel === "settings" && !windowReadiness.has("settings-navigation"))) return;
             readySent = true;
             void invoke("complete_window_ready", { instance }).catch((error: unknown) => {
@@ -263,12 +260,10 @@ function AppContent() {
         const tool = toolId.toLowerCase();
         if (closingRef.current || appSettings.toolEnabled?.[tool === "echohttp" ? "echo" : tool] === false) return;
         try {
-            if (isTauri()) window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: true }));
             if (tool === "toto") await openTotoToolWindow();
             else await openToolWindow(tool);
             if (isTauri()) await hideMainWindow();
         } catch (reason) {
-            window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: false }));
             reportIssue(`无法打开 ${toolId}：${String(reason)}`);
             if (isTauri()) await showMainWindow().catch(() => undefined);
         }
@@ -351,7 +346,6 @@ function AppContent() {
         let unlistenStorageError: (() => void) | undefined;
         let unlistenOpenTool: (() => void) | undefined;
         let unlistenOpenSettings: (() => void) | undefined;
-        let unlistenSettingsClosed: (() => void) | undefined;
 
         if (isTauri()) {
             void listen<string>("app:navigate", (event) => {
@@ -369,12 +363,8 @@ function AppContent() {
             });
             if (getCurrentWindow().label === "main") {
                 void listen("app:open-settings", () => {
-                    setSettingsWindowOpen(true);
-                    window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: true }));
                     void openSettingsWindow().catch((error: unknown) =>
                         {
-                            setSettingsWindowOpen(false);
-                            window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: false }));
                             reportIssue(`无法打开设置窗口：${String(error)}`);
                         },
                     );
@@ -388,13 +378,6 @@ function AppContent() {
                     if (active) unlistenOpenTool = unlisten;
                     else unlisten();
                 });
-                void listen("app:settings-closed", () => {
-                    setSettingsWindowOpen(false);
-                    window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: false }));
-                }).then((unlisten) => {
-                    if (active) unlistenSettingsClosed = unlisten;
-                    else unlisten();
-                });
             }
         }
 
@@ -404,7 +387,6 @@ function AppContent() {
             unlistenStorageError?.();
             unlistenOpenTool?.();
             unlistenOpenSettings?.();
-            unlistenSettingsClosed?.();
         };
     }, [launchTool, nativeLabel, view]);
 
@@ -440,15 +422,10 @@ function AppContent() {
         <>
           <Launcher
               settings={appSettings}
-              suppressAutoHide={settingsWindowOpen}
               onOpenSettings={() => {
                 if (isTauri()) {
-                    setSettingsWindowOpen(true);
-                    window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: true }));
                     void openSettingsWindow().catch((error: unknown) =>
                         {
-                            setSettingsWindowOpen(false);
-                            window.dispatchEvent(new CustomEvent("juju:suspend-launcher-autohide", { detail: false }));
                             reportIssue(`无法打开设置窗口：${String(error)}`);
                         },
                     );
@@ -1007,12 +984,10 @@ function DesignSystemShowcase() {
 
 function Launcher({
     settings,
-    suppressAutoHide,
     onOpenSettings,
     onSelectTool,
 }: {
     settings: AppSettings;
-    suppressAutoHide: boolean;
     onOpenSettings: () => void;
     onSelectTool: (toolId: string) => void;
 }) {
@@ -1077,7 +1052,8 @@ function Launcher({
                 return;
             const tool = Object.entries(settings.toolKeys).find(
                 ([id, key]) =>
-                    settings.toolEnabled?.[id] !== false && key.toLocaleLowerCase() === event.key.toLocaleLowerCase(),
+                    toolCatalog.some((tool) => tool.id === id)
+                    && settings.toolEnabled?.[id] !== false && key.toLocaleLowerCase() === event.key.toLocaleLowerCase(),
             )?.[0];
             if (!tool) return;
             event.preventDefault();
@@ -1087,62 +1063,6 @@ function Launcher({
         const unmark = windowReadiness.mark("launcher-keyboard");
         return () => { unmark(); window.removeEventListener("keydown", handleKeyDown); };
     }, [onSelectTool, settings.toolKeys, settings.toolEnabled]);
-
-    useEffect(() => {
-        let dragging = false;
-        let settingsSuspended = false;
-        let active = true;
-        let unlistenTray: (() => void) | undefined;
-        let unmarkTray: (() => void) | undefined;
-        const blurGuard = createLauncherBlurGuard({
-            dismiss: () => {
-                if (settings.autoHideLauncher && !suppressAutoHide && !settingsSuspended && !dragging) {
-                    void hideMainWindow().catch(() => undefined);
-                }
-            },
-        });
-        if (isTauri()) {
-            void getCurrentWindow().listen("app:tray-left-click", () => blurGuard.trayClick()).then((stop) => {
-                if (active) {
-                    unlistenTray = stop;
-                    unmarkTray = windowReadiness.mark("launcher-tray-listener");
-                }
-                else stop();
-            }).catch((error: unknown) => console.error("无法监听托盘点击：", error));
-        }
-        const onWindowDrag = (event: Event) => {
-            dragging = (event as CustomEvent<boolean>).detail;
-        };
-        const endWindowDrag = () => {
-            if (!dragging) return;
-            dragging = false;
-        };
-        const onSettingsSuspended = (event: Event) => {
-            settingsSuspended = (event as CustomEvent<boolean>).detail;
-        };
-        const handleBlur = () => {
-            if (settings.autoHideLauncher && isTauri() && !suppressAutoHide && !settingsSuspended && !dragging) {
-                blurGuard.blur();
-            }
-        };
-        const handleFocus = () => { blurGuard.focus(); endWindowDrag(); };
-        window.addEventListener("juju:window-drag", onWindowDrag);
-        window.addEventListener("juju:suspend-launcher-autohide", onSettingsSuspended);
-        window.addEventListener("mouseup", endWindowDrag);
-        window.addEventListener("focus", handleFocus);
-        window.addEventListener("blur", handleBlur);
-        return () => {
-            active = false;
-            unmarkTray?.();
-            unlistenTray?.();
-            blurGuard.dispose();
-            window.removeEventListener("juju:window-drag", onWindowDrag);
-            window.removeEventListener("juju:suspend-launcher-autohide", onSettingsSuspended);
-            window.removeEventListener("mouseup", endWindowDrag);
-            window.removeEventListener("focus", handleFocus);
-            window.removeEventListener("blur", handleBlur);
-        };
-    }, [settings.autoHideLauncher, suppressAutoHide]);
 
     return (
         <div className="launcher-stage">
@@ -1302,13 +1222,6 @@ export function LegacySettingsPage({
                                 checked={settings.startMinimized}
                                 onCheckedChange={(value) =>
                                     update("startMinimized", value)
-                                }
-                            />
-                            <JuSwitch
-                                label="Launcher 失焦时自动隐藏"
-                                checked={settings.autoHideLauncher}
-                                onCheckedChange={(value) =>
-                                    update("autoHideLauncher", value)
                                 }
                             />
                             <JuCheckbox

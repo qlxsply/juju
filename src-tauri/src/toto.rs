@@ -321,8 +321,7 @@ pub fn load_settings(app: &AppHandle) -> Result<BTreeMap<String, String>, String
             .to_string(),
     );
     let is_normalized = saved.is_some_and(|values| {
-        values.len() == settings.len()
-            && settings
+        settings
                 .keys()
                 .all(|key| values.get(key).and_then(Value::as_str).is_some())
     });
@@ -336,14 +335,9 @@ pub fn load_settings_for_settings(app: &AppHandle) -> Result<BTreeMap<String, St
     let _guard = lock_config()?;
     let path = tool_path(app, "config.json")?;
     let config = read_config_from_disk(&path)?;
-    let values: BTreeMap<String, String> = config.get("settings")
+    let values = known_settings(config.get("settings")
         .and_then(Value::as_object)
-        .ok_or("ToTo 配置格式无效。")?
-        .iter()
-        .map(|(key, value)| value.as_str()
-            .map(|value| (key.clone(), value.to_string()))
-            .ok_or_else(|| "ToTo 配置格式无效。".to_string()))
-        .collect::<Result<_, _>>()?;
+        .ok_or("ToTo 配置格式无效。")?)?;
     normalize_settings(values)
 }
 
@@ -358,8 +352,19 @@ pub fn save_settings(app: &AppHandle, settings: BTreeMap<String, String>) -> Res
     let root = config
         .as_object_mut()
         .ok_or_else(|| "Toto 配置格式无效。".to_string())?;
-    root.insert("settings".into(), serde_json::to_value(normalized).map_err(|error| error.to_string())?);
+    let values = root.entry("settings").or_insert_with(|| json!({}));
+    let values = values.as_object_mut().ok_or("ToTo 配置格式无效。")?;
+    for (key, value) in normalized { values.insert(key, Value::String(value)); }
     write_config(&path, &config)
+}
+
+fn known_settings(values: &Map<String, Value>) -> Result<BTreeMap<String, String>, String> {
+    values.iter().filter(|(key, _)| key.as_str() == "daily_review_workdays"
+        || DEFAULT_SETTINGS.iter().any(|(known, _)| *known == key.as_str()))
+        .map(|(key, value)| value.as_str()
+            .map(|value| (key.clone(), value.to_string()))
+            .ok_or_else(|| format!("ToTo 配置项 {key} 格式无效。")))
+        .collect()
 }
 
 fn normalize_settings(settings: BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
@@ -452,14 +457,14 @@ fn initialize_config(path: &Path) -> Result<(), String> {
     let mut config = config.unwrap_or_else(|| json!({}));
     let parsed = config.get("settings")
         .and_then(Value::as_object)
-        .and_then(|values| values.iter().map(|(key, value)| {
-            value.as_str().map(|value| (key.clone(), value.to_string()))
-        }).collect::<Option<BTreeMap<_, _>>>())
+        .and_then(|values| known_settings(values).ok())
         .and_then(|settings| normalize_settings(settings).ok());
     let normalized = parsed.unwrap_or_else(|| normalize_settings(BTreeMap::new()).expect("valid defaults"));
-    config.as_object_mut().expect("object").insert(
-        "settings".into(), serde_json::to_value(normalized).map_err(|error| error.to_string())?
-    );
+    let root = config.as_object_mut().expect("object");
+    let values = root.entry("settings").or_insert_with(|| json!({}));
+    if !values.is_object() { *values = json!({}); }
+    let values = values.as_object_mut().expect("object");
+    for (key, value) in normalized { values.insert(key, Value::String(value)); }
     if original.as_ref() != Some(&config) {
         write_json_atomic(path, &config)?;
     }
@@ -469,6 +474,24 @@ fn initialize_config(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod startup_recovery_tests {
     use super::*;
+
+    #[test]
+    fn unknown_settings_do_not_reset_known_values_or_runtime_state() {
+        let root = std::env::temp_dir().join(format!("juju-toto-unknown-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("config.json");
+        let value = json!({"settings":{"default_remind_minutes":"13","future":{"x":1}},
+            "scheduledPopups":{"2026-12-03":{"work_start":"done"}},"futureRoot":[1,2]});
+        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        initialize_config(&path).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["settings"]["default_remind_minutes"], "13");
+        assert_eq!(saved["settings"]["future"], value["settings"]["future"]);
+        assert_eq!(saved["scheduledPopups"], value["scheduledPopups"]);
+        assert_eq!(saved["futureRoot"], value["futureRoot"]);
+        assert_eq!(known_settings(saved["settings"].as_object().unwrap()).unwrap()["default_remind_minutes"], "13");
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn repairs_config_without_touching_business_records() {

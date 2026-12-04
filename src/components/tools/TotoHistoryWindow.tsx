@@ -58,6 +58,16 @@ export function TotoHistoryWindow() {
         void Promise.resolve().then(refresh);
     }, [refresh]);
 
+    useEffect(() => {
+        if (!isTauri()) return;
+        let active = true;
+        let unlisten: (() => void) | undefined;
+        void getCurrentWindow().onFocusChanged(({ payload }) => {
+            if (payload) void refresh();
+        }).then((stop) => { if (active) unlisten = stop; else stop(); });
+        return () => { active = false; unlisten?.(); };
+    }, [refresh]);
+
     const filtered = useMemo(() => items.filter((item) => {
         const term = search.trim().toLocaleLowerCase();
         return (!term || `${item.content} ${item.notes}`.toLocaleLowerCase().includes(term))
