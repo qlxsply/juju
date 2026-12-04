@@ -66,7 +66,7 @@ try {
 
     # The snapshot is disposable; never inherit a developer's official signing credentials.
     $env:CI = "true"
-    $env:CARGO_BUILD_JOBS = "1"
+    $env:CARGO_BUILD_JOBS = "2"
     $env:juju_RELEASE_SOURCEMAP = "1"
     Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
     Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
@@ -81,8 +81,8 @@ try {
     Invoke-Checked "node" @("--test", "scripts/tool-close.test.mjs", "scripts/tool-order.test.mjs", "scripts/launcher-focus.test.mjs", "scripts/release-version.test.mjs", "scripts/apply-release-version.test.mjs", "scripts/archive-release-dist.test.mjs", "scripts/create-update-manifest.test.mjs", "scripts/prepare-release-config.test.mjs", "scripts/normalize-installer-name.test.mjs", "scripts/tauri-empty-password.test.mjs", "scripts/preflight-release.test.mjs")
 
     Write-Host "`n[3/7] Rust 测试"
-    Invoke-Checked "cargo" @("test", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "-j", "1")
-    Invoke-Checked "cargo" @("test", "--manifest-path", "src-tauri/Cargo.toml", "--example", "verify_release", "-j", "1")
+    Invoke-Checked "cargo" @("test", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "-j", "2")
+    Invoke-Checked "cargo" @("test", "--manifest-path", "src-tauri/Cargo.toml", "--example", "verify_release", "-j", "2")
 
     Write-Host "`n[4/7] 生成临时密钥并校验签名"
     $keyOutput = Join-Path $workspace "key-generator.stdout"
