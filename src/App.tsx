@@ -209,6 +209,7 @@ function AppContent() {
                 || (requiresGuard && !toolCloseCoordinator.hasGuards())
                 || (nativeLabel.startsWith("toto-reminder-")
                     && (!windowReadiness.has("reminder-updates") || !windowReadiness.has("reminder-close")))
+                || (nativeLabel.startsWith("toto-daily-") && !windowReadiness.has("daily-review-data"))
                 || (nativeLabel === "main"
                     && (!windowReadiness.has("launcher-settings") || !windowReadiness.has("launcher-keyboard")))
                 || (nativeLabel === "settings" && !windowReadiness.has("settings-navigation"))) return;
@@ -444,9 +445,16 @@ function TotoDailyReviewWindow() {
     const [error, setError] = useState("");
     useEffect(() => {
         const query = new URLSearchParams(window.location.search);
+        let active = true;
         void loadTotoDailyReview(query.get("date") ?? "", query.get("kind") ?? "")
-            .then(setReview).catch((reason: unknown) => setError(String(reason)));
+            .then((value) => { if (active) setReview(value); })
+            .catch((reason: unknown) => { if (active) setError(String(reason)); });
+        return () => { active = false; };
     }, []);
+    useEffect(() => {
+        if (!review) return;
+        return windowReadiness.mark("daily-review-data");
+    }, [review]);
     return <main className="toto-review-window" tabIndex={0} aria-label="每日盘点事项">
         {error ? <p role="alert">{error}</p> : !review ? <p role="status">正在读取盘点事项…</p> : <>
             <TotoReviewList title={review.kind === "work_end" ? "未完成事项" : "进行中事项"} tone={review.kind === "work_end" ? "destructive" : "success"} timeLabel="计划时间"
