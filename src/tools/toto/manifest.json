@@ -1,0 +1,29 @@
+{
+    "id": "toto",
+    "title": "ToTo 日程",
+    "defaultKey": "T",
+    "order": 20,
+    "icon": "../../assets/icons/toto/64x64.png",
+    "settings": true,
+    "background": "background.ts",
+    "windows": {
+        "main": {
+            "title": "ToTo 日程", "width": 1200, "height": 742, "minWidth": 1200, "minHeight": 420,
+            "resizable": false, "decorations": false, "fitHeight": true, "returnToLauncher": true,
+            "ready": ["guard"]
+        },
+        "history": {
+            "title": "ToTo 历史事项", "width": 1360, "height": 841, "minWidth": 1200, "minHeight": 425,
+            "resizable": false, "decorations": false
+        },
+        "reminder": {
+            "title": "提醒", "width": 600, "height": 371,
+            "resizable": false, "decorations": false, "temporary": true, "keyed": true, "cascade": true,
+            "handlesClose": true, "ready": ["guard", "reminder-updates", "reminder-close", "reminder-data"]
+        },
+        "daily-review": {
+            "title": "每日盘点", "width": 600, "height": 480,
+            "temporary": true, "keyed": true, "cascade": true, "ready": ["daily-review-data"]
+        }
+    }
+}

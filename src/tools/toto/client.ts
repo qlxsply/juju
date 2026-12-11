@@ -1,0 +1,120 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { Temporal } from "@js-temporal/polyfill";
+import { toolClient } from "../../sdk/ui";
+import type { TimeContext } from "../../services/desktop";
+import manifest from "./manifest.json";
+import {
+    normalizeSettings, normalizeWallTime, parseQuickEntry, validateContent,
+    type TotoDailyReview, type TotoHistoryItem, type TotoItem, type TotoToolSettings,
+} from "./model";
+
+export { defaultTotoToolSettings } from "./model";
+export type { TotoItem, TotoHistoryItem, TotoToolSettings, TotoQuickPreview } from "./model";
+const native = toolClient(manifest.id);
+const itemsKey = "juju-toto-items";
+const historyKey = "juju-toto-history";
+const settingsKey = "juju-toto-settings";
+
+function browserList<T>(key: string): T[] {
+    try { return JSON.parse(localStorage.getItem(key) ?? "[]") as T[]; }
+    catch { return []; }
+}
+
+function writeBrowserItems(items: TotoItem[]) {
+    localStorage.setItem(itemsKey, JSON.stringify(items));
+}
+
+export function loadTotoItems(): Promise<TotoItem[]> {
+    return isTauri() ? native.request("items") : Promise.resolve(browserList(itemsKey));
+}
+
+export function loadTotoHistory(): Promise<TotoHistoryItem[]> {
+    return isTauri() ? native.request("history") : Promise.resolve(browserList(historyKey));
+}
+
+export function loadTotoDailyReview(date: string, kind: string): Promise<TotoDailyReview> {
+    return native.request("dailyReview", { date, kind });
+}
+
+export function openTotoHistoryWindow() {
+    if (isTauri()) return native.open("history");
+    const { width, height } = manifest.windows.history;
+    window.open(`/?builtin=${manifest.id}&view=history`, "juju-toto-history", `width=${width},height=${height}`);
+    return Promise.resolve();
+}
+
+export function resolveTotoReminder(id: string, expected: string | null | undefined, snooze: boolean) {
+    return native.request<void>("resolve", { id, expected, snooze });
+}
+
+function browserWallTime(context: TimeContext) {
+    return Temporal.Instant.from(context.now).toZonedDateTimeISO(context.timeZone).toPlainDateTime()
+        .toString({ smallestUnit: "second", roundingMode: "trunc" }).replace("T", " ");
+}
+
+export async function previewTotoQuickItem(input: string, context: TimeContext) {
+    if (isTauri()) return native.request<ReturnType<typeof parseQuickEntry>>("preview", { input });
+    return parseQuickEntry(input, browserWallTime(context), await loadTotoDefaultRemindMinutes());
+}
+
+export async function addTotoQuickItem(input: string, context: TimeContext): Promise<TotoItem> {
+    if (isTauri()) return native.request("addQuick", { input });
+    const parsed = await previewTotoQuickItem(input, context);
+    const items = browserList<TotoItem>(itemsKey);
+    const item: TotoItem = {
+        id: crypto.randomUUID(), content: parsed.content, planned_at: parsed.plannedAt, reminder_at: parsed.reminderAt,
+        created_at: browserWallTime(context), created_order: Math.max(0, ...items.map(row => row.created_order)) + 1,
+        reminder_status: parsed.reminderAt ? "未提醒" : "无提醒", reminded_at: null, notes: "",
+    };
+    writeBrowserItems([...items, item]);
+    return item;
+}
+
+export async function updateTotoItemFull(
+    id: string, content: string, plannedAt: string | null, reminderAt: string | null, notes: string,
+): Promise<TotoItem> {
+    if (isTauri()) return native.request("updateFull", { id, content, plannedAt, reminderAt, notes });
+    const items = browserList<TotoItem>(itemsKey);
+    const existing = items.find(item => item.id === id);
+    if (!existing) throw new Error("事项不存在或已被外部修改。");
+    const reminder = normalizeWallTime(reminderAt);
+    const changed = reminder !== existing.reminder_at;
+    const updated = {
+        ...existing, content: validateContent(content), notes, planned_at: normalizeWallTime(plannedAt),
+        reminder_at: reminder, reminder_status: changed ? reminder ? "未提醒" : "无提醒" : existing.reminder_status,
+        reminded_at: changed ? null : existing.reminded_at,
+    };
+    writeBrowserItems(items.map(item => item.id === id ? updated : item));
+    return updated;
+}
+
+export async function finishTotoItemWithNote(id: string, completed: boolean, note: string): Promise<void> {
+    if (isTauri()) return native.request("finish", { id, completed, note });
+    const items = browserList<TotoItem>(itemsKey);
+    const item = items.find(item => item.id === id);
+    if (!item) throw new Error("事项不存在或已被外部修改。");
+    const history = browserList<TotoHistoryItem>(historyKey);
+    history.push({
+        ...item, notes: note, end_status: completed ? "已完成" : "已取消",
+        ended_at: new Date().toISOString().slice(0, 19).replace("T", " "),
+    });
+    localStorage.setItem(historyKey, JSON.stringify(history));
+    writeBrowserItems(items.filter(row => row.id !== id));
+}
+
+export async function loadTotoSettings(): Promise<TotoToolSettings> {
+    const text = isTauri() ? (await native.readDocument("settings.json")).text : localStorage.getItem(settingsKey);
+    return normalizeSettings(JSON.parse(text ?? "{}"));
+}
+
+export async function saveTotoSettings(settings: Partial<TotoToolSettings>): Promise<TotoToolSettings> {
+    const snapshot = isTauri() ? await native.readDocument("settings.json") : { text: localStorage.getItem(settingsKey), revision: null };
+    const previous = normalizeSettings(JSON.parse(snapshot.text ?? "{}"));
+    const next = normalizeSettings({ ...previous, ...settings });
+    const text = `${JSON.stringify(next, null, 2)}\n`;
+    if (isTauri()) await native.writeDocument("settings.json", text, snapshot.revision);
+    else localStorage.setItem(settingsKey, text);
+    return next;
+}
+
+async function loadTotoDefaultRemindMinutes() { return Number((await loadTotoSettings()).default_remind_minutes); }

@@ -3,16 +3,7 @@
   "identifier": "tool-window",
   "description": "Permissions for independently closable tool windows",
   "windows": [
-    "demo-tool",
-    "toto",
-    "toto-history",
-    "toto-reminder",
-    "toto-reminder-*",
-    "toto-daily-*",
-    "tool-design-system",
-    "tool-json",
-    "tool-echo",
-    "tool-kairos"
+    "builtin:*"
   ],
   "permissions": [
     "core:default",
@@ -26,8 +17,6 @@
     "core:window:allow-maximize",
     "core:window:allow-start-dragging",
     "core:event:allow-listen",
-    "core:event:allow-unlisten",
-    "core:webview:allow-create-webview-window",
-    "dialog:allow-open"
+    "core:event:allow-unlisten"
   ]
 }

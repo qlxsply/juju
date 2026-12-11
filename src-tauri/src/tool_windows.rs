@@ -1,0 +1,226 @@
+use crate::{
+    WindowPositionStore, builtin_tools, settings::AppSettings, tool_close::ToolCloseChecks,
+    tool_documents, window_operations::WindowOperations,
+};
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter, Manager};
+
+pub fn open(
+    app: &AppHandle,
+    tool: &str,
+    window: &str,
+    key: Option<&str>,
+    title: Option<&str>,
+    data: Option<Value>,
+    live: Option<&AtomicBool>,
+) -> Result<(), String> {
+    if data
+        .as_ref()
+        .is_some_and(|value| value.to_string().len() > 64 * 1024)
+    {
+        return Err("窗口数据超过 64 KiB。".into());
+    }
+    let label = builtin_tools::window_label(tool, window, key)?;
+    let manifest = builtin_tools::get(tool).ok_or("未知工具。")?;
+    let spec = manifest.windows.get(window).ok_or("未知工具窗口。")?;
+    let checks = app.state::<ToolCloseChecks>();
+    let _admission = checks.begin_creation()?;
+    let operations = app.state::<WindowOperations>();
+    let lock = operations.lock_for(&label).ok_or("工具窗口状态不可用。")?;
+    let _lock = lock.lock().map_err(|_| "工具窗口状态不可用。")?;
+    let ensure_live = || {
+        if live.is_some_and(|live| !live.load(Ordering::Acquire))
+            || AppSettings::load(app)?.tool_enabled.get(tool) == Some(&false)
+        {
+            return Err("工具已停用或正在停止。".into());
+        }
+        Ok(())
+    };
+    ensure_live()?;
+    if let Some(window) = app.get_webview_window(&label) {
+        if !operations.has_instance(&label)? {
+            return Err("工具窗口正在关闭。".into());
+        }
+        show_window(&window)?;
+        if let Some(data) = data {
+            let instance = operations.update_window_data(&label, data)?;
+            if let Err(error) = window.emit(
+                "app:builtin-window-data-changed",
+                json!({ "instance": instance }),
+            ) {
+                log::warn!("无法通知工具读取窗口数据 {label}：{error}");
+            }
+        }
+        if live.is_none() {
+            window
+                .unminimize()
+                .and_then(|_| window.set_focus())
+                .map_err(|error| error.to_string())?;
+            if let Err(error) = window.emit("app:tool-window-reopened", ()) {
+                log::warn!("无法发送工具窗口重开通知 {label}：{error}");
+            }
+        }
+        return Ok(());
+    }
+
+    let position = (!spec.temporary)
+        .then(|| {
+            app.state::<WindowPositionStore>()
+                .0
+                .lock()
+                .ok()
+                .and_then(|positions| positions.get(&label).copied())
+        })
+        .flatten();
+    let monitor = app
+        .get_webview_window("main")
+        .and_then(|main| main.current_monitor().ok().flatten())
+        .or_else(|| app.monitor_from_point(0.0, 0.0).ok().flatten());
+    let min_width = spec.min_width.unwrap_or(spec.width);
+    let min_height = spec.min_height.unwrap_or(spec.height);
+    let width = position
+        .and_then(|p| p.width)
+        .unwrap_or(spec.width)
+        .max(min_width);
+    let mut height = position.and_then(|p| p.height).unwrap_or(spec.height);
+    if spec.fit_height
+        && let Some(monitor) = &monitor
+    {
+        height = height.min(monitor.work_area().size.height as f64 / monitor.scale_factor() - 24.0);
+    }
+    height = height.max(min_height);
+    let maximized = match (position, spec.maximize_on_first_open.as_deref()) {
+        (Some(position), _) => position.maximized,
+        (None, Some(key)) => tool_documents::directory(app, tool)
+            .and_then(|dir| tool_documents::read(&dir, "settings.json"))
+            .ok()
+            .and_then(|snapshot| snapshot.text)
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|settings| settings.get(key).and_then(serde_json::Value::as_bool))
+            .unwrap_or(false),
+        _ => false,
+    };
+    let instance = uuid::Uuid::new_v4().to_string();
+    let mut url = tauri::Url::parse("http://localhost/").expect("constant URL");
+    url.query_pairs_mut()
+        .append_pair("builtin", tool)
+        .append_pair("view", window)
+        .append_pair("instance", &instance);
+    if let Some(key) = key {
+        url.query_pairs_mut().append_pair("key", key);
+    }
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        app,
+        &label,
+        tauri::WebviewUrl::App(format!("/?{}", url.query().expect("generated query")).into()),
+    )
+    .title(title.unwrap_or(&spec.title))
+    .inner_size(width, height)
+    .visible(false)
+    .resizable(spec.resizable)
+    .decorations(spec.decorations)
+    .maximized(maximized);
+    if !manifest.icon.is_empty() {
+        builder = builder
+            .icon(tauri::image::Image::from_bytes(manifest.icon).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    }
+    if let (Some(w), Some(h)) = (spec.min_width, spec.min_height) {
+        builder = builder.min_inner_size(w, h);
+    }
+    if let Some(position) = position {
+        builder = builder.position(position.x, position.y);
+    } else if spec.cascade
+        && let Some(monitor) = &monitor
+    {
+        let prefix = format!("builtin:{tool}:{window}:");
+        let slot = operations.reserve_cascade_slot(&label, &prefix, &instance)?;
+        let offset = 24.0 * slot as f64;
+        let scale = monitor.scale_factor();
+        let area = monitor.work_area();
+        let x = area.position.x as f64 / scale + (area.size.width as f64 / scale - width) / 2.0;
+        let y = area.position.y as f64 / scale + (area.size.height as f64 / scale - height) / 2.0;
+        builder = builder.position(x + offset, y + offset);
+    } else {
+        builder = builder.center();
+    }
+    let window = crate::build_managed_window(
+        app,
+        &label,
+        &instance,
+        data,
+        || builder.build().map_err(|error| error.to_string()),
+        ensure_live,
+    )
+    .inspect_err(|_| {
+        if let Err(error) = operations.release_cascade_slot(&label, &instance) {
+            log::warn!("无法释放工具窗口位置 {label}：{error}");
+        }
+    })?;
+    log::info!("工具窗口已显示 工具={tool} 窗口={label} 实例={instance}");
+    if live.is_none()
+        && let Err(error) = window.unminimize().and_then(|_| window.set_focus())
+    {
+        log::warn!("无法激活工具窗口 {label}：{error}");
+    }
+    Ok(())
+}
+
+pub fn show_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    window.show().map_err(|e| e.to_string())?;
+    if window.is_minimized().map_err(|e| e.to_string())? {
+        window.unminimize().map_err(|e| e.to_string())?;
+    }
+    if window.is_visible().map_err(|e| e.to_string())? {
+        Ok(())
+    } else {
+        Err("工具窗口未能显示。".into())
+    }
+}
+
+pub fn dismiss(app: &AppHandle, label: &str, live: &AtomicBool) -> Result<(), String> {
+    if !builtin_tools::window_spec(label).is_some_and(|spec| spec.temporary) {
+        return Err("后台只能撤回临时窗口。".into());
+    }
+    let checks = app.state::<ToolCloseChecks>();
+    let _admission = checks.begin_creation()?;
+    let operations = app.state::<WindowOperations>();
+    let lock = operations.lock_for(label).ok_or("工具窗口状态不可用。")?;
+    let _lock = lock.lock().map_err(|_| "工具窗口状态不可用。")?;
+    if live.load(Ordering::Acquire)
+        && let Some(window) = app.get_webview_window(label)
+    {
+        window.destroy().map_err(|error| error.to_string())?;
+        if let Some(instance) = operations.current_instance(label)? {
+            operations.remove(label, &instance)?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn open_builtin_window(
+    app: AppHandle,
+    tool: String,
+    window: String,
+    key: Option<String>,
+    data: Option<Value>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        open(&app, &tool, &window, key.as_deref(), None, data, None)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn read_builtin_window_data(
+    window: tauri::WebviewWindow,
+    instance: String,
+) -> Result<Option<Value>, String> {
+    builtin_tools::window_identity(window.label()).ok_or("窗口无权读取工具参数。")?;
+    window
+        .state::<WindowOperations>()
+        .window_data(window.label(), &instance)
+}

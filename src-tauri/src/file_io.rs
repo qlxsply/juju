@@ -63,13 +63,6 @@ pub fn exists(path: impl AsRef<Path>) -> bool {
     result.unwrap_or(false)
 }
 
-pub fn is_file(path: impl AsRef<Path>) -> bool {
-    let path = path.as_ref();
-    let result = operation(|| Ok(path.is_file()));
-    log::debug!("文件查询 类型=文件 路径={} 结果={result:?}", path.display());
-    result.unwrap_or(false)
-}
-
 pub fn is_dir(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();
     let result = operation(|| Ok(path.is_dir()));
@@ -82,21 +75,22 @@ pub fn canonicalize(path: impl AsRef<Path>) -> io::Result<PathBuf> {
     report("解析路径", path, operation(|| fs::canonicalize(path)), None)
 }
 
-#[cfg(test)]
-pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    let path = path.as_ref();
-    operation(|| fs::write(path, contents))
+pub fn write_atomic(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    write_atomic_at(path.as_ref(), contents.as_ref(), true)
 }
 
-pub fn write_atomic(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    let path = path.as_ref();
+pub fn write_atomic_new(path: &Path, contents: &[u8]) -> io::Result<()> {
+    write_atomic_at(path, contents, false)
+}
+
+fn write_atomic_at(path: &Path, contents: &[u8], replace: bool) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| io::Error::other("无效文件路径"))?;
     let temporary = parent.join(format!(".juju-{}.tmp", uuid::Uuid::new_v4()));
-    let size = contents.as_ref().len();
+    let size = contents.len();
     let result = operation(|| {
         let result = (|| {
             fs::write(&temporary, contents)?;
-            fs::rename(&temporary, path)
+            if replace { fs::rename(&temporary, path) } else { move_new(&temporary, path) }
         })();
         if result.is_err() {
             if let Err(error) = fs::remove_file(&temporary) {
@@ -110,11 +104,32 @@ pub fn write_atomic(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::R
     report("原子写入", path, result, Some(size))
 }
 
-pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
-    let (from, to) = (from.as_ref(), to.as_ref());
-    let result = operation(|| fs::rename(from, to));
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    let result = operation(|| move_new(from, to));
     log::debug!("文件重命名 来源={} 目标={} 成功={}", from.display(), to.display(), result.is_ok());
     report("重命名", from, result, None)
+}
+
+#[cfg(windows)]
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let from: Vec<_> = from.as_os_str().encode_wide().chain([0]).collect();
+    let to: Vec<_> = to.as_os_str().encode_wide().chain([0]).collect();
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    fs::hard_link(from, to)?;
+    if let Err(error) = fs::remove_file(from) {
+        let _ = fs::remove_file(to);
+        return Err(error);
+    }
+    Ok(())
 }
 
 pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
@@ -133,12 +148,6 @@ pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
 pub fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
     let path = path.as_ref();
     report("创建目录", path, operation(|| fs::create_dir_all(path)), None)
-}
-
-#[cfg(test)]
-pub fn remove_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
-    let path = path.as_ref();
-    operation(|| fs::remove_dir_all(path))
 }
 
 #[cfg(test)]

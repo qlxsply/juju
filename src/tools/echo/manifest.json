@@ -1,0 +1,5 @@
+{
+    "id": "echo", "aliases": ["echohttp"], "title": "EchoHttp", "defaultKey": "E", "order": 30,
+    "icon": "./icon.svg", "shortcutSettings": true,
+    "windows": { "main": { "title": "EchoHttp", "width": 640, "height": 440, "minWidth": 560, "minHeight": 360, "returnToLauncher": true } }
+}

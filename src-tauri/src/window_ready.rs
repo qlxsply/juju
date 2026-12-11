@@ -33,6 +33,11 @@ impl WindowReady {
             pending.remove(id);
         }
     }
+
+    pub fn is_pending(&self, id: &str, label: &str) -> Result<bool, String> {
+        let pending = self.0.lock().map_err(|_| "窗口就绪状态不可用。")?;
+        Ok(pending.get(id).is_some_and(|(expected, _)| expected == label))
+    }
 }
 
 #[cfg(test)]
@@ -44,10 +49,13 @@ mod tests {
     fn readiness_is_one_shot_and_bound_to_instance_and_label() {
         let ready = WindowReady::default();
         let first = ready.register("first", "tool-json").unwrap();
+        assert!(ready.is_pending("first", "tool-json").unwrap());
+        assert!(!ready.is_pending("first", "toto").unwrap());
         assert!(ready.register("first", "tool-json").is_err());
         assert!(ready.complete("first", "toto").is_err());
         assert!(first.try_recv().is_err());
         ready.complete("first", "tool-json").unwrap();
+        assert!(!ready.is_pending("first", "tool-json").unwrap());
         assert!(first.recv_timeout(Duration::from_millis(10)).is_ok());
         assert!(ready.complete("first", "tool-json").is_err());
         let next = ready.register("second", "tool-json").unwrap();

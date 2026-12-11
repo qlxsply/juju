@@ -14,35 +14,6 @@ pub struct TaskScheduler {
 }
 
 impl TaskScheduler {
-    pub fn schedule_periodic<F>(
-        &self,
-        id: impl Into<String>,
-        app: AppHandle,
-        interval: Duration,
-        work: F,
-    ) -> Result<(), String>
-    where
-        F: Fn(&AppHandle) + Send + Sync + 'static,
-    {
-        let id = id.into();
-        let work = Arc::new(work);
-        let handle = tauri::async_runtime::spawn(async move {
-            loop {
-                work(&app);
-                tokio::time::sleep(interval).await;
-            }
-        });
-        let previous = self
-            .tasks
-            .lock()
-            .map_err(|_| "任务调度器不可用。".to_string())?
-            .insert(id, handle);
-        if let Some(previous) = previous {
-            previous.abort();
-        }
-        Ok(())
-    }
-
     pub fn schedule_demo(&self, app: AppHandle, delay_ms: u64) -> Result<String, String> {
         let id = format!("demo-{}", NEXT_TASK_ID.fetch_add(1, Ordering::Relaxed));
         let task_id = id.clone();

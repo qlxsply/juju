@@ -78,11 +78,11 @@ try {
 
     Write-Host "`n[2/7] 前端检查与发布脚本测试"
     Invoke-Checked "pnpm" @("lint")
-    Invoke-Checked "node" @("--test", "scripts/tool-close.test.mjs", "scripts/tool-order.test.mjs", "scripts/launcher-focus.test.mjs", "scripts/release-version.test.mjs", "scripts/apply-release-version.test.mjs", "scripts/archive-release-dist.test.mjs", "scripts/create-update-manifest.test.mjs", "scripts/prepare-release-config.test.mjs", "scripts/normalize-installer-name.test.mjs", "scripts/tauri-empty-password.test.mjs", "scripts/preflight-release.test.mjs")
+    Invoke-Checked "node" @("--test", "scripts/*.test.mjs")
 
     Write-Host "`n[3/7] Rust 测试"
-    Invoke-Checked "cargo" @("test", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "-j", "6")
-    Invoke-Checked "cargo" @("test", "--manifest-path", "src-tauri/Cargo.toml", "--example", "verify_release", "-j", "6")
+    Invoke-Checked "cargo" @("test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "-j", "6")
+    Invoke-Checked "cargo" @("test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", "--example", "verify_release", "-j", "6")
 
     Write-Host "`n[4/7] 生成临时密钥并校验签名"
     $keyOutput = Join-Path $workspace "key-generator.stdout"

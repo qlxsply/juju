@@ -17,12 +17,6 @@ struct CachedAppSettings {
 static APP_SETTINGS_CACHE: LazyLock<Mutex<Option<CachedAppSettings>>> =
     LazyLock::new(|| Mutex::new(None));
 
-struct CachedJsonSettings {
-    root: PathBuf,
-    settings: serde_json::Value,
-}
-static JSON_SETTINGS_CACHE: Mutex<Option<CachedJsonSettings>> = Mutex::new(None);
-
 impl CachedAppSettings {
     fn commit(&mut self, mut snapshot: AppSettings) -> Result<(), String> {
         snapshot.data_root = self.root.to_string_lossy().into_owned();
@@ -54,12 +48,11 @@ pub struct AppSettings {
     pub tool_enabled: BTreeMap<String, bool>,
     pub tool_keys: BTreeMap<String, String>,
     pub tool_global_shortcuts: BTreeMap<String, String>,
-    pub tool_settings: BTreeMap<String, serde_json::Value>,
 }
 
 #[cfg(test)]
 mod tool_order_tests {
-    use super::{AppSettings, CachedAppSettings, DATA_ROOT_POINTER, resolve_data_root, ensure_data_root, load_json_tool_settings_at};
+    use super::{AppSettings, CachedAppSettings, DATA_ROOT_POINTER, resolve_data_root, ensure_data_root};
     use std::fs;
 
     #[test]
@@ -141,14 +134,6 @@ mod tool_order_tests {
         assert_eq!(settings.theme, "system");
         fs::write(root.join("config.json"), r#"{"theme":0}"#).unwrap();
         assert_eq!(AppSettings::load_from_root(&root).unwrap().theme, "system");
-        fs::write(root.join("tools/json/settings.json"), b"{bad").unwrap();
-        assert_eq!(load_json_tool_settings_at(&root).unwrap()["indentSize"], 2);
-        fs::write(root.join("tools/json/settings.json"), br#"{"indentSize":999}"#).unwrap();
-        assert_eq!(load_json_tool_settings_at(&root).unwrap()["indentSize"], 2);
-        fs::write(root.join("tools/json/settings.json"), br#"{"indentSize":4}"#).unwrap();
-        assert_eq!(load_json_tool_settings_at(&root).unwrap()["indentSize"], 4);
-        fs::write(root.join("tools/json/settings.json"), br#"{"indentSize":6}"#).unwrap();
-        assert_eq!(load_json_tool_settings_at(&root).unwrap()["indentSize"], 6);
         assert_eq!(fs::read(business).unwrap(), b"{\"value\":42}");
         fs::remove_dir_all(root).unwrap();
     }
@@ -200,21 +185,11 @@ impl Default for AppSettings {
             leader_shortcut: "Ctrl+Alt+Space".into(),
             tool_order: Vec::new(),
             tool_enabled: BTreeMap::new(),
-            tool_keys: BTreeMap::from([
-                ("json".into(), "J".into()),
-                ("toto".into(), "T".into()),
-                ("echo".into(), "E".into()),
-                ("kairos".into(), "K".into()),
-                ("mysqlschema".into(), "M".into()),
-                ("design-system".into(), "D".into()),
-            ]),
-            tool_global_shortcuts: BTreeMap::from([
-                ("json".into(), "None".into()),
-                ("toto".into(), "None".into()),
-                ("echo".into(), "None".into()),
-                ("kairos".into(), "None".into()),
-            ]),
-            tool_settings: BTreeMap::new(),
+            tool_keys: crate::builtin_tools::TOOLS.iter()
+                .map(|tool| (tool.id.clone(), tool.default_key.clone())).collect(),
+            tool_global_shortcuts: crate::builtin_tools::TOOLS.iter()
+                .filter(|tool| tool.shortcut_settings)
+                .map(|tool| (tool.id.clone(), "None".into())).collect(),
         }
     }
 }
@@ -275,13 +250,13 @@ impl AppSettings {
             // Unregistered tool IDs are not active configuration in this version.
             // Preserve well-typed future values where the model supports them.
             if let Some(keys) = object.get_mut("toolKeys").and_then(serde_json::Value::as_object_mut) {
-                keys.retain(|id, value| crate::tool_registry::get(id).is_some() || value.is_string());
+                keys.retain(|id, value| crate::is_known_tool(id) || value.is_string());
             }
             if let Some(enabled) = object.get_mut("toolEnabled").and_then(serde_json::Value::as_object_mut) {
-                enabled.retain(|id, value| crate::tool_registry::get(id).is_some() || value.is_boolean());
+                enabled.retain(|id, value| crate::is_known_tool(id) || value.is_boolean());
             }
             if let Some(shortcuts) = object.get_mut("toolGlobalShortcuts").and_then(serde_json::Value::as_object_mut) {
-                shortcuts.retain(|id, value| crate::tool_registry::get(id).is_some() || value.is_string());
+                shortcuts.retain(|id, value| crate::is_known_tool(id) || value.is_string());
             }
             serde_json::from_value::<Self>(value).ok()
         });
@@ -342,7 +317,7 @@ fn validate_app_settings(settings: &AppSettings) -> Result<(), String> {
     if crate::normalize_shortcut(&settings.leader_shortcut)
         .parse::<tauri_plugin_global_shortcut::Shortcut>().is_err()
         || settings.tool_global_shortcuts.iter().any(|(id, shortcut)| {
-            crate::tool_registry::get(id).is_some() &&
+            crate::is_known_tool(id) &&
             !shortcut.trim().is_empty() && !shortcut.eq_ignore_ascii_case("none")
                 && crate::normalize_shortcut(shortcut)
                     .parse::<tauri_plugin_global_shortcut::Shortcut>().is_err()
@@ -354,7 +329,7 @@ fn validate_app_settings(settings: &AppSettings) -> Result<(), String> {
         return Err("主界面超时必须在 250 到 30000 毫秒之间。".into());
     }
     let keys: Vec<_> = settings.tool_keys.iter()
-        .filter(|(id, _)| crate::tool_registry::get(id).is_some())
+        .filter(|(id, _)| crate::is_known_tool(id))
         .map(|(_, key)| key)
         .collect();
     if keys.iter().any(|key| {
@@ -397,7 +372,7 @@ fn read_pending_data_root(directory: &Path) -> Result<Option<String>, String> {
 #[cfg(test)]
 mod pointer_tests {
     use super::{AppSettings, DATA_ROOT_POINTER, PENDING_DATA_ROOT_POINTER, resolve_data_root,
-        ensure_data_root, load_json_tool_settings_at, stage_data_root, activate_pending_data_root,
+        ensure_data_root, stage_data_root, activate_pending_data_root,
         write_data_root_pointer};
     use std::fs;
     #[test]
@@ -472,18 +447,7 @@ mod pointer_tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    #[test]
-    fn json_settings_ignore_unknown_fields_of_any_type() {
-        let root = std::env::temp_dir().join(format!("juju-json-unknown-{}", uuid::Uuid::new_v4()));
-        let directory = root.join("tools/json");
-        fs::create_dir_all(&directory).unwrap();
-        fs::write(directory.join("settings.json"), r#"{"indentSize":4,"futureOption":{"any":true},"shortcuts":{"futureAction":42}}"#).unwrap();
-        let settings = load_json_tool_settings_at(&root).unwrap();
-        assert_eq!(settings["indentSize"], 4);
-        assert!(settings.get("futureOption").is_none());
-        assert!(settings["shortcuts"].get("futureAction").is_none());
-        fs::remove_dir_all(root).unwrap();
-    }
+
 }
 
 fn write_data_root_pointer(path: &Path, root: &Path) -> Result<(), String> {
@@ -549,253 +513,6 @@ pub fn app_data_directory(app: &AppHandle) -> Result<PathBuf, String> {
         .local_data_dir()
         .map(|path| path.join("juju"))
         .map_err(|error| format!("无法定位应用数据目录：{error}"))
-}
-
-pub fn default_json_tool_settings() -> serde_json::Value {
-    serde_json::json!({
-        "autosaveDelayMilliseconds": 800,
-        "indentSize": 2,
-        "keepWindowOnClose": true,
-        "openMaximized": false,
-        "globalShortcut": "None",
-        "shortcuts": {
-            "Save": "Alt+S",
-            "Format": "Alt+F",
-            "FoldAll": "Alt+Q",
-            "UnfoldAll": "Alt+W",
-            "New": "Alt+A",
-            "UnfoldLevel": "Alt+E",
-            "CopyText": "Ctrl+C",
-            "CopyMinified": "Ctrl+Shift+C",
-            "CopyFile": "Ctrl+Alt+Shift+C",
-            "EnterDiff": "Alt+D",
-            "ExitDiff": "Escape",
-            "Rename": "Alt+R",
-            "Delete": "Delete"
-        }
-    })
-}
-
-pub fn load_json_tool_settings(app: &AppHandle) -> Result<serde_json::Value, String> {
-    let root = PathBuf::from(AppSettings::load(app)?.data_root);
-    let mut cache = JSON_SETTINGS_CACHE.lock().map_err(|_| "JSON 配置缓存不可用。")?;
-    if let Some(cached) = cache.as_ref().filter(|cached| cached.root == root) {
-        log::debug!("缓存命中 名称=JSON配置 路径={} 值={}", root.display(), cached.settings);
-        return Ok(cached.settings.clone());
-    }
-    let settings = load_json_tool_settings_at(&root)?;
-    log::debug!("缓存添加 名称=JSON配置 路径={} 值={settings}", root.display());
-    *cache = Some(CachedJsonSettings { root, settings: settings.clone() });
-    Ok(settings)
-}
-
-pub fn refresh_json_tool_settings(app: &AppHandle) -> Result<(), String> {
-    let root = PathBuf::from(AppSettings::load(app)?.data_root);
-    let mut cache = JSON_SETTINGS_CACHE.lock().map_err(|_| "JSON 配置缓存不可用。")?;
-    let settings = load_json_tool_settings_at(&root)?;
-    log::debug!("缓存刷新 名称=JSON配置 路径={} 值={settings}", root.display());
-    *cache = Some(CachedJsonSettings { root, settings });
-    Ok(())
-}
-
-pub fn read_json_tool_settings_for_settings(app: &AppHandle) -> Result<serde_json::Value, String> {
-    let root = PathBuf::from(AppSettings::load(app)?.data_root);
-    load_json_tool_settings_at(&root)
-}
-
-fn load_json_tool_settings_at(root: &Path) -> Result<serde_json::Value, String> {
-    let directory = root.join("tools").join("json");
-    let path = directory.join("settings.json");
-    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    let contents = match fs::read(&path) {
-        Ok(contents) => Some(contents),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("无法读取配置 {}：{error}", path.display())),
-    };
-    let saved = contents.as_deref()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
-        .and_then(|value| merge_json_settings(default_json_tool_settings(), value).ok())
-        .filter(|value| validate_json_tool_settings(value).is_ok());
-    if let Some(saved) = saved { return Ok(saved); }
-    let defaults = default_json_tool_settings();
-    let contents = serde_json::to_string_pretty(&defaults).map_err(|error| error.to_string())?;
-    write_text_atomic(&path, &contents)?;
-    Ok(defaults)
-}
-
-pub fn save_json_tool_settings(
-    app: &AppHandle,
-    settings: &serde_json::Value,
-) -> Result<(), String> {
-    validate_json_tool_settings(settings)?;
-    load_json_tool_settings(app)?;
-    let mut cache = JSON_SETTINGS_CACHE.lock().map_err(|_| "JSON 配置缓存不可用。")?;
-    let cached = cache.as_mut().ok_or("JSON 配置缓存未初始化。")?;
-    let root = &cached.root;
-    let directory = root.join("tools").join("json");
-    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    let path = directory.join("settings.json");
-    let contents = serde_json::to_string_pretty(settings).map_err(|error| error.to_string())?;
-    write_text_atomic(&path, &contents)?;
-    let root = cached.root.clone();
-    *cache = None;
-    log::debug!("缓存失效 名称=JSON配置 路径={}", root.display());
-    let settings = load_json_tool_settings_at(&root)?;
-    log::debug!("缓存更新 名称=JSON配置 路径={} 值={settings}", root.display());
-    *cache = Some(CachedJsonSettings { root, settings });
-    Ok(())
-}
-
-fn validate_json_tool_settings(settings: &serde_json::Value) -> Result<(), String> {
-    let object = settings
-        .as_object()
-        .ok_or_else(|| "JSON 工具设置必须是 JSON 对象。".to_string())?;
-    for key in ["keepWindowOnClose", "openMaximized"] {
-        if !object.get(key).is_some_and(serde_json::Value::is_boolean) {
-            return Err(format!("{key} 必须是布尔值。"));
-        }
-    }
-    if !object.get("globalShortcut").is_some_and(serde_json::Value::is_string) {
-        return Err("JSON 全局快捷键无效。".into());
-    }
-    let range = [
-        ("autosaveDelayMilliseconds", 100, 10_000),
-        ("indentSize", 1, 8),
-    ];
-    for (field, min, max) in range {
-        if !object
-            .get(field)
-            .and_then(serde_json::Value::as_i64)
-            .is_some_and(|value| (min..=max).contains(&value))
-        {
-            return Err(format!("{field} 必须在 {min} 到 {max} 之间。"));
-        }
-    }
-    let shortcuts = object
-        .get("shortcuts")
-        .and_then(serde_json::Value::as_object)
-        .ok_or_else(|| "JSON 快捷键设置无效。".to_string())?;
-    let expected = [
-        "Save",
-        "Format",
-        "FoldAll",
-        "UnfoldAll",
-        "New",
-        "UnfoldLevel",
-        "CopyText",
-        "CopyMinified",
-        "CopyFile",
-        "EnterDiff",
-        "ExitDiff",
-        "Rename",
-        "Delete",
-    ];
-    let mut normalized = BTreeMap::new();
-    for command in expected {
-        let shortcut = shortcuts
-            .get(command)
-            .and_then(serde_json::Value::as_str)
-            .filter(|shortcut| !shortcut.trim().is_empty())
-            .ok_or_else(|| format!("缺少 JSON 快捷键：{command}。"))?;
-        let value = shortcut
-            .chars()
-            .filter(|character| !character.is_whitespace())
-            .collect::<String>()
-            .to_lowercase();
-        if [
-            "alt+f4",
-            "ctrl+alt+delete",
-            "ctrl+alt+space",
-            "ctrl+alt+shift+space",
-        ]
-        .contains(&value.as_str())
-        {
-            return Err("JSON 快捷键不能使用系统或启动器保留组合键。".into());
-        }
-        normalized.insert(command, value);
-    }
-    let contexts: [&[&str]; 4] = [
-        &[
-            "Save",
-            "Format",
-            "FoldAll",
-            "UnfoldAll",
-            "New",
-            "UnfoldLevel",
-            "CopyMinified",
-            "CopyFile",
-            "EnterDiff",
-        ],
-        &[
-            "Save",
-            "Format",
-            "FoldAll",
-            "UnfoldAll",
-            "New",
-            "UnfoldLevel",
-            "CopyMinified",
-            "CopyFile",
-            "EnterDiff",
-            "CopyText",
-        ],
-        &[
-            "Save",
-            "Format",
-            "FoldAll",
-            "UnfoldAll",
-            "New",
-            "UnfoldLevel",
-            "CopyMinified",
-            "CopyFile",
-            "EnterDiff",
-            "Rename",
-            "Delete",
-        ],
-        &["ExitDiff"],
-    ];
-    for context in contexts {
-        let values: Vec<_> = context
-            .iter()
-            .map(|command| normalized[*command].clone())
-            .collect();
-        if values
-            .iter()
-            .collect::<std::collections::HashSet<_>>()
-            .len()
-            != values.len()
-        {
-            return Err("同一生效上下文中的 JSON 快捷键不能重复。".into());
-        }
-    }
-    Ok(())
-}
-
-fn merge_json_settings(
-    mut defaults: serde_json::Value,
-    saved: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    let saved = saved
-        .as_object()
-        .ok_or_else(|| "JSON 工具配置必须是 JSON 对象。".to_string())?;
-    let defaults = defaults
-        .as_object_mut()
-        .ok_or_else(|| "JSON 工具默认设置无效。".to_string())?;
-    for (key, value) in saved {
-        if key == "shortcuts" {
-            let saved_shortcuts = value.as_object().ok_or("JSON 快捷键设置无效。")?;
-            if let Some(default_shortcuts) = defaults.get_mut(key).and_then(serde_json::Value::as_object_mut) {
-                for (shortcut, value) in saved_shortcuts {
-                    if default_shortcuts.contains_key(shortcut) {
-                        if !value.is_string() { return Err("JSON 快捷键设置无效。".into()); }
-                        default_shortcuts.insert(shortcut.clone(), value.clone());
-                    }
-                }
-            }
-        } else if defaults.contains_key(key) {
-            defaults.insert(key.clone(), value.clone());
-        }
-    }
-    Ok(serde_json::Value::Object(defaults.clone()))
 }
 
 fn current_data_root(app: &AppHandle) -> Result<PathBuf, String> {

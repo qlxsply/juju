@@ -62,14 +62,14 @@ jobs:
       - name: Lint frontend
         run: pnpm lint
 
-      - name: Test release scripts
-        run: node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/launcher-focus.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs scripts/create-update-manifest.test.mjs scripts/prepare-release-config.test.mjs scripts/normalize-installer-name.test.mjs scripts/tauri-empty-password.test.mjs scripts/preflight-release.test.mjs
+      - name: Test application and release scripts
+        run: node --test "scripts/*.test.mjs"
 
       - name: Test Rust library
-        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -j 2
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -j 2
 
       - name: Test signature verification
-        run: cargo test --manifest-path src-tauri/Cargo.toml --example verify_release -j 2
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --example verify_release -j 2
 
       - name: Validate signing configuration
         shell: pwsh

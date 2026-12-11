@@ -1,16 +1,14 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
 import {
     BriefcaseBusiness,
     ChevronDown,
     CalendarDays,
-    Folder,
     FileText,
     Keyboard,
     List,
     Monitor,
-    Pencil,
     RefreshCw,
     Settings as SettingsIcon,
     Puzzle,
@@ -20,47 +18,34 @@ import {
 import {
     JuButton,
     JuDialog,
-    JuDialogClose,
     JuIconButton,
-    JuInput,
     JuSelect,
-    JuSwitch,
-    JuTimePicker,
-    ValidationIndicator,
 } from "../ju";
 import type { AppSettings } from "../../services/desktop";
 import { windowReadiness } from "../../services/window-readiness";
 import jujuIcon from "../../assets/icons/juju.png";
-import jsonIcon from "../../assets/icons/json/64x64.png";
-import totoIcon from "../../assets/icons/toto/64x64.png";
-import { useTimeContext } from "../date-time/time-context";
 import {
-    chooseDataRoot,
     setPendingDataRoot,
     restartForDataRoot,
     checkForUpdates,
     installUpdate,
-    openDataDirectory,
     openLogDirectory,
     getLogDirectory,
     getAppVersion,
     getUpdateStatus,
     saveAppSettings,
     setToolEnabled,
-    saveTotoDefaultRemindMinutes,
     setStartAtLogin,
-    type TotoToolSettings,
-    defaultTotoToolSettings,
-    loadTotoSettingsForSettings,
     loadSettingsPageSettings,
-    saveTotoSettings,
     type UpdateStatus,
 } from "../../services/desktop";
+import { builtins } from "../../tools/builtins";
 import { useThemeStore } from "../../design-system/theme-store";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
 import { useWindowEscape } from "../../hooks/useWindowEscape";
 import { HolidaySettingsPage } from "./HolidaySettingsPage";
 import { ToolOrderSettings } from "./ToolOrderSettings";
+import { PathRow, SettingRow, SettingsSection, ShortcutRow, ToolSwitch, ValidatedNumberSetting } from "./settings-controls";
 
 type PageId =
     | "general"
@@ -68,11 +53,7 @@ type PageId =
     | "storage"
     | "display"
     | "holidays"
-    | "updates"
-    | "json"
-    | "toto"
-    | "echo"
-    | "kairos";
+    | "updates";
 
 const appNavigation: { id: PageId; label: string; icon: LucideIcon }[] = [
     { id: "general", label: "常用设置", icon: List },
@@ -83,18 +64,12 @@ const appNavigation: { id: PageId; label: string; icon: LucideIcon }[] = [
     { id: "updates", label: "更新与版本", icon: RefreshCw },
 ];
 
-const toolNavigation: { id: "json" | "toto" | "echo" | "kairos"; label: string; color: string; icon?: LucideIcon; image?: string }[] = [
-    { id: "json" as const, label: "JSON 格式化", color: "var(--tool-json)", image: jsonIcon },
-    { id: "toto" as const, label: "ToTo 日程", color: "var(--tool-toto)", image: totoIcon },
-    { id: "echo" as const, label: "EchoHttp", color: "var(--tool-echo)", icon: Puzzle },
-    { id: "kairos" as const, label: "Kairos", color: "var(--tool-kairos)", icon: Puzzle },
+const toolNavigation: { id: string; label: string; color: string; icon?: LucideIcon; image?: string }[] = [
+    ...builtins.filter(tool => tool.Settings || tool.shortcutSettings).sort((a, b) => a.order - b.order).map(tool =>
+        ({ id: tool.id, label: tool.title, color: `var(--tool-${tool.id})`, image: tool.icon })),
 ];
-
-const jsonShortcutContexts = [
-    ["Save", "Format", "FoldAll", "UnfoldAll", "New", "UnfoldLevel", "CopyMinified", "CopyFile", "EnterDiff"],
-    ["Save", "Format", "FoldAll", "UnfoldAll", "New", "UnfoldLevel", "CopyMinified", "CopyFile", "EnterDiff", "CopyText"],
-    ["Save", "Format", "FoldAll", "UnfoldAll", "New", "UnfoldLevel", "CopyMinified", "CopyFile", "EnterDiff", "Rename", "Delete"],
-];
+const validSection = (id: string | null): id is string =>
+    appNavigation.some(entry => entry.id === id) || toolNavigation.some(entry => entry.id === id);
 
 function canonicalShortcut(value: string) {
     return value.replace(/\s+/g, "").toLowerCase();
@@ -114,11 +89,9 @@ export function SettingsPage({
     onBack: () => void;
 }) {
     const settings = initialSettings;
-    const timeContext = useTimeContext();
-    const [page, setPage] = useState<PageId>(() => {
+    const [page, setPage] = useState(() => {
         const requested = new URLSearchParams(window.location.search).get("section");
-        const valid: PageId[] = ["general", "shortcuts", "storage", "display", "holidays", "updates", "json", "toto", "echo", "kairos"];
-        return valid.includes(requested as PageId) ? requested as PageId : "general";
+        return validSection(requested) ? requested : "general";
     });
     const [appGroupOpen, setAppGroupOpen] = useState(true);
     const [toolGroupOpen, setToolGroupOpen] = useState(true);
@@ -132,13 +105,28 @@ export function SettingsPage({
     const [installingUpdate, setInstallingUpdate] = useState(false);
     const [appVersion, setAppVersion] = useState("");
     const [logDirectory, setLogDirectory] = useState("");
-    const [totoSettings, setTotoSettings] =
-        useState<TotoToolSettings>(defaultTotoToolSettings);
-    const [dailyStartDraft, setDailyStartDraft] = useState("");
-    const [dailyEndDraft, setDailyEndDraft] = useState("");
+    const [reopenRevision, setReopenRevision] = useState(0);
+    const [, setPreloadRevision] = useState(0);
+    const [preloadErrors, setPreloadErrors] = useState<Record<string, string>>({});
     const setThemeMode = useThemeStore((state) => state.setMode);
     const startWindowDrag = useWindowDrag();
     useWindowEscape(onBack);
+
+    useEffect(() => {
+        // Load code and data independently for each declared settings panel.
+        let active = true;
+        for (const tool of builtins) {
+            void tool.loadSettings?.().then(() => {
+                if (active) {
+                    setPreloadErrors(previous => { const next = { ...previous }; delete next[tool.id]; return next; });
+                    setPreloadRevision(revision => revision + 1);
+                }
+            }).catch(error => {
+                if (active) setPreloadErrors(previous => ({ ...previous, [tool.id]: String(error) }));
+            });
+        }
+        return () => { active = false; };
+    }, [reopenRevision]);
 
     useEffect(() => {
         let active = true;
@@ -171,14 +159,8 @@ export function SettingsPage({
 
     useEffect(() => {
         let active = true;
-        void Promise.all([loadSettingsPageSettings(), loadTotoSettingsForSettings()])
-            .then(([appSettings, loaded]) => {
-                if (!active) return;
-                onSettingsChanged(appSettings);
-                setTotoSettings(loaded);
-                setDailyStartDraft(loaded.daily_review_start_time ?? "");
-                setDailyEndDraft(loaded.daily_review_end_time ?? "");
-            })
+        void loadSettingsPageSettings()
+            .then(appSettings => { if (active) onSettingsChanged(appSettings); })
             .catch((reason: unknown) => { if (active) setError(String(reason)); });
         return () => { active = false; };
     }, [page, onSettingsChanged]);
@@ -201,8 +183,7 @@ export function SettingsPage({
         let unmark: (() => void) | undefined;
         let active = true;
         void listen<string>("app:navigate-settings", (event) => {
-            const valid: PageId[] = ["general", "shortcuts", "storage", "display", "holidays", "updates", "json", "toto", "echo", "kairos"];
-            if (valid.includes(event.payload as PageId)) setPage(event.payload as PageId);
+            if (validSection(event.payload)) setPage(event.payload);
         }).then((stopListening) => {
             if (active) {
                 unlisten = stopListening;
@@ -218,13 +199,11 @@ export function SettingsPage({
         let active = true;
         let unlisten: (() => void) | undefined;
         void listen("app:settings-reopened", () => {
-            void Promise.all([loadSettingsPageSettings(), loadTotoSettingsForSettings()])
-                .then(([appSettings, loaded]) => {
+            void loadSettingsPageSettings()
+                .then(appSettings => {
                     if (!active) return;
                     onSettingsChanged(appSettings);
-                    setTotoSettings(loaded);
-                    setDailyStartDraft(loaded.daily_review_start_time ?? "");
-                    setDailyEndDraft(loaded.daily_review_end_time ?? "");
+                    setReopenRevision(revision => revision + 1);
                 }).catch((reason: unknown) => { if (active) setError(String(reason)); });
         }).then((stop) => { if (active) unlisten = stop; else stop(); });
         return () => { active = false; unlisten?.(); };
@@ -259,18 +238,6 @@ export function SettingsPage({
         key: K,
         value: AppSettings[K],
     ) => commit({ ...settings, [key]: value });
-
-    const updateToolSetting = (
-        toolId: string,
-        key: string,
-        value: unknown,
-    ) => {
-        const current = settings.toolSettings[toolId] ?? {};
-        update("toolSettings", {
-            ...settings.toolSettings,
-            [toolId]: { ...current, [key]: value },
-        });
-    };
 
     const updateToolKey = (toolId: string, value: string) =>
         update("toolKeys", { ...settings.toolKeys, [toolId]: value });
@@ -378,312 +345,13 @@ export function SettingsPage({
         </>
     );
 
-    const renderJsonSettings = () => {
-        const value = settings.toolSettings.json ?? {};
-        const shortcutValues: Record<string, string> = {
-            Save: "Alt+S",
-            Format: "Alt+F",
-            FoldAll: "Alt+Q",
-            UnfoldAll: "Alt+W",
-            New: "Alt+A",
-            UnfoldLevel: "Alt+E",
-            CopyText: "Ctrl+C",
-            CopyMinified: "Ctrl+Shift+C",
-            CopyFile: "Ctrl+Alt+Shift+C",
-            EnterDiff: "Alt+D",
-            Rename: "Alt+R",
-            Delete: "Delete",
-            ...((value.shortcuts ?? {}) as Record<string, string>),
-        };
-        const updateJson = (key: string, next: string | number | boolean) =>
-            updateToolSetting("json", key, next);
-        const updateJsonShortcut = (key: string, next: string) =>
-            update("toolSettings", {
-                ...settings.toolSettings,
-                json: {
-                    ...value,
-                    shortcuts: { ...shortcutValues, [key]: next },
-                },
-            });
-        const updateJsonGlobalShortcut = (next: string) =>
-            commit({
-                ...settings,
-                toolGlobalShortcuts: {
-                    ...settings.toolGlobalShortcuts,
-                    json: next,
-                },
-                toolSettings: {
-                    ...settings.toolSettings,
-                    json: { ...value, globalShortcut: next },
-                },
-            });
-        const validateJsonShortcut = (command: string, candidate: string) => {
-            const canonical = canonicalShortcut(candidate);
-            if (!canonical || canonical === "none") return null;
-            if (canonical === "f5" || canonical === "escape" || canonical === "esc") return "F5 和 Esc 已由工具保留。";
-            return jsonShortcutContexts
-                .filter((context) => context.includes(command))
-                .some((context) => context.some((other) =>
-                    other !== command && canonicalShortcut(shortcutValues[other] ?? "") === canonical,
-                ))
-                ? duplicateShortcutMessage()
-                : null;
-        };
-        const windowShortcuts: [string, string, string][] = [
-            ["保存", "Save", "Alt+S"],
-            ["格式化", "Format", "Alt+F"],
-            ["折叠", "FoldAll", "Alt+Q"],
-            ["展开", "UnfoldAll", "Alt+W"],
-            ["新建", "New", "Alt+A"],
-            ["逐层展开", "UnfoldLevel", "Alt+E"],
-            ["复制压缩文本", "CopyMinified", "Ctrl+Shift+C"],
-            ["复制文件", "CopyFile", "Ctrl+Alt+Shift+C"],
-            ["进入对比", "EnterDiff", "Alt+D"],
-        ];
-        const renderShortcutGroup = (
-            title: string,
-            rows: [string, string, string][],
-        ) => (
-            <SettingsSection title={title}>
-                {rows.map(([label, key, fallback]) => (
-                    <ShortcutRow
-                        key={key}
-                        label={label}
-                        value={String(shortcutValues[key] ?? fallback)}
-                        onSave={(next) => updateJsonShortcut(key, next)}
-                        validateCandidate={(candidate) => validateJsonShortcut(key, candidate)}
-                        allowModifiers
-                    />
-                ))}
-            </SettingsSection>
-        );
-        return (
-            <>
-                <SettingsSection title="工具入口">
-                    <ShortcutRow
-                        label="主界面快捷键"
-                        value={settings.toolKeys.json ?? "J"}
-                        onSave={(key) => updateToolKey("json", key)}
-                        validateCandidate={(candidate) => validateToolKey(candidate, "json")}
-                    />
-                    <ShortcutRow
-                        label="全局快捷键"
-                        value={String(value.globalShortcut ?? "None")}
-                        onSave={updateJsonGlobalShortcut}
-                        validateCandidate={(candidate) => validateGlobalShortcut(candidate, "json")}
-                        allowModifiers
-                        requireModifier
-                        allowNone
-                    />
-                </SettingsSection>
-                <SettingsSection title="窗口与进程">
-                    <SettingRow kind="toggle" label="默认最大化打开">
-                        <ToolSwitch label="默认最大化打开" checked={Boolean(value.openMaximized ?? false)} onChange={(next) => updateJson("openMaximized", next)} />
-                    </SettingRow>
-                </SettingsSection>
-                <SettingsSection title="编辑设置">
-                    <SettingRow kind="numeric" label="自动保存延迟（毫秒）">
-                        <ValidatedNumberSetting
-                            key={Number(value.autosaveDelayMilliseconds ?? 800)}
-                            label="自动保存延迟（毫秒）"
-                            min={100}
-                            max={10000}
-                            value={Number(value.autosaveDelayMilliseconds ?? 800)}
-                            onSave={(delay) => updateJson("autosaveDelayMilliseconds", delay)}
-                        />
-                    </SettingRow>
-                    <SettingRow kind="numeric" label="缩进空格数">
-                        <ValidatedNumberSetting
-                            key={Number(value.indentSize ?? 2)}
-                            label="缩进空格数"
-                            min={1}
-                            max={8}
-                            value={Number(value.indentSize ?? 2)}
-                            onSave={(indent) => updateJson("indentSize", indent)}
-                        />
-                    </SettingRow>
-                </SettingsSection>
-                <SettingsSection title="存储目录">
-                    <PathRow path={`${settings.dataRoot}\\tools\\json`} />
-                </SettingsSection>
-                {renderShortcutGroup("编辑模式窗口快捷键", windowShortcuts)}
-                {renderShortcutGroup("编辑器快捷键", [
-                    ["复制文本", "CopyText", "Ctrl+C"],
-                ])}
-                {renderShortcutGroup("文件列表快捷键", [
-                    ["重命名", "Rename", "Alt+R"],
-                    ["删除", "Delete", "Delete"],
-                ])}
-            </>
-        );
-    };
-
-    const renderTotoSettings = () => {
-        const value = totoSettings;
-        const localShortcutKeys = [
-            "shortcut_add",
-            "shortcut_history",
-            "shortcut_refresh",
-            "shortcut_detail",
-            "shortcut_edit",
-            "shortcut_complete",
-            "shortcut_cancel",
-        ];
-        const updateToto = (key: string, nextValue: string | number | boolean) => {
-            const next = { ...value, [key]: String(nextValue) };
-            setTotoSettings(next);
-            return (async () => {
-                try {
-                    if (key === "hotkey") {
-                        const shortcuts = {
-                            ...settings.toolGlobalShortcuts,
-                            toto: String(nextValue),
-                        };
-                        const committed = await commit({
-                            ...settings,
-                            toolGlobalShortcuts: shortcuts,
-                        });
-                        if (!committed) {
-                            setTotoSettings(value);
-                            return false;
-                        }
-                    }
-                    await saveTotoSettings(next);
-                    const saved = await loadTotoSettingsForSettings();
-                    setTotoSettings(saved);
-                    setDailyStartDraft(saved.daily_review_start_time ?? "");
-                    setDailyEndDraft(saved.daily_review_end_time ?? "");
-                    return true;
-                } catch (reason) {
-                    setTotoSettings(value);
-                    if (key === "daily_review_start_time") {
-                        setDailyStartDraft(value.daily_review_start_time ?? "");
-                    }
-                    if (key === "daily_review_end_time") {
-                        setDailyEndDraft(value.daily_review_end_time ?? "");
-                    }
-                    if (key === "hotkey") {
-                        await commit({
-                            ...settings,
-                            toolGlobalShortcuts: {
-                                ...settings.toolGlobalShortcuts,
-                                toto: value.hotkey ?? "None",
-                            },
-                        });
-                    }
-                    setError(String(reason));
-                    return false;
-                }
-            })();
-        };
-        return (
-            <>
-                <SettingsSection title="工具入口">
-                    <ShortcutRow
-                        label="主界面快捷键"
-                        value={settings.toolKeys.toto ?? "T"}
-                        onSave={(key) => updateToolKey("toto", key)}
-                        validateCandidate={(candidate) => validateToolKey(candidate, "toto")}
-                    />
-                    <ShortcutRow
-                        label="全局快捷键"
-                        value={value.hotkey ?? "None"}
-                        onSave={(key) => updateToto("hotkey", key)}
-                        validateCandidate={(candidate) => validateGlobalShortcut(candidate, "toto")}
-                        allowModifiers
-                        requireModifier
-                        allowNone
-                    />
-                </SettingsSection>
-                <SettingsSection title="提醒设置">
-                    <SettingRow kind="numeric" label="默认提前提醒分钟">
-                        <TotoReminderMinutes
-                            key={totoSettings.default_remind_minutes ?? "5"}
-                            minutes={totoSettings.default_remind_minutes ?? "5"}
-                            onSaved={(minutes) =>
-                                setTotoSettings((previous) => ({
-                                    ...previous,
-                                    default_remind_minutes: String(minutes),
-                                }))
-                            }
-                        />
-                    </SettingRow>
-                </SettingsSection>
-                <SettingsSection title="每日事项盘点">
-                    <SettingRow kind="time" label="开始盘点">
-                        <JuTimePicker
-                            label="开始盘点"
-                            {...timeContext}
-                            labelHidden
-                            value={dailyStartDraft}
-                            onBlur={(time) =>
-                                updateToto(
-                                    "daily_review_start_time",
-                                    time ?? "",
-                                )
-                            }
-                            onChange={(time) => setDailyStartDraft(time ?? "")}
-                        />
-                    </SettingRow>
-                    <SettingRow kind="time" label="结束盘点">
-                        <JuTimePicker
-                            label="结束盘点"
-                            {...timeContext}
-                            labelHidden
-                            value={dailyEndDraft}
-                            onBlur={(time) =>
-                                updateToto(
-                                    "daily_review_end_time",
-                                    time ?? "",
-                                )
-                            }
-                            onChange={(time) => setDailyEndDraft(time ?? "")}
-                        />
-                    </SettingRow>
-                    <SettingRow kind="toggle" label="仅工作日提醒">
-                        <ToolSwitch
-                            label="仅工作日提醒"
-                            checked={String(value.daily_review_workdays ?? "0") === "1"}
-                            onChange={(next) => updateToto("daily_review_workdays", next ? "1" : "0")}
-                        />
-                    </SettingRow>
-                </SettingsSection>
-                <SettingsSection title="快捷键">
-                    {([
-                        ["新增", "shortcut_add", "Alt+A"],
-                        ["历史", "shortcut_history", "Alt+Q"],
-                        ["刷新", "shortcut_refresh", "Alt+R"],
-                        ["详情", "shortcut_detail", "Alt+D"],
-                        ["编辑", "shortcut_edit", "Alt+E"],
-                        ["完成", "shortcut_complete", "Alt+F"],
-                        ["取消", "shortcut_cancel", "Alt+C"],
-                    ] as const).map(([label, key, fallback]) => (
-                        <ShortcutRow
-                            key={key}
-                            label={label}
-                            value={String(value[key] ?? fallback)}
-                            onSave={(next) => updateToto(key, next)}
-                            validateCandidate={(candidate) => localShortcutKeys.some((other) =>
-                                other !== key && canonicalShortcut(value[other] ?? "") === canonicalShortcut(candidate),
-                            ) ? duplicateShortcutMessage() : null}
-                            allowModifiers
-                        />
-                    ))}
-                </SettingsSection>
-                <SettingsSection title="存储目录">
-                    <PathRow path={`${settings.dataRoot}\\tools\\toto`} />
-                </SettingsSection>
-            </>
-        );
-    };
-
     const renderPlaceholderToolSettings = (tool: string) => {
         return (
             <>
             <SettingsSection title="工具入口">
                 <ShortcutRow
                     label="主界面快捷键"
-                    value={settings.toolKeys[tool] ?? ""}
+                    value={settings.toolKeys[tool] ?? builtins.find(entry => entry.id === tool)?.defaultKey ?? ""}
                     onSave={(key) => updateToolKey(tool, key)}
                     validateCandidate={(candidate) => validateToolKey(candidate, tool)}
                 />
@@ -821,8 +489,17 @@ export function SettingsPage({
                 </>
             );
         }
-        if (page === "json") return renderJsonSettings();
-        if (page === "toto") return renderTotoSettings();
+        const builtin = builtins.find(tool => tool.id === page);
+        const Panel = builtin?.resolvedSettings();
+        if (builtin?.Settings) return <>
+            {renderPlaceholderToolSettings(page)}
+            {Panel ? <Panel refresh={reopenRevision} reportError={setError} />
+                : preloadErrors[page] ? <p role="alert">加载工具设置失败：{preloadErrors[page]}</p>
+                    : <p role="status">正在加载工具设置…</p>}
+            <SettingsSection title="存储目录">
+                <PathRow path={`${settings.dataRoot}\\tools\\${page}`} />
+            </SettingsSection>
+        </>;
         return renderPlaceholderToolSettings(page);
     };
 
@@ -950,369 +627,6 @@ export function SettingsPage({
                     }}>{restarting ? "正在重启…" : "重启"}</JuButton>
                 </>}
             />
-        </div>
-    );
-}
-
-function SettingsSection({
-    title,
-    children,
-}: {
-    title: string;
-    children: ReactNode;
-}) {
-    return (
-        <section className="settings-section">
-            <h3 className="settings-section-title">{title}</h3>
-            <div className="settings-group">{children}</div>
-        </section>
-    );
-}
-
-function SettingRow({
-    label,
-    children,
-    description,
-    info,
-    kind = "control",
-}: {
-    label: string;
-    children: ReactNode;
-    description?: string;
-    info?: string;
-    kind?: "control" | "toggle" | "numeric" | "time" | "select" | "shortcut" | "status" | "info";
-}) {
-    const fieldId = useId();
-    return (
-        <div className={`setting-row setting-row--${kind}`}>
-            <div className="setting-label">
-                <span className="ju-field-heading">{label}{info && <ValidationIndicator fieldId={fieldId} messages={[{ level: "info", text: info }]} />}</span>
-                {description && (
-                    <div className="setting-description">{description}</div>
-                )}
-            </div>
-            <div className="setting-control">{children}</div>
-        </div>
-    );
-}
-function ValidatedNumberSetting({
-    label,
-    value,
-    min,
-    max,
-    onSave,
-}: {
-    label: string;
-    value: number;
-    min: number;
-    max: number;
-    onSave: (value: number) => unknown;
-}) {
-    const [draft, setDraft] = useState(String(value));
-    const [error, setError] = useState("");
-    const commit = () => {
-        const parsed = Number(draft);
-        if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
-            setDraft(String(value));
-            setError(`请输入 ${min} 到 ${max} 之间的整数。`);
-            return;
-        }
-        setError("");
-        onSave(parsed);
-    };
-    return (
-        <JuInput
-            label={label}
-            labelHidden
-            type="number"
-            min={min}
-            max={max}
-            step={1}
-            value={draft}
-            error={error}
-            onChange={(event) => setDraft(event.currentTarget.value)}
-            onKeyDown={(event) => {
-                if (event.key !== "Escape" || (draft === String(value) && !error)) return;
-                event.preventDefault();
-                event.stopPropagation();
-                setDraft(String(value));
-                setError("");
-            }}
-            onBlur={commit}
-        />
-    );
-}
-
-function ToolSwitch({
-    label,
-    checked,
-    onChange,
-}: {
-    label: string;
-    checked: boolean;
-    onChange: (value: boolean) => void;
-}) {
-    return (
-        <JuSwitch
-            ariaLabel={label}
-            checked={checked}
-            onCheckedChange={onChange}
-        />
-    );
-}
-
-function PathRow({
-    path,
-    label,
-    onOpen,
-    info,
-    editable = false,
-    onChange,
-}: {
-    path: string;
-    label?: string;
-    onOpen?: () => Promise<void>;
-    info?: string;
-    editable?: boolean;
-    onChange?: (path: string) => void;
-}) {
-    const [error, setError] = useState("");
-    const fieldId = useId();
-    return (
-        <>
-        <div className="setting-row setting-row--path">
-            <div className="setting-label path-label">
-                <span className="path-name">{label ?? (editable ? "根目录" : "数据目录")}</span>
-                {info && <ValidationIndicator fieldId={fieldId} messages={[{ level: "info", text: info }]} />}
-                <span className="path-value" title={path}>{path}</span>
-            </div>
-            <div className="setting-control">
-                <JuIconButton
-                    label="打开目录"
-                    title="在文件资源管理器中打开目录"
-                    disabled={!path}
-                    onClick={() => {
-                        setError("");
-                        void (onOpen ? onOpen() : openDataDirectory(path)).catch((reason: unknown) => setError(String(reason)));
-                    }}
-                >
-                    <Folder size={19} strokeWidth={1.8} aria-hidden="true" />
-                </JuIconButton>
-                {editable && (
-                    <JuIconButton
-                        label="修改路径"
-                        onClick={() =>
-                            void chooseDataRoot().then(
-                                (selected) => selected && onChange?.(selected),
-                            )
-                        }
-                    >
-                        <Pencil size={19} />
-                    </JuIconButton>
-                )}
-            </div>
-        </div>
-        {error && <p className="settings-error" role="alert">{error}</p>}
-        </>
-    );
-}
-
-function ShortcutRow({
-    label,
-    value,
-    onSave,
-    allowModifiers = false,
-    requireModifier = false,
-    allowNone = false,
-    validateCandidate,
-}: {
-    label: string;
-    value: string;
-    onSave: (value: string) => unknown | Promise<unknown>;
-    allowModifiers?: boolean;
-    requireModifier?: boolean;
-    allowNone?: boolean;
-    validateCandidate?: (value: string) => string | null;
-}) {
-    const [open, setOpen] = useState(false);
-    const [draft, setDraft] = useState(value);
-    const [error, setError] = useState("");
-    const shortcutInputId = useId();
-    const pendingErrorFocus = useRef(false);
-    const [submitAttempt, setSubmitAttempt] = useState(0);
-    useEffect(() => {
-        if (!error || !pendingErrorFocus.current) return;
-        pendingErrorFocus.current = false;
-        const input = document.getElementById(shortcutInputId);
-        input?.focus();
-        document.dispatchEvent(new CustomEvent("juju:show-validation", { detail: shortcutInputId }));
-    }, [error, shortcutInputId, submitAttempt]);
-    const capture = (event: KeyboardEvent<HTMLInputElement>) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
-            setOpen(false);
-            return;
-        }
-        if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) return;
-        const modifiers = [
-            event.ctrlKey ? "Ctrl" : "",
-            event.altKey ? "Alt" : "",
-            event.shiftKey ? "Shift" : "",
-            event.metaKey ? "Win" : "",
-        ].filter(Boolean);
-        const key =
-            event.key === " "
-                ? "Space"
-                : event.key.length === 1
-                  ? event.key.toUpperCase()
-                  : event.key;
-        if (!allowModifiers && (modifiers.length > 0 || key.length !== 1)) {
-            setError("此快捷键只能使用单个字母或数字。");
-            return;
-        }
-        if (requireModifier && modifiers.length === 0) {
-            setError("主界面快捷键必须包含修饰键。");
-            return;
-        }
-        const next = [...modifiers, key].join(" + ");
-        setDraft(next);
-        setError(validateCandidate?.(next) ?? "");
-    };
-
-    const submit = async () => {
-        pendingErrorFocus.current = true;
-        setSubmitAttempt((attempt) => attempt + 1);
-        if (!draft && !allowNone) {
-            setError("此快捷键不能清空。");
-            return;
-        }
-        const validationError = validateCandidate?.(draft);
-        if (validationError) {
-            setError(validationError);
-            return;
-        }
-        const result = await onSave(draft || "None");
-        if (result === false) {
-            setError("快捷键已存在或无法注册，请更换其他组合。");
-            return;
-        }
-        if (typeof result === "string" && result) {
-            setError(result);
-            return;
-        }
-        pendingErrorFocus.current = false;
-        setOpen(false);
-    };
-
-    return (
-        <SettingRow kind="shortcut" label={label}>
-            <span className="shortcut-value">
-                {(value || "None").split("+").map((key, index) => (
-                    <kbd key={`${key}-${index}`}>{key.trim()}</kbd>
-                ))}
-                <JuDialog
-                    title="设置快捷键"
-                    description="点击输入框后按下需要使用的快捷键组合。"
-                    trigger={
-                        <JuIconButton
-                            label={`修改${label}`}
-                            onClick={() => {
-                                setDraft(value);
-                                setError("");
-                                setOpen(true);
-                            }}
-                        >
-                            <Pencil size={19} />
-                        </JuIconButton>
-                    }
-                    open={open}
-                    onOpenChange={setOpen}
-                    footer={
-                        <>
-                            <JuDialogClose>
-                                <JuButton variant="outline">取消</JuButton>
-                            </JuDialogClose>
-                            {allowNone && (
-                                <JuButton
-                                    variant="ghost"
-                                    onClick={() => {
-                                        setDraft("");
-                                        void Promise.resolve(onSave("None"))
-                                            .then((result) => {
-                                                if (result !== false) setOpen(false);
-                                                else setError("快捷键已存在或无法注册，请更换其他组合。");
-                                            })
-                                            .catch((reason: unknown) =>
-                                                setError(String(reason)),
-                                            );
-                                    }}
-                                >
-                                    清除
-                                </JuButton>
-                            )}
-                            <JuButton onClick={() => void submit()}>
-                                保存
-                            </JuButton>
-                        </>
-                    }
-                >
-                    <JuInput
-                        id={shortcutInputId}
-                        label="新的快捷键"
-                        labelHidden
-                        value={draft}
-                        readOnly
-                        error={error}
-                        onKeyDown={capture}
-                        placeholder="按下快捷键"
-                    />
-                </JuDialog>
-            </span>
-        </SettingRow>
-    );
-}
-
-function TotoReminderMinutes({
-    minutes,
-    onSaved,
-}: {
-    minutes: string;
-    onSaved: (minutes: number) => void;
-}) {
-    const [value, setValue] = useState(minutes);
-    const [error, setError] = useState("");
-    const savedValue = useRef(minutes);
-    const save = async () => {
-        try {
-            await saveTotoDefaultRemindMinutes(Number(value));
-            savedValue.current = value;
-            onSaved(Number(value));
-            setError("");
-        } catch (reason) {
-            setError(String(reason));
-        }
-    };
-    return (
-        <div>
-            <JuInput
-                label="默认提醒提前分钟"
-                labelHidden
-                type="number"
-                min={0}
-                step={1}
-                value={value}
-                onChange={(event) => setValue(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                    if (event.key !== "Escape" || (value === savedValue.current && !error)) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setValue(savedValue.current);
-                    setError("");
-                }}
-                onBlur={() => void save()}
-            />
-            {error && <p className="settings-error">{error}</p>}
         </div>
     );
 }

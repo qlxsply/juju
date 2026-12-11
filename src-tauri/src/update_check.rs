@@ -276,35 +276,26 @@ pub async fn install_update(app: AppHandle, version: String) -> Result<(), Strin
         let result = (|| {
             let _settings_guard = crate::SETTINGS_TRANSACTION_LOCK.try_lock()
                 .map_err(|_| "设置正在更新，请稍后重试。")?;
-            let enabled = crate::load_app_settings(app.clone())?.tool_enabled
-                .get("toto").copied().unwrap_or(true);
             let labels = crate::active_tool_window_labels(&app);
             if !crate::prepare_tool_windows_for_exit(&app)? {
                 return Err("更新已取消，应用将继续运行。".into());
             }
-            // Drain ToTo callbacks before the final window-set check.
             if crate::active_tool_window_labels(&app) != labels {
                 return Err("关闭检查后工具窗口发生变化，请重新更新。".into());
             }
-            if enabled {
-                if let Err(error) = crate::stop_toto_background(&app) {
-                    return match crate::start_toto_background(&app, false) {
-                        Ok(()) => Err(error),
-                        Err(rollback) => Err(format!("{error}；恢复 ToTo 失败：{rollback}")),
-                    };
-                }
-            }
+            let stopped = crate::tool_background::stop_all(&app)?;
             let install = if crate::active_tool_window_labels(&app) != labels {
                 Err("关闭检查后工具窗口发生变化，请重新更新。".to_string())
             } else {
                 update.install(bytes).map_err(|error| format!("安装更新失败：{error}"))
             };
-            if install.is_err() && enabled {
-                if let Err(error) = crate::start_toto_background(&app, false) {
-                    return Err(format!("{}；恢复 ToTo 失败：{error}", install.unwrap_err()));
-                }
+            if let Err(error) = install {
+                return match crate::tool_background::restart(&app, &stopped) {
+                    Ok(()) => Err(error),
+                    Err(rollback) => Err(format!("{error}；恢复工具后台失败：{rollback}")),
+                };
             }
-            install
+            Ok(())
         })();
         // Windows exits on successful install; errors must unlock surviving windows.
         let _ = app.emit("app:exit-check-cancelled", ());

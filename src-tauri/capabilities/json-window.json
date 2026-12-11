@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "json-window-resize",
   "description": "JSON window restore and borderless resize controls",
-  "windows": ["tool-json"],
+  "windows": ["builtin:json:main"],
   "permissions": [
     "core:window:allow-start-resize-dragging",
     "core:window:allow-unmaximize",

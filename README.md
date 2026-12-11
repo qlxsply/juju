@@ -65,7 +65,7 @@ juju 是一个面向 Windows 的开源桌面工具箱。它提供一个可用键
 
 日志按本地日期写入 `juju-YYYY-MM-DD.log`，保留当天及之前六个自然日；启动或跨日后首次写日志时清理更早的日期日志。
 
-应用设置、JSON 文档、ToTo CSV 和日志均为本地文件，不应假定有云端同步或自动备份。关闭相关工具并正常退出应用后，再备份实际业务根目录及 `%LOCALAPPDATA%\juju` 中的指针和日志。
+应用设置、JSON 文档、ToTo 数据和日志均为本地文件，不应假定有云端同步或自动备份。关闭相关工具并正常退出应用后，再备份实际业务根目录及 `%LOCALAPPDATA%\juju` 中的指针和日志。
 
 ### 遇到问题
 
@@ -133,7 +133,7 @@ pnpm lint
 pnpm build
 pnpm rust:check
 cargo test --manifest-path src-tauri/Cargo.toml --lib -j 2
-node --test scripts/tool-close.test.mjs scripts/tool-order.test.mjs scripts/release-version.test.mjs scripts/apply-release-version.test.mjs scripts/archive-release-dist.test.mjs
+node --test "scripts/*.test.mjs"
 node --test scripts/create-update-manifest.test.mjs
 ```
 
@@ -190,7 +190,7 @@ pnpm release:check juju_v3.0.1
 Windows 用户
     │
     ├── Tauri 窗口 / 托盘 / 全局快捷键 / 系统通知
-    │       └── Rust：命令、设置、文件、ToTo 业务与调度
+    │       └── Rust：命令、设置、文件、调度与内嵌 QuickJS
     │
     └── WebView2：React + TypeScript
             ├── 启动器、设置和工具窗口
@@ -198,25 +198,28 @@ Windows 用户
             └── desktop.ts：Tauri 命令与浏览器模式边界
 ```
 
-Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 JSON 编辑，Rust 负责本地数据、系统集成和后台任务。ToTo 的定时调度在后端，不依赖工具窗口一直打开。Vite 构建前端资源并由 Tauri 嵌入应用。需要原生能力的操作通过 Tauri 命令和权限配置完成。
+Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 JSON 编辑。ToTo 的事项、提醒和盘点由 TypeScript 实现，后台脚本在 Tauri 进程内嵌的 QuickJS 中运行。关闭 ToTo 窗口不影响已启用的后台。六个工具入口均由构建声明接入；当前只有 ToTo 声明后台。Rust 提供文件、调度、窗口、系统与 MySQL 连接服务。前端资源和工具后台产物都随应用发布。
 
 ### 目录与关键文件
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/App.tsx` | 启动器、视图路由、窗口关闭事件桥接及设计系统工作台 |
-| `src/tools/` | 前端工具目录与工具顺序合并 |
-| `src/components/tools/` | JSON、ToTo 及其子窗口 |
+| `src/App.tsx` | 启动器、视图路由和窗口生命周期事件桥接 |
+| `src/tools/`、`src/sdk/` | 工具声明、发现及前后台 SDK |
+| `src/tools/toto/` | ToTo 界面、设置、事项规则与后台 |
+| `src/tools/json/` | JSON 工具的 Monaco 界面、设置、文档索引与操作规则 |
+| `src/tools/design-system/` | 设计令牌和公共组件的交互工作台 |
 | `src/components/shell/` | 设置、工具排序/开关、节假日设置 |
 | `src/components/ju/`、`src/components/ui/` | juju 公共组件与底层 UI 组件 |
 | `src/design-system/`、`src/styles.css` | 主题、设计令牌与样式 |
 | `src/services/desktop.ts` | 前端类型、Tauri 命令封装和浏览器模式 |
 | `src/services/tool-close.ts` | WebView 内可选的安全关闭检测 |
 | `src-tauri/src/lib.rs` | Tauri 组合根、命令注册、窗口与生命周期协调 |
-| `src-tauri/src/tool_registry.rs` | 后端内置工具登记、生命周期和附属窗口归属 |
+| `src-tauri/src/builtin_tools.rs`、`tool_windows.rs` | 构建时工具清单、声明式窗口和实例管理 |
 | `src-tauri/src/settings.rs` | 应用与工具设置、数据根目录 |
-| `src-tauri/src/json_documents.rs`、`toto.rs` | JSON 与 ToTo 文件存储和业务 |
-| `src-tauri/src/deadline_scheduler.rs`、`scheduler.rs`、`tool_execution.rs` | 定时任务和工具执行门禁 |
+| `src-tauri/src/tool_file_transfer.rs` | 工具的系统文件选择、文件拖放和 Windows 文件剪贴板 |
+| `src-tauri/src/tool_documents.rs`、`tool_background.rs` | 受控文档读写、工具后台、文件监听及调度 |
+| `src-tauri/src/external_files.rs`、`connections.rs` | 外部文件监听、MySQL 连接池、健康检查和查询 |
 | `src-tauri/src/tool_close.rs`、`logging.rs` | 跨窗口关闭协调和日志 |
 | `src-tauri/tauri.conf.json`、`capabilities/` | 应用、打包与窗口权限 |
 | `src-tauri/windows/installer-hooks.nsh` | NSIS 安装器前置检查和扩展 |
@@ -225,15 +228,11 @@ Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 
 
 ### 定制与新增工具
 
-当前是**显式登记的内置工具**，不是自动发现或第三方插件系统。增加工具时，至少检查以下位置，按需修改，不要只添加启动器图标：
+新增内置工具时，在 `src/tools/<工具 ID>/` 放置 `manifest.json`、`ui.tsx`、图标和可选的 `settings.tsx`、`background.ts`；[ToTo](src/tools/toto/manifest.json) 提供了完整示例。声明描述启动器入口、窗口规格、就绪条件和后台入口。使用已有 SDK 能力的工具由前端和 Rust 构建自动发现。
 
-1. 在 `src/tools/catalog.tsx` 注册稳定的工具 ID、名称、默认单键和图标；ID 应在前后端一致。
-2. 实现工具窗口组件，在 `src/App.tsx` 的视图路由中接入；通过 `src/services/desktop.ts` 的窗口打开逻辑创建窗口，确认窗口标签、标题和默认尺寸。
-3. 在 `src-tauri/src/tool_registry.rs` 登记同一 ID；有后台工作时提供启动/停止函数，有额外窗口时登记归属。设置默认值和快捷键按需同步 `src-tauri/src/settings.rs` 与 `src/services/desktop.ts`。
-4. 若需要原生窗口能力，检查 `src-tauri/capabilities/` 是否覆盖新窗口标签，按最小权限增加所需权限。不要因为窗口能在浏览器预览中出现就假设 Tauri 权限已配置。
-5. 需要文件或系统能力时，把 Rust 逻辑放在合适模块，在 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册命令，并在 `src/services/desktop.ts` 封装类型和错误。验证路径、权限及来自前端的数据。
-6. 有未保存内容时，在窗口中通过 `toolCloseCoordinator` 注册可取消的关闭检测；禁用、应用退出和普通关闭都应保护用户数据。后台任务需要支持停止、等待在途任务和重新启用恢复，不能只隐藏启动器入口。
-7. 为设置默认值、启停、异常及关闭路径增加测试；运行上方检查，并在 Windows 实际验证窗口、快捷键和后台行为。涉及数据或发布流程的变更还需测试失败和恢复路径。
+界面通过 `src/sdk/ui.ts` 调用宿主；后台通过 `src/sdk/background.ts` 使用工具目录、一次性及周期调度、外部文件监听、时间和窗口等能力。后台按序处理事件，可等待异步文件读取或数据库请求；窗口操作通过后续结果事件确认。窗口通过当前实例的 `readWindowData` 读取参数，复用时可监听 `app:builtin-window-data-changed` 后重读。有未保存内容的窗口应注册 `toolCloseCoordinator`，并验证普通关闭、停用和退出路径。构建 Rust 前先执行 `pnpm install`，Cargo 构建脚本会校验声明并打包后台。
+
+MySQL Schema、EchoHttp 和 Kairos 目前提供独立的占位界面。通用 MySQL SDK 支持共享连接、状态订阅和参数化查询；配置放在业务根目录的 `connections/`，密码保存在当前 Windows 用户的凭据管理器中，复制业务目录后需在新机器重新配置凭据。数据库写入失败或超时时，工具须先确认写入结果再决定是否重试。
 
 工具显示顺序和启用状态有持久化配置；不要改动既有工具 ID 或直接覆盖用户数据。与发布、签名和更新有关的待实施设计见 [Windows 安装、发布与更新方案](docs/windows-release-update-plan.md)。
 

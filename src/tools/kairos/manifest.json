@@ -1,0 +1,5 @@
+{
+    "id": "kairos", "title": "Kairos", "defaultKey": "K", "order": 40,
+    "icon": "./icon.svg", "shortcutSettings": true,
+    "windows": { "main": { "title": "Kairos", "width": 640, "height": 440, "minWidth": 560, "minHeight": 360, "returnToLauncher": true } }
+}

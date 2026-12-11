@@ -1,0 +1,21 @@
+{
+    "id": "json",
+    "title": "JSON 格式化",
+    "defaultKey": "J",
+    "order": 10,
+    "icon": "../../assets/icons/json/64x64.png",
+    "settings": true,
+    "windows": {
+        "main": {
+            "title": "JSON 格式化",
+            "width": 1200,
+            "height": 760,
+            "minWidth": 1200,
+            "minHeight": 600,
+            "decorations": false,
+            "maximizeOnFirstOpen": "openMaximized",
+            "returnToLauncher": true,
+            "ready": ["guard"]
+        }
+    }
+}

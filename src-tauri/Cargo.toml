@@ -29,21 +29,30 @@ tauri-plugin-log = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2.14.1"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["fs", "io-util", "time", "sync"] }
 chrono = { version = "0.4", features = ["clock", "serde"] }
 iana-time-zone = "0.1.65"
-csv = "1"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "serde"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rquickjs = "0.11"
+sha2 = "0.10"
+notify = "8"
+sqlx = { version = "0.8.6", default-features = false, features = ["mysql", "runtime-tokio", "tls-rustls-ring-native-roots", "chrono", "json"] }
+futures-util = "0.3"
 
 [dev-dependencies]
 base64 = "0.22"
 minisign-verify = "0.3"
 
 [target.'cfg(windows)'.dependencies]
+dirs = "7"
 windows-sys = { version = "0.61.2", features = [
   "Win32_Foundation",
+  "Win32_Security_Credentials",
+  "Win32_Storage_FileSystem",
   "Win32_System_DataExchange",
-  "Win32_System_Memory"
+  "Win32_System_Memory",
+  "Win32_System_SystemInformation",
+  "Win32_System_WindowsProgramming",
 ] }
 
