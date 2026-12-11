@@ -113,6 +113,11 @@ pub struct TotoDailyReview {
     pub finished_items: Vec<TotoHistoryItem>,
 }
 
+pub struct ScheduledDailyReview {
+    pub kind: String,
+    pub date: String,
+}
+
 pub fn load_items(app: &AppHandle) -> Result<Vec<TotoItem>, String> {
     let path = tool_path(app, ITEMS_FILE)?;
     if !fs::exists(&path) {
@@ -651,13 +656,22 @@ pub fn resolve_reminder(
     Ok(Some(updated))
 }
 
-pub fn check_daily_reviews(app: &AppHandle) -> Result<Vec<TotoDailyReview>, String> {
+pub fn check_daily_reviews(app: &AppHandle) -> Result<Vec<ScheduledDailyReview>, String> {
     let settings = load_settings(app)?;
     let now = Local::now();
     let workdays_only = settings
         .get("daily_review_workdays")
         .is_some_and(|value| value == "1");
     let date = now.format("%Y-%m-%d").to_string();
+    // Prune even on non-workdays and when holiday lookup fails.
+    {
+        let _guard = lock_config()?;
+        let path = tool_path(app, "config.json")?;
+        let mut config = read_config(app)?;
+        if retain_today_scheduled_popups(&mut config, &date)? {
+            write_config(&path, &config)?;
+        }
+    }
     if should_skip_daily_review(workdays_only, || crate::holidays::is_workday(app, &date))? {
         return Ok(Vec::new());
     }
@@ -684,6 +698,28 @@ pub fn check_daily_reviews(app: &AppHandle) -> Result<Vec<TotoDailyReview>, Stri
         })
         .ok_or_else(|| "Toto 盘点状态格式无效。".to_string())?;
 
+    let kinds = record_due_daily_reviews(date_status, &settings, &now_time,
+        &now.format("%Y-%m-%d %H:%M:%S").to_string());
+    if kinds.is_empty() {
+        return Ok(Vec::new());
+    }
+    write_config(&config_path, &config)?;
+
+    Ok(kinds
+        .into_iter()
+        .map(|kind| ScheduledDailyReview {
+            kind,
+            date: date.clone(),
+        })
+        .collect())
+}
+
+fn record_due_daily_reviews(
+    date_status: &mut Map<String, Value>,
+    settings: &BTreeMap<String, String>,
+    now_time: &str,
+    now_timestamp: &str,
+) -> Vec<String> {
     let mut kinds = Vec::new();
     for (setting_key, kind) in [
         ("daily_review_start_time", "work_start"),
@@ -694,35 +730,30 @@ pub fn check_daily_reviews(app: &AppHandle) -> Result<Vec<TotoDailyReview>, Stri
         if pending {
             kinds.push(kind.to_string());
         } else if !scheduled_time.is_empty()
-            && now_time.as_str() >= scheduled_time
+            && now_time >= scheduled_time
             && !date_status.contains_key(kind)
         {
             date_status.insert(
                 kind.into(),
-                json!({"state": "pending", "at": now.format("%Y-%m-%d %H:%M:%S").to_string()}),
+                json!({"state": "pending", "at": now_timestamp}),
             );
             kinds.push(kind.to_string());
         }
     }
-    if kinds.is_empty() {
-        return Ok(Vec::new());
-    }
-    write_config(&config_path, &config)?;
+    kinds
+}
 
-    let active_items = load_items(app)?;
-    let finished_items = load_history(app)?
-        .into_iter()
-        .filter(|item| item.ended_at.starts_with(&date) && item.end_status == "已完成")
-        .collect::<Vec<_>>();
-    Ok(kinds
-        .into_iter()
-        .map(|kind| TotoDailyReview {
-            kind,
-            date: date.clone(),
-            active_items: active_items.clone(),
-            finished_items: finished_items.clone(),
-        })
-        .collect())
+fn retain_today_scheduled_popups(config: &mut Value, date: &str) -> Result<bool, String> {
+    let root = config.as_object_mut().ok_or("Toto 配置格式无效。")?;
+    let Some(scheduled) = root.get_mut("scheduledPopups") else { return Ok(false); };
+    if let Some(dates) = scheduled.as_object_mut() {
+        let before = dates.len();
+        dates.retain(|key, _| key == date);
+        Ok(before != dates.len())
+    } else {
+        *scheduled = json!({});
+        Ok(true)
+    }
 }
 
 fn daily_review_pending(value: Option<&Value>) -> bool {
@@ -731,6 +762,69 @@ fn daily_review_pending(value: Option<&Value>) -> bool {
         .and_then(|value| value.get("state"))
         .and_then(Value::as_str)
         == Some("pending")
+}
+
+#[cfg(test)]
+mod daily_review_state_tests {
+    use super::*;
+
+    #[test]
+    fn retains_only_today_and_preserves_pending_and_completed_reviews() {
+        let mut config = json!({
+            "settings": {"x": "unchanged"},
+            "scheduledPopups": {
+                "2026-12-06": {"work_end": "old"},
+                "2026-12-07": {"work_start": "done", "work_end": {"state": "pending", "at": "now"}},
+                "2026-12-08": {"work_start": "future"}
+            }
+        });
+        assert!(retain_today_scheduled_popups(&mut config, "2026-12-07").unwrap());
+        assert_eq!(config["scheduledPopups"], json!({
+            "2026-12-07": {"work_start": "done", "work_end": {"state": "pending", "at": "now"}}
+        }));
+        assert!(daily_review_pending(config["scheduledPopups"]["2026-12-07"].get("work_end")));
+        assert!(!retain_today_scheduled_popups(&mut config, "2026-12-07").unwrap());
+        assert!(retain_today_scheduled_popups(&mut config, "2026-12-08").unwrap());
+        assert_eq!(config["scheduledPopups"], json!({}));
+        assert_eq!(config["settings"]["x"], "unchanged");
+    }
+
+    #[test]
+    fn missing_and_invalid_schedule_are_handled() {
+        let mut missing = json!({});
+        assert!(!retain_today_scheduled_popups(&mut missing, "2026-12-07").unwrap());
+        let mut invalid = json!({"scheduledPopups": []});
+        assert!(retain_today_scheduled_popups(&mut invalid, "2026-12-07").unwrap());
+        assert_eq!(invalid["scheduledPopups"], json!({}));
+    }
+
+    #[test]
+    fn both_due_reviews_are_pending_and_completed_reviews_are_not_repeated() {
+        let settings = BTreeMap::from([
+            ("daily_review_start_time".into(), "09:00".into()),
+            ("daily_review_end_time".into(), "09:00".into()),
+        ]);
+        let mut status = Map::new();
+        assert!(record_due_daily_reviews(&mut status, &settings, "08:59", "before").is_empty());
+        assert_eq!(record_due_daily_reviews(&mut status, &settings, "09:00", "now"),
+            ["work_start", "work_end"]);
+        status.insert("work_start".into(), json!("done"));
+        assert_eq!(record_due_daily_reviews(&mut status, &settings, "09:01", "later"), ["work_end"]);
+        assert_eq!(status["work_end"]["at"], "now");
+    }
+}
+
+pub fn is_daily_review_pending(app: &AppHandle, date: &str, kind: &str) -> Result<bool, String> {
+    if date != Local::now().format("%Y-%m-%d").to_string()
+        || !matches!(kind, "work_start" | "work_end")
+    {
+        return Ok(false);
+    }
+    let _guard = lock_config()?;
+    let config = read_config(app)?;
+    Ok(daily_review_pending(config.get("scheduledPopups")
+        .and_then(|dates| dates.get(date))
+        .and_then(|day| day.get(kind))))
 }
 
 pub fn acknowledge_daily_review(app: &AppHandle, date: &str, kind: &str) -> Result<(), String> {

@@ -413,57 +413,85 @@ fn schedule_daily_reviews(app: &AppHandle) -> Result<(), String> {
             }
         })?;
     }
+    let tomorrow = now.date_naive().succ_opt().ok_or("日期超出范围。")?
+        .and_hms_opt(0, 0, 0).ok_or("盘点日期无效。")?;
+    let midnight = Local.from_local_datetime(&tomorrow).earliest()
+        .ok_or("盘点日期无效。")?.with_timezone(&Utc);
+    let handle = app.clone();
+    scheduler.schedule(midnight, "toto.daily", "midnight", move |_| {
+        let gate = handle.state::<tool_execution::ToolExecutionGate>();
+        let Ok(Some(_lease)) = gate.enter(epoch) else { return; };
+        dispatch_daily_reviews(&handle);
+        if let Err(error) = schedule_daily_reviews(&handle) {
+            log::warn!("Could not schedule Toto daily reviews: {error}");
+        }
+    })?;
     Ok(())
 }
 
 fn dispatch_daily_reviews(app: &AppHandle) {
-    let Ok(_guard) = DAILY_REVIEW_LOCK.lock() else {
-        return;
-    };
-    let result = toto::check_daily_reviews(app).and_then(|reviews| {
+    let result = (|| {
+        let reviews = {
+            let _guard = DAILY_REVIEW_LOCK.lock().map_err(|_| "盘点状态不可用。")?;
+            toto::check_daily_reviews(app)?
+        };
+        let mut errors = Vec::new();
         for review in &reviews {
-            let label = format!(
-                "toto-daily-{}-{}",
-                review.kind.replace('_', "-"),
-                review.date
-            );
-            let checks = app.state::<tool_close::ToolCloseChecks>();
-            let _creation = checks.begin_creation()?;
-            let operations = app.state::<window_operations::WindowOperations>();
-            let lock = operations.lock_for(&label).ok_or("盘点窗口未注册。")?;
-            let _lock = lock.lock().map_err(|_| "盘点窗口状态不可用。")?;
-            if app.get_webview_window(&label).is_none() {
-                let instance = uuid::Uuid::new_v4().to_string();
-                let builder = tauri::WebviewWindowBuilder::new(
-                    app, &label,
-                    tauri::WebviewUrl::App(format!(
-                        "/?window=toto-daily-review&kind={}&date={}&instance={instance}",
-                        review.kind, review.date
-                    ).into()),
+            let delivery = (|| -> Result<(), String> {
+                let label = format!(
+                    "toto-daily-{}-{}",
+                    review.kind.replace('_', "-"),
+                    review.date
+                );
+                let checks = app.state::<tool_close::ToolCloseChecks>();
+                let _creation = checks.begin_creation()?;
+                let operations = app.state::<window_operations::WindowOperations>();
+                let lock = operations.lock_for(&label).ok_or("盘点窗口未注册。")?;
+                let _lock = lock.lock().map_err(|_| "盘点窗口状态不可用。")?;
+                // Another delivery may have completed while this one waited for the window lock.
+                deliver_pending_daily_review(
+                    || toto::is_daily_review_pending(app, &review.date, &review.kind),
+                    || {
+                        if app.get_webview_window(&label).is_none() {
+                            let instance = uuid::Uuid::new_v4().to_string();
+                            let builder = tauri::WebviewWindowBuilder::new(
+                                app, &label,
+                                tauri::WebviewUrl::App(format!(
+                                    "/?window=toto-daily-review&kind={}&date={}&instance={instance}",
+                                    review.kind, review.date
+                                ).into()),
+                            )
+                            .title(if review.kind == "work_start" {
+                                "开始盘点"
+                            } else {
+                                "结束复盘"
+                            })
+                            .inner_size(600.0, 480.0)
+                            .center()
+                            .visible(false)
+                            .icon(toto_window_icon()?)
+                            .map_err(|error| error.to_string())?;
+                            build_managed_window(app, &label, &instance, || builder.build().map_err(|error| error.to_string()))?;
+                            log::info!("提醒展示 类型=ToTo盘点 名称={} 日期={}", review.kind, review.date);
+                        } else if !operations.has_instance(&label)? {
+                            return Err("盘点窗口正在关闭，请稍后重试。".into());
+                        }
+                        Ok(())
+                    },
+                    || toto::acknowledge_daily_review(app, &review.date, &review.kind),
                 )
-                .title(if review.kind == "work_start" {
-                    "开始盘点"
-                } else {
-                    "结束复盘"
-                })
-                .inner_size(600.0, 480.0)
-                .center()
-                .visible(false)
-                .icon(toto_window_icon()?)
-                .map_err(|error| error.to_string())?;
-                build_managed_window(app, &label, &instance, || builder.build().map_err(|error| error.to_string()))?;
-                log::info!("提醒展示 类型=ToTo盘点 名称={} 日期={}", review.kind, review.date);
-                log::debug!("提醒展示 详情={review:?}");
-            } else if !operations.has_instance(&label)? {
-                return Err("盘点窗口正在关闭，请稍后重试。".into());
+            })();
+            if let Err(error) = delivery {
+                errors.push(format!("{}: {error}", review.kind));
             }
         }
+        if !errors.is_empty() { return Err(errors.join("; ")); }
         Ok(!reviews.is_empty())
-    });
+    })();
     if let Err(error) = &result {
         log::warn!("Could not deliver Toto daily review: {error}");
     }
-    if !matches!(result, Ok(false)) {
+    if result.is_err() {
         let Ok(Some(epoch)) = app.state::<tool_execution::ToolExecutionGate>().epoch() else { return; };
         let handle = app.clone();
         if let Err(error) = app.state::<DeadlineScheduler>().schedule(
@@ -478,6 +506,91 @@ fn dispatch_daily_reviews(app: &AppHandle) {
         ) {
             log::warn!("Could not retry Toto daily review: {error}");
         }
+    }
+}
+
+// Caller serializes delivery for the window, including the pending recheck.
+fn deliver_pending_daily_review(
+    pending: impl FnOnce() -> Result<bool, String>,
+    show: impl FnOnce() -> Result<(), String>,
+    acknowledge: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if pending()? {
+        show()?;
+        acknowledge()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod daily_review_delivery_tests {
+    use super::deliver_pending_daily_review;
+    use std::cell::RefCell;
+    use std::sync::{Arc, Barrier, atomic::{AtomicBool, AtomicUsize, Ordering}};
+
+    #[test]
+    fn confirms_only_after_successful_show_and_skips_completed() {
+        let events = RefCell::new(Vec::new());
+        deliver_pending_daily_review(
+            || { events.borrow_mut().push("pending"); Ok(true) },
+            || { events.borrow_mut().push("show"); Ok(()) },
+            || { events.borrow_mut().push("ack"); Ok(()) },
+        ).unwrap();
+        assert_eq!(*events.borrow(), ["pending", "show", "ack"]);
+        events.borrow_mut().clear();
+        deliver_pending_daily_review(
+            || Ok(false),
+            || { events.borrow_mut().push("show"); Ok(()) },
+            || { events.borrow_mut().push("ack"); Ok(()) },
+        ).unwrap();
+        assert!(events.borrow().is_empty());
+    }
+
+    #[test]
+    fn failed_show_is_not_acknowledged_and_failed_ack_can_retry() {
+        let events = RefCell::new(Vec::new());
+        assert!(deliver_pending_daily_review(
+            || Ok(true),
+            || Err("show failed".into()),
+            || { events.borrow_mut().push("ack"); Ok(()) },
+        ).is_err());
+        assert!(events.borrow().is_empty());
+        assert!(deliver_pending_daily_review(
+            || Ok(true),
+            || { events.borrow_mut().push("show"); Ok(()) },
+            || Err("write failed".into()),
+        ).is_err());
+        deliver_pending_daily_review(
+            || Ok(true),
+            || { events.borrow_mut().push("reuse"); Ok(()) },
+            || { events.borrow_mut().push("ack"); Ok(()) },
+        ).unwrap();
+        assert_eq!(*events.borrow(), ["show", "reuse", "ack"]);
+    }
+
+    #[test]
+    fn concurrent_deliveries_recheck_state_under_window_lock() {
+        let operations = Arc::new(super::window_operations::WindowOperations::new(Vec::new()));
+        let pending = Arc::new(AtomicBool::new(true));
+        let shown = Arc::new(AtomicUsize::new(0));
+        let start = Arc::new(Barrier::new(3));
+        let threads: Vec<_> = (0..2).map(|_| {
+            let (operations, pending, shown, start) =
+                (operations.clone(), pending.clone(), shown.clone(), start.clone());
+            std::thread::spawn(move || {
+                let lock = operations.lock_for("toto-daily-work-start-2026-12-07").unwrap();
+                start.wait();
+                let _guard = lock.lock().unwrap();
+                deliver_pending_daily_review(
+                    || Ok(pending.load(Ordering::SeqCst)),
+                    || { shown.fetch_add(1, Ordering::SeqCst); Ok(()) },
+                    || { pending.store(false, Ordering::SeqCst); Ok(()) },
+                ).unwrap();
+            })
+        }).collect();
+        start.wait();
+        for thread in threads { thread.join().unwrap(); }
+        assert_eq!(shown.load(Ordering::SeqCst), 1);
     }
 }
 
@@ -668,15 +781,13 @@ async fn set_tool_enabled(app: AppHandle, id: String, enabled: bool) -> Result<A
 }
 
 #[tauri::command]
-fn load_toto_daily_review(
+async fn load_toto_daily_review(
     app: AppHandle,
     date: String,
     kind: String,
 ) -> Result<toto::TotoDailyReview, String> {
-    let _guard = DAILY_REVIEW_LOCK.lock().map_err(|_| "盘点状态不可用。")?;
-    let review = toto::daily_review_snapshot(&app, &date, &kind)?;
-    toto::acknowledge_daily_review(&app, &date, &kind)?;
-    Ok(review)
+    tauri::async_runtime::spawn_blocking(move || toto::daily_review_snapshot(&app, &date, &kind))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[derive(Serialize)]
