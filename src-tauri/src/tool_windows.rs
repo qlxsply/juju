@@ -197,12 +197,16 @@ pub fn dismiss(app: &AppHandle, label: &str, live: &AtomicBool) -> Result<(), St
 
 #[tauri::command]
 pub async fn open_builtin_window(
-    app: AppHandle,
+    caller: tauri::WebviewWindow,
     tool: String,
     window: String,
     key: Option<String>,
     data: Option<Value>,
 ) -> Result<(), String> {
+    if !crate::tool_documents::owns_window(&caller, &tool) {
+        return Err("窗口无权打开此工具的附属窗口。".into());
+    }
+    let app = caller.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         open(&app, &tool, &window, key.as_deref(), None, data, None)
     })

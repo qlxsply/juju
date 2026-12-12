@@ -1,0 +1,21 @@
+{
+    "id": "discovery-fixture",
+    "title": "工具接入验证",
+    "order": 1000,
+    "defaultKey": "Z",
+    "icon": "./icon.svg",
+    "settings": true,
+    "background": "background.ts",
+    "windows": {
+        "main": { "title": "工具接入验证", "width": 640, "height": 440 },
+        "detail": {
+            "title": "附属窗口",
+            "width": 420,
+            "height": 300,
+            "decorations": false,
+            "keyed": true,
+            "temporary": true,
+            "capabilities": ["custom-resize"]
+        }
+    }
+}

@@ -2,6 +2,11 @@ import { invoke } from "../services/invoke";
 import { invoke as invokePrivate } from "@tauri-apps/api/core";
 import type { DocumentSnapshot } from "./background";
 import type { ConfigFile, ConfigSnapshot } from "./config";
+import { decodeServiceError } from "./errors";
+
+function unwrap<T>(result: Promise<T>): Promise<T> {
+    return result.catch((error: unknown) => { throw decodeServiceError(error); });
+}
 
 export interface ToolFileEntry {
     name: string;
@@ -32,13 +37,15 @@ export function saveMysqlConnection(config: MysqlConnectionConfig, password: str
 
 export function toolClient(tool: string) {
     return {
-        request: <T>(method: string, data: unknown = null) => invoke<T>("run_tool_request", { tool, method, data }),
-        readDocument: (name: string) => invoke<DocumentSnapshot>("read_tool_document", { tool, name }),
+        request: <T>(method: string, data: unknown = null) => unwrap(invoke<T>("run_tool_request", {
+            tool, method, data, instance: new URLSearchParams(window.location.search).get("instance"),
+        })),
+        readDocument: (name: string) => unwrap(invoke<DocumentSnapshot>("read_tool_document", { tool, name })),
         writeDocument: (name: string, text: string, revision: string | null) =>
-            invoke<string>("write_tool_document", { tool, name, text, revision }),
-        readConfig: (file: ConfigFile) => invokePrivate<ConfigSnapshot>("read_tool_config", { tool, file }),
+            unwrap(invoke<string>("write_tool_document", { tool, name, text, revision })),
+        readConfig: (file: ConfigFile) => unwrap(invokePrivate<ConfigSnapshot>("read_tool_config", { tool, file })),
         updateConfig: (file: ConfigFile, revision: string, changes: Record<string, unknown>) =>
-            invokePrivate<void>("update_tool_config", { tool, file, revision, changes }),
+            unwrap(invokePrivate<void>("update_tool_config", { tool, file, revision, changes })),
         listFiles: (folder: string) => invoke<ToolFileEntry[]>("list_tool_files", { tool, folder }),
         moveFile: (from: string, to: string) => invoke<void>("move_tool_file", { tool, from, to }),
         chooseImports: (extension: string, title: string) =>

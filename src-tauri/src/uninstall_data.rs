@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 pub fn clear_local_data_on_uninstall() -> io::Result<()> {
     let local = dirs::data_local_dir().ok_or_else(|| io::Error::other("找不到本机应用数据目录"))?;
     let roaming = dirs::data_dir().ok_or_else(|| io::Error::other("找不到漫游应用数据目录"))?;
-    clear(&local, &roaming)
+    let executable = fs::canonicalize(std::env::current_exe()?)?;
+    let install = executable.parent().ok_or_else(|| io::Error::other("找不到应用安装目录"))?;
+    clear(&local, &roaming, install)
 }
 
 const POINTERS: [&str; 2] = ["data-location.json", "data-location.pending.json"];
 
-fn clear(local: &Path, roaming: &Path) -> io::Result<()> {
+fn clear(local: &Path, roaming: &Path, install: &Path) -> io::Result<()> {
     let root = local.join("juju");
     let default_data = root.join("data");
     let mut protected = Vec::new();
@@ -46,6 +48,7 @@ fn clear(local: &Path, roaming: &Path) -> io::Result<()> {
             }
         }
     }
+    let mut candidates = Vec::new();
     for path in [
         default_data,
         root.join("logs"),
@@ -59,10 +62,13 @@ fn clear(local: &Path, roaming: &Path) -> io::Result<()> {
             continue;
         }
         let resolved = fs::canonicalize(&path)?;
-        if !overlaps(&resolved, &protected) {
-            // On Windows remove_dir_all does not follow directory symlinks or junctions.
-            fs::remove_dir_all(path)?;
+        if !overlaps(&resolved, &protected) && !is_within(install, &resolved) {
+            candidates.push(path);
         }
+    }
+    for path in candidates {
+        // On Windows remove_dir_all does not follow directory symlinks or junctions.
+        fs::remove_dir_all(path)?;
     }
     if let Ok(resolved) = fs::canonicalize(&root)
         && !protected.iter().any(|path| is_within(&resolved, path))
@@ -130,12 +136,26 @@ mod tests {
             serde_json::json!({ "dataRoot": pending }).to_string(),
         )
         .unwrap();
-        clear(&base, &base.join("roaming")).unwrap();
+        clear(&base, &base.join("roaming"), &fs::canonicalize(&root).unwrap()).unwrap();
         assert!(!root.join("data").exists());
         assert!(!root.join(POINTERS[0]).exists());
         assert!(root.join("uninstall.exe").is_file());
         assert!(custom.join("juju.json").is_file());
         assert!(pending.join("juju.json").is_file());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn cleanup_skips_a_managed_directory_that_contains_the_installer() {
+        let base = std::env::temp_dir().join(format!("juju-uninstall-{}", uuid::Uuid::new_v4()));
+        let root = base.join("juju");
+        let install = root.join("data");
+        fs::create_dir_all(&install).unwrap();
+        fs::create_dir(root.join("logs")).unwrap();
+        fs::write(install.join("unrelated.txt"), b"keep").unwrap();
+        clear(&base, &base.join("roaming"), &fs::canonicalize(&install).unwrap()).unwrap();
+        assert!(install.join("unrelated.txt").is_file());
+        assert!(!root.join("logs").exists());
         fs::remove_dir_all(base).unwrap();
     }
 }

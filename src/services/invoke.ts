@@ -23,7 +23,7 @@ export function invoke<T>(command: string, args?: InvokeArgs, options?: InvokeOp
     }, (reason: unknown) => {
         const errorStack = reason instanceof Error ? `${reason.stack ?? ""}\n${stack}` : stack;
         void tauriInvoke("log_frontend_error", {
-            message: `命令 ${command} 失败: ${String(reason)}`,
+            message: `命令 ${command} 失败: ${reason instanceof Error ? reason.message : describe(reason)}`,
             stack: errorStack,
         }).catch((error: unknown) => console.error("无法记录命令错误", error));
         throw reason;

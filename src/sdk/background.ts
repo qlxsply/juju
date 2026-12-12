@@ -1,4 +1,5 @@
 import type { ConfigFile, ConfigSnapshot } from "./config";
+import { decodeServiceError, ToolServiceError } from "./errors";
 
 export interface DocumentSnapshot {
     text: string | null;
@@ -15,7 +16,7 @@ export type BackgroundEvent =
     | { type: "window"; id: string; error?: string }
     | { type: "request"; method: string; data: unknown };
 
-type NativeReply = { value: unknown } | { error: string };
+type NativeReply = { value: unknown } | { error: unknown };
 export type ConnectionState = "unknown" | "connected" | "disconnected";
 export type SqlParameter = string | number | boolean | null;
 export interface SqlResult { columns: string[]; rows: unknown[][] }
@@ -25,7 +26,7 @@ const pending = new Map<string, { resolve: (value: unknown) => void; reject: (er
 
 function call<T>(op: string, fields: object = {}): T {
     const result = JSON.parse(jujuHost(JSON.stringify({ op, ...fields }))) as NativeReply;
-    if ("error" in result) throw new Error(result.error);
+    if ("error" in result) throw decodeServiceError(result.error);
     return result.value as T;
 }
 
@@ -37,24 +38,24 @@ function io<T>(op: string, fields: object): Promise<T> {
 }
 
 export const host = {
-    read: (name: string) => call<DocumentSnapshot>("read", { name }),
-    write: (name: string, text: string, revision: string | null) => call<string>("write", { name, text, revision }),
-    readConfig: (file: ConfigFile) => call<ConfigSnapshot>("readConfig", { file }),
+    read: (name: string) => io<DocumentSnapshot>("read", { name }),
+    write: (name: string, text: string, revision: string | null) => io<string>("write", { name, text, revision }),
+    readConfig: (file: ConfigFile) => io<ConfigSnapshot>("readConfig", { file }),
     updateConfig: (file: ConfigFile, revision: string, changes: Record<string, unknown>) =>
         io<void>("updateConfig", { file, revision, changes }),
-    watch: () => call<void>("watch"),
-    watchFile: (id: string, path: string) => call<void>("watchExternal", { id, path }),
-    unwatchFile: (id: string) => call<void>("unwatchExternal", { id }),
+    watch: () => io<void>("watch", {}),
+    watchFile: (id: string, path: string) => io<void>("watchExternal", { id, path }),
+    unwatchFile: (id: string) => io<void>("unwatchExternal", { id }),
     readWatchedFile: (id: string) => io<string | null>("readExternal", { id }),
-    watchConnection: (connectionId: string) => call<ConnectionState>("watchConnection", { connectionId }),
-    releaseConnection: (connectionId: string) => call<void>("releaseConnection", { connectionId }),
+    watchConnection: (connectionId: string) => io<ConnectionState>("watchConnection", { connectionId }),
+    releaseConnection: (connectionId: string) => io<void>("releaseConnection", { connectionId }),
     query: (connectionId: string, sql: string, parameters: SqlParameter[] = []) =>
         io<SqlResult>("query", { connectionId, sql, parameters }),
     execute: (connectionId: string, sql: string, parameters: SqlParameter[] = []) =>
         io<SqlExecution>("execute", { connectionId, sql, parameters }),
     now: () => call<{ local: string; timestamp: number }>("now"),
     localTimestamp: (local: string) => call<number | null>("localTimestamp", { local }),
-    isWorkday: (date: string) => call<boolean>("isWorkday", { date }),
+    isWorkday: (date: string) => io<boolean>("isWorkday", { date }),
     uuid: () => call<string>("uuid"),
     schedule: (id: string, at: number, data?: unknown) => call<void>("schedule", { id, at, data }),
     schedulePeriodic: (id: string, at: number, intervalMs: number, data?: unknown) =>
@@ -63,14 +64,16 @@ export const host = {
     openWindow: (id: string, window: string, key?: string, title?: string, data?: unknown) =>
         call<void>("openWindow", { id, window, key, title, data }),
     closeWindow: (id: string, window: string, key: string) => call<void>("closeWindow", { id, window, key }),
-    notify: (title: string, body: string) => call<void>("notify", { title, body }),
+    notify: (title: string, body: string) => io<void>("notify", { title, body }),
     emit: (event: string, data: unknown = null) => call<void>("emit", { event, data }),
     warn: (message: string) => call<void>("warn", { message }),
 };
 
 export function defineBackground(dispatch: (event: BackgroundEvent) => unknown) {
     const success = (value: unknown) => JSON.stringify({ value: value ?? null });
-    const failure = (error: unknown) => JSON.stringify({ error: error instanceof Error ? error.message : String(error) });
+    const failure = (error: unknown) => JSON.stringify({
+        error: error instanceof ToolServiceError ? error.details : decodeServiceError(error).message,
+    });
     Object.assign(globalThis, {
         jujuDispatch(message: string) {
             try {
@@ -88,7 +91,7 @@ export function defineBackground(dispatch: (event: BackgroundEvent) => unknown) 
             if (!handler) return;
             pending.delete(id);
             const result = JSON.parse(message) as NativeReply;
-            if ("error" in result) handler.reject(new Error(result.error));
+            if ("error" in result) handler.reject(decodeServiceError(result.error));
             else handler.resolve(result.value);
         },
         jujuForgetIo() { pending.clear(); },

@@ -111,3 +111,16 @@ pub fn window_spec(label: &str) -> Option<&'static WindowSpec> {
     let (tool, window) = window_identity(label)?;
     get(tool)?.windows.get(window)
 }
+
+#[cfg(test)]
+#[test]
+fn tauri_consumes_the_generated_window_capabilities() {
+    let capabilities: serde_json::Value =
+        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/capabilities.json"))).unwrap();
+    let generated = &capabilities["builtin-json_main"];
+    assert_eq!(generated["windows"], serde_json::json!(["builtin:json:main"]));
+    assert!(generated["permissions"].as_array().unwrap().iter()
+        .any(|permission| permission == "core:window:allow-start-resize-dragging"));
+    assert!(!capabilities["tool-window"]["permissions"].as_array().unwrap().iter()
+        .any(|permission| permission == "core:window:allow-start-resize-dragging"));
+}

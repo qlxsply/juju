@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { JsonDocuments } from "../src/tools/json/documents.ts";
 import { normalizeJsonSettings, shortcutError } from "../src/tools/json/preferences.ts";
+import { ToolServiceError } from "../src/sdk/errors.ts";
 
 function mountFiles() {
     const files = new Map();
@@ -14,7 +15,7 @@ function mountFiles() {
         },
         async writeDocument(name, text, expected) {
             if (((await this.readDocument(name)).revision) !== expected) {
-                throw new Error("工具文档已变更，请重新读取后再保存。");
+                throw new ToolServiceError({ code: "conflict", message: "文档已变更", retryable: false });
             }
             if (name === "metadata.json" && failFinalIndex && !JSON.parse(text).pendingMove) {
                 failFinalIndex = false;

@@ -1,13 +1,12 @@
 use crate::{builtin_tools, file_io, unified_config::UnifiedConfig};
+use crate::service_error::{ErrorCode, ServiceError};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 const MAX_DOCUMENT_SIZE: usize = 16 * 1024 * 1024;
-static TRANSACTION: Mutex<()> = Mutex::new(());
 
 #[derive(Serialize)]
 pub struct Snapshot {
@@ -100,35 +99,11 @@ pub fn document_path(directory: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn snapshot(path: &Path, limit: Option<usize>) -> Result<Snapshot, String> {
-    match file_io::metadata(path) {
-        Ok(metadata)
-            if !metadata.is_file() || limit.is_some_and(|limit| metadata.len() > limit as u64) =>
-        {
-            return Err("工具文档类型无效或超出大小限制。".into());
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            return Ok(Snapshot {
-                text: None,
-                revision: None,
-            });
-        }
-        Err(error) => return Err(error.to_string()),
-        _ => {}
-    }
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    if let Some(limit) = limit {
-        file.take(limit as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|e| e.to_string())?;
-    } else {
-        (&file).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    }
-    if limit.is_some_and(|limit| bytes.len() > limit) {
-        return Err("工具文档超出大小限制。".into());
-    }
+fn snapshot(path: &Path, limit: Option<usize>) -> Result<Snapshot, ServiceError> {
+    let Some(bytes) = file_io::read_regular_limited(path, limit.map_or(u64::MAX, |limit| limit as u64))
+        .map_err(|e| e.to_string())? else {
+        return Ok(Snapshot { text: None, revision: None });
+    };
     let revision = format!("{:x}", Sha256::digest(&bytes));
     let text = String::from_utf8(bytes).map_err(|_| "工具文档不是 UTF-8。")?;
     Ok(Snapshot {
@@ -137,8 +112,7 @@ fn snapshot(path: &Path, limit: Option<usize>) -> Result<Snapshot, String> {
     })
 }
 
-pub fn read(directory: &Path, name: &str) -> Result<Snapshot, String> {
-    let _transaction = TRANSACTION.lock().map_err(|_| "工具文档服务不可用。")?;
+pub fn read(directory: &Path, name: &str) -> Result<Snapshot, ServiceError> {
     snapshot(&document_path(directory, name)?, Some(MAX_DOCUMENT_SIZE))
 }
 
@@ -147,7 +121,7 @@ pub fn write(
     name: &str,
     text: &str,
     expected: Option<&str>,
-) -> Result<String, String> {
+) -> Result<String, ServiceError> {
     write_text(directory, name, text, expected, Some(MAX_DOCUMENT_SIZE))
 }
 
@@ -157,28 +131,32 @@ pub(crate) fn write_text(
     text: &str,
     expected: Option<&str>,
     limit: Option<usize>,
-) -> Result<String, String> {
+) -> Result<String, ServiceError> {
     if limit.is_some_and(|limit| text.len() > limit) {
-        return Err("工具文档超出大小限制。".into());
+        return Err(ServiceError::new(ErrorCode::InvalidInput, "工具文档超出大小限制。"));
     }
-    let _transaction = TRANSACTION.lock().map_err(|_| "工具文档服务不可用。")?;
+    let lock = file_io::resource_lock(directory).map_err(|e| e.to_string())?;
+    let _transaction = lock.lock().map_err(|_| "工具文档服务不可用。")?;
     let path = document_path(directory, name)?;
-    if snapshot(&path, limit)?.revision.as_deref() != expected {
-        return Err("工具文档已变更，请重新读取后再保存。".into());
+    let current = snapshot(&path, limit)?;
+    if current.revision.as_deref() != expected {
+        return Err(ServiceError::new(ErrorCode::Conflict, "工具文档已变更，请重新读取后再保存。"));
     }
     if let Some(parent) = path.parent() {
         file_io::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    if expected.is_some() {
-        file_io::write_atomic(path, text).map_err(|e| e.to_string())?;
-    } else {
-        file_io::write_atomic_new(&path, text.as_bytes()).map_err(|e| e.to_string())?;
-    }
+    file_io::write_atomic_if_unchanged(&path, current.text.as_deref().map(str::as_bytes),
+        text.as_bytes(), limit.map_or(u64::MAX, |limit| limit as u64)).map_err(|error| {
+            if error.kind() == ErrorKind::AlreadyExists {
+                ServiceError::new(ErrorCode::Conflict, error.to_string())
+            } else {
+                error.to_string().into()
+            }
+        })?;
     Ok(format!("{:x}", Sha256::digest(text)))
 }
 
 fn list(directory: &Path, name: &str) -> Result<Vec<FileEntry>, String> {
-    let _transaction = TRANSACTION.lock().map_err(|_| "工具文档服务不可用。")?;
     let path = document_path(directory, name)?;
     let entries = match file_io::read_dir(&path) {
         Ok(entries) => entries,
@@ -215,7 +193,8 @@ fn list(directory: &Path, name: &str) -> Result<Vec<FileEntry>, String> {
 }
 
 fn move_file(directory: &Path, from: &str, to: &str) -> Result<(), String> {
-    let _transaction = TRANSACTION.lock().map_err(|_| "工具文档服务不可用。")?;
+    let lock = file_io::resource_lock(directory).map_err(|e| e.to_string())?;
+    let _transaction = lock.lock().map_err(|_| "工具文档服务不可用。")?;
     let from = document_path(directory, from)?;
     let to = document_path(directory, to)?;
     if !file_io::symlink_metadata(&from)
@@ -239,18 +218,17 @@ pub async fn read_tool_document(
     window: WebviewWindow,
     tool: String,
     name: String,
-) -> Result<Snapshot, String> {
+) -> Result<Snapshot, ServiceError> {
     if !owns_window(&window, &tool) {
         return Err("窗口无权读取此工具文档。".into());
     }
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let directory = directory(&app, &tool)?;
-        let _transaction = TRANSACTION.lock().map_err(|_| "工具文档服务不可用。")?;
         snapshot(&document_path(&directory, &name)?, None)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| ServiceError::from(e.to_string()))?
 }
 
 #[tauri::command]
@@ -260,7 +238,7 @@ pub async fn write_tool_document(
     name: String,
     text: String,
     revision: Option<String>,
-) -> Result<String, String> {
+) -> Result<String, ServiceError> {
     if !owns_window(&window, &tool) {
         return Err("窗口无权写入此工具文档。".into());
     }
@@ -275,7 +253,7 @@ pub async fn write_tool_document(
         )
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| ServiceError::from(e.to_string()))?
 }
 
 #[tauri::command]

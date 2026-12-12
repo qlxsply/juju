@@ -10,7 +10,7 @@ import { builtinRoute, findBuiltin } from "./tools/builtins";
 import { launcherTabWrapIndex } from "./tools/launcher-focus.mjs";
 import { toolCloseCoordinator } from "./services/tool-close";
 import { windowReadiness } from "./services/window-readiness";
-import { JuButton, JuCheckbox, JuEmptyState, JuInput, JuIconButton, JuSelect, JuStatusBar, JuSwitch } from "./components/ju";
+import { JuButton, JuIconButton } from "./components/ju";
 import { useThemeStore } from "./design-system/theme-store";
 import { TimeContextProvider } from "./components/date-time/time-context-provider";
 import { SettingsPage as ReferenceSettingsPage } from "./components/shell/SettingsPage";
@@ -20,14 +20,12 @@ import { configDefault } from "./sdk/config-defaults";
 import { matchesShortcut } from "./sdk/shortcuts";
 import type { ReactNode } from "react";
 import {
-    chooseDataRoot,
     notifyIssue,
     isTauri,
     hideMainWindow,
     loadAppSettings,
     closeCurrentToolWindow,
     openToolWindow,
-    saveAppSettings,
     openSettingsWindow,
     showMainWindow,
     type AppSettings,
@@ -58,11 +56,6 @@ function AppContent() {
                 "settings"
         ) {
             return "settings";
-        }
-        if (
-            new URLSearchParams(window.location.search).get("window") === "tool"
-        ) {
-            return "tool";
         }
         return "launcher";
     });
@@ -186,12 +179,7 @@ function AppContent() {
 
     useEffect(() => {
         if (!isTauri() || getCurrentWindow().label !== "main") return;
-        const size =
-            view === "settings"
-                ? new LogicalSize(860, 590)
-                : view === "showcase"
-                  ? new LogicalSize(1040, 760)
-                  : new LogicalSize(750, 464);
+        const size = view === "settings" ? new LogicalSize(860, 590) : new LogicalSize(750, 464);
         void getCurrentWindow()
             .setSize(size)
             .catch(() => undefined);
@@ -232,21 +220,12 @@ function AppContent() {
     }, [nativeLabel]);
 
     useEffect(() => {
-        if (view === "tool") return;
         let active = true;
-        let unlistenNavigate: (() => void) | undefined;
         let unlistenStorageError: (() => void) | undefined;
         let unlistenOpenTool: (() => void) | undefined;
         let unlistenOpenSettings: (() => void) | undefined;
 
         if (isTauri()) {
-            void listen<string>("app:navigate", (event) => {
-                if (event.payload === "settings") setView("settings");
-                if (event.payload === "launcher") setView("launcher");
-            }).then((unlisten) => {
-                if (active) unlistenNavigate = unlisten;
-                else unlisten();
-            });
             void listen<string>("app:storage-error", (event) => {
                 if (nativeLabel === "main") reportIssue(`无法应用新的数据目录：${event.payload}`);
             }).then((unlisten) => {
@@ -275,14 +254,12 @@ function AppContent() {
 
         return () => {
             active = false;
-            unlistenNavigate?.();
             unlistenStorageError?.();
             unlistenOpenTool?.();
             unlistenOpenSettings?.();
         };
-    }, [launchTool, nativeLabel, view]);
+    }, [launchTool, nativeLabel]);
 
-    if (view === "tool") return <DemoToolWindow />;
     if (view === "builtin" && builtin) {
         const View = builtin.tool.View;
         return <TimeContextProvider>
@@ -459,235 +436,6 @@ function Launcher({
                         </JuButton>
                     ))}
                 </div>
-            </main>
-        </div>
-    );
-}
-
-export function LegacySettingsPage({
-    onBack,
-}: {
-    onBack: () => void;
-}) {
-    const [settings, setSettings] = useState<AppSettings | null>(null);
-    const [saving, setSaving] = useState(false);
-    const [error, setError] = useState("");
-    const setThemeMode = useThemeStore((state) => state.setMode);
-
-    useEffect(() => {
-        let active = true;
-        void loadAppSettings()
-            .then((value) => {
-                if (!active) return;
-                setSettings(value);
-                setThemeMode(value.theme);
-            })
-            .catch((reason: unknown) => {
-                if (active) setError(`无法读取设置：${String(reason)}`);
-            });
-        return () => {
-            active = false;
-        };
-    }, [setThemeMode]);
-
-    const update = <K extends keyof AppSettings>(
-        key: K,
-        value: AppSettings[K],
-    ) => {
-        setSettings((current) =>
-            current ? { ...current, [key]: value } : current,
-        );
-    };
-
-    const save = async () => {
-        if (!settings) return;
-        setSaving(true);
-        setError("");
-        try {
-            const previous = await loadAppSettings();
-            await saveAppSettings(settings, previous);
-            setSettings(await loadAppSettings());
-            setThemeMode(settings.theme);
-        } catch (reason) {
-            setError(`保存设置失败：${String(reason)}`);
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    const selectDataRoot = async () => {
-        try {
-            const selected = await chooseDataRoot();
-            if (selected) update("dataRoot", selected);
-            else if (!isTauri())
-                setError("选择数据目录需要在 JuJu 桌面应用中操作。");
-        } catch (reason) {
-            setError(`选择数据目录失败：${String(reason)}`);
-        }
-    };
-
-    return (
-        <div className="product-shell">
-            <header className="app-header">
-                <a
-                    className="brand"
-                    href="#settings"
-                    onClick={(event) => {
-                        event.preventDefault();
-                        onBack();
-                    }}
-                >
-                    <span className="brand-mark" aria-hidden="true">
-                        J
-                    </span>
-                    <span>设置</span>
-                </a>
-                <JuButton variant="outline" onClick={onBack}>
-                    返回
-                </JuButton>
-            </header>
-            <main className="settings-content">
-                <p className="eyebrow">APPLICATION SETTINGS</p>
-                <h1>应用设置</h1>
-                {!settings ? (
-                    <JuEmptyState title={error || "正在加载设置…"} />
-                ) : (
-                    <>
-                        <section
-                            className="settings-group"
-                            aria-labelledby="general-settings-title"
-                        >
-                            <h2 id="general-settings-title">常用设置</h2>
-                            <JuSwitch
-                                label="登录 Windows 后自动启动"
-                                checked={settings.startAtLogin}
-                                onCheckedChange={(value) =>
-                                    update("startAtLogin", value)
-                                }
-                            />
-                            <JuSwitch
-                                label="启动时最小化到托盘"
-                                checked={settings.startMinimized}
-                                onCheckedChange={(value) =>
-                                    update("startMinimized", value)
-                                }
-                            />
-                            <JuCheckbox
-                                label="使用紧凑工具列表"
-                                checked={settings.compactLauncher}
-                                onCheckedChange={(value) =>
-                                    update("compactLauncher", value)
-                                }
-                            />
-                        </section>
-
-                        <section
-                            className="settings-group"
-                            aria-labelledby="display-settings-title"
-                        >
-                            <h2 id="display-settings-title">显示设置</h2>
-                            <JuSelect
-                                label="应用主题"
-                                value={settings.theme}
-                                onValueChange={(value) => {
-                                    const theme = value as AppSettings["theme"];
-                                    update("theme", theme);
-                                    setThemeMode(theme);
-                                }}
-                                options={[
-                                    { value: "system", label: "跟随系统" },
-                                    { value: "light", label: "浅色" },
-                                    { value: "dark", label: "深色" },
-                                ]}
-                            />
-                        </section>
-
-                        <section
-                            className="settings-group"
-                            aria-labelledby="shortcut-settings-title"
-                        >
-                            <h2 id="shortcut-settings-title">快捷键</h2>
-                            <JuInput
-                                label="显示或隐藏 Launcher"
-                                value="Ctrl + Alt + Space"
-                                readOnly
-                            />
-                        </section>
-
-                        <section
-                            className="settings-group"
-                            aria-labelledby="storage-settings-title"
-                        >
-                            <h2 id="storage-settings-title">存储设置</h2>
-                            <div className="storage-picker-row">
-                                <JuInput
-                                    label="数据根目录（明文文件）"
-                                    value={settings.dataRoot}
-                                    readOnly
-                                />
-                                <JuButton
-                                    variant="outline"
-                                    onClick={() => void selectDataRoot()}
-                                >
-                                    选择目录
-                                </JuButton>
-                            </div>
-                            <p className="muted-copy">
-                                切换目录只更新 JuJu
-                                使用的位置，不会复制旧目录数据。应用设置以 JSON
-                                明文保存在用户配置目录。
-                            </p>
-                        </section>
-
-                        {error && (
-                            <p className="settings-error" role="alert">
-                                {error}
-                            </p>
-                        )}
-                        <div className="settings-actions">
-                            <JuButton
-                                onClick={() => void save()}
-                                loading={saving}
-                            >
-                                保存设置
-                            </JuButton>
-                            <JuButton variant="outline" onClick={onBack}>
-                                取消
-                            </JuButton>
-                        </div>
-                    </>
-                )}
-            </main>
-        </div>
-    );
-}
-
-function DemoToolWindow() {
-    const close = async () => {
-        await closeCurrentToolWindow();
-    };
-
-    return (
-        <div className="product-shell tool-window-shell">
-            <header className="app-header">
-                <a className="brand" href="#tool">
-                    <span className="brand-mark" aria-hidden="true">
-                        J
-                    </span>
-                    <span>工具窗口演示</span>
-                </a>
-                <JuButton variant="outline" onClick={() => void close()}>
-                    关闭窗口
-                </JuButton>
-            </header>
-            <main className="tool-window-content">
-                <p className="eyebrow">WINDOW LIFECYCLE DEMO</p>
-                <h1>这是一个独立工具窗口</h1>
-                <p>关闭此窗口会销毁它；JuJu 主进程和托盘继续运行。</p>
-                <JuStatusBar>
-                    <span>窗口 label：demo-tool</span>
-                    <span>关闭后可从 Launcher 重建</span>
-                </JuStatusBar>
             </main>
         </div>
     );

@@ -1,5 +1,6 @@
 //! Shared, opt-in SQL connections. Credentials are stored outside the business directory.
 use crate::{builtin_tools, file_io, settings::AppSettings, tool_documents};
+use crate::service_error::{ErrorCode, ServiceError};
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -178,9 +179,9 @@ impl Connection {
         sql: String,
         parameters: Vec<Value>,
         execute: bool,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, ServiceError> {
         if sql.trim().is_empty() || sql.len() > 128 * 1024 || parameters.len() > 256 {
-            return Err("SQL 或参数超出限制。".into());
+            return Err(ServiceError::new(ErrorCode::InvalidInput, "SQL 或参数超出限制。"));
         }
         let request = async {
             let mut statement = sqlx::query(&sql).persistent(false);
@@ -194,14 +195,14 @@ impl Connection {
                     Value::String(value) if value.len() <= MAX_RESULT_BYTES => {
                         statement.bind(value)
                     }
-                    _ => return Err("SQL 参数必须是字符串、数字、布尔值或 null。".into()),
+                    _ => return Err(ServiceError::new(ErrorCode::InvalidInput, "SQL 参数必须是字符串、数字、布尔值或 null。")),
                 };
             }
             if execute {
                 let status = statement
                     .execute(&self.pool)
                     .await
-                    .map_err(|_| "数据库执行失败，写入结果可能未知。")?;
+                    .map_err(|_| ServiceError::new(ErrorCode::OutcomeUnknown, "数据库执行失败，写入结果可能未知。"))?;
                 return Ok(
                     json!({"rowsAffected": status.rows_affected().to_string(), "lastInsertId": status.last_insert_id().to_string()}),
                 );
@@ -236,9 +237,9 @@ impl Connection {
             .await
             .map_err(|_| {
                 if execute {
-                    "数据库执行超时，写入结果未知。"
+                    ServiceError::new(ErrorCode::OutcomeUnknown, "数据库执行超时，写入结果未知。")
                 } else {
-                    "数据库查询超时。"
+                    ServiceError::new(ErrorCode::Timeout, "数据库查询超时。")
                 }
             })?
     }
@@ -370,7 +371,7 @@ mod tests {
             let timed_out = connection
                 .request("SELECT SLEEP(12)".into(), Vec::new(), false)
                 .await;
-            assert_eq!(timed_out.unwrap_err(), "数据库查询超时。");
+            assert_eq!(timed_out.unwrap_err().code, ErrorCode::Timeout);
             let pool = connection.pool.clone();
             drop(connection);
             tokio::time::timeout(Duration::from_secs(5), pool.close_event())
@@ -462,16 +463,19 @@ pub struct Connections(Mutex<HashMap<Uuid, Weak<Connection>>>);
 
 impl Connections {
     pub fn connection(&self, app: &AppHandle, id: Uuid) -> Result<Arc<Connection>, String> {
-        let mut open = self.0.lock().map_err(|_| "连接服务不可用。")?;
-        if let Some(connection) = open.get(&id).and_then(Weak::upgrade) {
+        let path = config_path(app, id)?;
+        let transaction = file_io::resource_lock(&path.with_extension("lock")).map_err(|e| e.to_string())?;
+        let _transaction = transaction.lock().map_err(|_| "连接配置不可用。")?;
+        if let Some(connection) = self.0.lock().map_err(|_| "连接服务不可用。")?.get(&id).and_then(Weak::upgrade) {
             return Ok(connection);
         }
+        let config = read_config(&path, id)?;
+        let password = credentials::read(id)?.ok_or("此计算机上没有保存连接凭据。")?;
+        let mut open = self.0.lock().map_err(|_| "连接服务不可用。")?;
         open.retain(|_, connection| connection.strong_count() > 0);
         if open.len() >= LIMIT {
             return Err("活动连接数超过限制。".into());
         }
-        let config = read_config(app, id)?;
-        let password = credentials::read(id)?.ok_or("此计算机上没有保存连接凭据。")?;
         // A lazy pool needs a Tokio context, even when requested by a QuickJS worker.
         let handle = tauri::async_runtime::handle();
         let _runtime = handle.inner().enter();
@@ -487,8 +491,10 @@ impl Connections {
         password: Option<String>,
     ) -> Result<(), String> {
         config.validate()?;
-        let open = self.0.lock().map_err(|_| "连接服务不可用。")?;
-        if open
+        let path = config_path(app, config.id)?;
+        let transaction = file_io::resource_lock(&path.with_extension("lock")).map_err(|e| e.to_string())?;
+        let _transaction = transaction.lock().map_err(|_| "连接配置不可用。")?;
+        if self.0.lock().map_err(|_| "连接服务不可用。")?
             .get(&config.id)
             .is_some_and(|connection| connection.strong_count() > 0)
         {
@@ -502,7 +508,6 @@ impl Connections {
             credentials::write(config.id, &password)?;
         }
         let result = (|| {
-            let path = config_path(app, config.id)?;
             let text = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
             file_io::write_atomic(path, text).map_err(|e| e.to_string())
         })();
@@ -524,9 +529,9 @@ fn config_path(app: &AppHandle, id: Uuid) -> Result<PathBuf, String> {
     Ok(file)
 }
 
-fn read_config(app: &AppHandle, id: Uuid) -> Result<ConnectionConfig, String> {
+fn read_config(path: &std::path::Path, id: Uuid) -> Result<ConnectionConfig, String> {
     let config: ConnectionConfig =
-        serde_json::from_slice(&file_io::read(config_path(app, id)?).map_err(|e| e.to_string())?)
+        serde_json::from_slice(&file_io::read(path).map_err(|e| e.to_string())?)
             .map_err(|_| "连接配置无效。")?;
     if config.id != id {
         return Err("连接标识不匹配。".into());

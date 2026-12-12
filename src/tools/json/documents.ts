@@ -1,5 +1,6 @@
 import type { DocumentSnapshot } from "../../sdk/background";
 import type { ImportedText, ToolFileEntry } from "../../sdk/ui";
+import { ToolServiceError } from "../../sdk/errors.ts";
 
 export interface JsonDocument {
     id: string;
@@ -241,7 +242,7 @@ export class JsonDocuments {
             try {
                 return await this.files.writeDocument(path, content, revision);
             } catch (error) {
-                if (String(error).includes("工具文档已变更")) {
+                if (error instanceof ToolServiceError && error.details.code === "conflict") {
                     throw new Error("文件已在外部修改；请重新加载或确认覆盖。", { cause: error });
                 }
                 throw error;

@@ -1,4 +1,5 @@
 use crate::connections::{Connection, ConnectionState, Connections};
+use crate::service_error::{ErrorCode, ServiceError};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::future::Future;
@@ -13,7 +14,7 @@ const CONNECTION_LIMIT: usize = 8;
 
 pub struct IoResult {
     pub id: String,
-    pub value: Result<Value, String>,
+    pub value: Result<Value, ServiceError>,
 }
 
 pub struct IoJobs {
@@ -36,11 +37,11 @@ impl Default for IoJobs {
 impl IoJobs {
     pub fn start(
         &mut self,
-        job: impl Future<Output = Result<Value, String>> + Send + 'static,
+        job: impl Future<Output = Result<Value, ServiceError>> + Send + 'static,
         wake: impl FnOnce() + Send + 'static,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, ServiceError> {
         if self.jobs.len() >= JOB_LIMIT {
-            return Err("工具异步任务已达到上限。".into());
+            return Err(ServiceError::new(ErrorCode::Busy, "工具异步任务已达到上限。"));
         }
         let id = Uuid::new_v4().to_string();
         let tx = self.tx.clone();

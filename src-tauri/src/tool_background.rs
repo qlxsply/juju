@@ -1,13 +1,14 @@
 use crate::{
     builtin_tools, external_files, holidays, settings::AppSettings, tool_documents, tool_windows,
 };
+use crate::service_error::{ErrorCode, ServiceError};
 use chrono::{Local, NaiveDateTime, TimeZone, Utc};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use rquickjs::{CatchResultExt, Context, Ctx, Function, Runtime};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
@@ -51,7 +52,7 @@ enum Message {
     Request {
         method: String,
         data: Value,
-        reply: SyncSender<Result<Value, String>>,
+        reply: tokio::sync::oneshot::Sender<Result<Value, ServiceError>>,
         expires: Instant,
     },
     Window(Value),
@@ -131,14 +132,31 @@ pub struct Backgrounds(Mutex<HashMap<String, Session>>);
 
 impl Backgrounds {
     pub fn start(&self, app: &AppHandle, tool: &builtin_tools::Manifest) -> Result<(), String> {
-        let Some(script) = tool.background else {
+        let Some((started, generation)) = self.launch(app, tool)? else {
             return Ok(());
         };
-        let directory = tool_documents::directory(app, &tool.id)?;
+        let result = started
+            .recv_timeout(RESPONSE_LIMIT)
+            .unwrap_or_else(|_| Err("工具后台启动超时。".into()));
+        if result.is_err() {
+            let _ = self.stop_generation(&tool.id, Some(&generation));
+        }
+        result
+    }
+
+    pub fn start_initial(&self, app: &AppHandle, tool: &builtin_tools::Manifest) -> Result<(), String> {
+        self.launch(app, tool)?;
+        Ok(())
+    }
+
+    fn launch(&self, app: &AppHandle, tool: &builtin_tools::Manifest) -> Result<Option<Startup>, String> {
+        let Some(script) = tool.background else {
+            return Ok(None);
+        };
         let mut sessions = self.0.lock().map_err(|_| "工具后台状态不可用。")?;
         if let Some(existing) = sessions.get(&tool.id) {
             if existing.live.load(Ordering::Acquire) {
-                return Ok(());
+                return Ok(None);
             }
             if existing.finished.wait(Duration::ZERO).is_err() {
                 return Err("工具后台仍在停止。".into());
@@ -154,43 +172,38 @@ impl Backgrounds {
         let live = Arc::new(AtomicBool::new(true));
         let writes = Arc::new(InFlightWrites::default());
         let files_changed = Arc::new(AtomicBool::new(false));
-        let host = Host {
-            app: app.clone(),
-            tool: tool.id.clone(),
-            live: live.clone(),
-            writes: writes.clone(),
-            tx: tx.clone(),
-            directory,
-            tasks: HashMap::new(),
-            watcher: None,
-            files_changed: files_changed.clone(),
-            window_jobs: Arc::new(AtomicUsize::new(0)),
-            io: IoJobs::default(),
-            external_files: external_files::ExternalFiles::default(),
-            connections: ToolConnections::default(),
-        };
         let id = tool.id.clone();
+        let generation = uuid::Uuid::new_v4();
+        let app = app.clone();
+        let active = live.clone();
+        let host_tx = tx.clone();
+        let host_writes = writes.clone();
+        let host_files_changed = files_changed.clone();
         std::thread::Builder::new()
             .name(format!("tool-{id}"))
             .spawn(move || {
-                let active = host.live.clone();
-                if let Err(error) = run(script, host, rx, &started_tx) {
-                    let _ = started_tx.try_send(Err(error.clone()));
-                    log::error!("工具后台停止 工具={id} 错误={error}");
-                }
+                let result = tool_documents::directory(&app, &id).map_err(ServiceError::from).and_then(|directory| {
+                    let host = Host {
+                        app, tool: id.clone(), generation, live: active.clone(), writes: host_writes,
+                        tx: host_tx, directory, tasks: HashMap::new(), watcher: Arc::default(),
+                        files_changed: host_files_changed, window_jobs: Arc::new(AtomicUsize::new(0)),
+                        io: IoJobs::default(), external_files: Arc::default(), external_dirty: Arc::default(),
+                        external_revision: Arc::default(),
+                        connections: Arc::default(),
+                    };
+                    run(script, host, rx, &started_tx)
+                });
                 active.store(false, Ordering::Release);
                 completion.mark_done();
+                if let Err(error) = result {
+                    let _ = started_tx.try_send(Err(error.to_string()));
+                    log::error!("工具后台停止 工具={id} 会话={generation} 类别={:?} 错误={error}", error.code);
+                }
             })
             .map_err(|e| e.to_string())?;
+        let generation = finished.clone();
         sessions.insert(tool.id.clone(), Session { tx, finished, live, writes, files_changed });
-        drop(sessions);
-        let result = started
-            .recv_timeout(RESPONSE_LIMIT)
-            .unwrap_or_else(|_| Err("工具后台启动超时。".into()));
-        if result.is_err() {
-            let _ = self.stop(&tool.id);
-        }
-        result
+        Ok(Some((started, generation)))
     }
 
     pub fn config_changed(&self, tool: &str) {
@@ -201,11 +214,18 @@ impl Backgrounds {
     }
 
     pub fn stop(&self, tool: &str) -> Result<(), String> {
+        self.stop_generation(tool, None)
+    }
+
+    fn stop_generation(&self, tool: &str, generation: Option<&Arc<Completion>>) -> Result<(), String> {
         let (finished, writes) = {
             let sessions = self.0.lock().map_err(|_| "工具后台状态不可用。")?;
             let Some(session) = sessions.get(tool) else {
                 return Ok(());
             };
+            if generation.is_some_and(|expected| !Arc::ptr_eq(expected, &session.finished)) {
+                return Ok(());
+            }
             session.live.store(false, Ordering::Release);
             let _ = session.tx.try_send(Message::Wake);
             (session.finished.clone(), session.writes.clone())
@@ -224,63 +244,93 @@ impl Backgrounds {
         Ok(())
     }
 
-    pub fn request(&self, tool: &str, method: String, data: Value) -> Result<Value, String> {
-        let (reply, value) = mpsc::sync_channel(1);
+    async fn request(&self, window: &tauri::WebviewWindow, tool: &str, instance: &str, method: String, data: Value) -> Result<Value, ServiceError> {
+        let (reply, value) = tokio::sync::oneshot::channel();
+        let expires = Instant::now() + RESPONSE_LIMIT;
         {
             let sessions = self.0.lock().map_err(|_| "工具后台状态不可用。")?;
+            let operations = window.state::<crate::window_operations::WindowOperations>();
+            if operations.current_instance(window.label())?.as_deref() != Some(instance) {
+                return Err(ServiceError::new(ErrorCode::Stopped, "工具窗口实例已关闭。"));
+            }
             let session = sessions
                 .get(tool)
                 .filter(|session| session.live.load(Ordering::Acquire))
-                .ok_or("工具后台未运行。")?;
+                .ok_or_else(|| ServiceError::new(ErrorCode::Stopped, "工具后台未运行。"))?;
             session
                 .tx
                 .try_send(Message::Request {
                     method,
                     data,
                     reply,
-                    expires: Instant::now() + RESPONSE_LIMIT,
+                    expires,
                 })
-                .map_err(|_| "工具后台繁忙，请重试。")?;
+                .map_err(|error| match error {
+                    mpsc::TrySendError::Full(_) => ServiceError::new(ErrorCode::Busy, "工具后台繁忙，请重试。"),
+                    mpsc::TrySendError::Disconnected(_) => ServiceError::new(ErrorCode::Stopped, "工具后台已停止。"),
+                })?;
         }
-        value
-            .recv_timeout(RESPONSE_LIMIT)
-            .map_err(|_| "工具后台响应超时，操作结果未知，请刷新。")?
+        tokio::time::timeout_at(expires.into(), value).await.ok().and_then(Result::ok)
+            .ok_or_else(|| ServiceError::new(ErrorCode::OutcomeUnknown, "未收到工具后台响应，操作结果未知，请刷新。"))?
     }
 }
 
 struct Host {
     app: AppHandle,
     tool: String,
+    generation: uuid::Uuid,
     live: Arc<AtomicBool>,
     writes: Arc<InFlightWrites>,
     tx: SyncSender<Message>,
     directory: PathBuf,
     tasks: HashMap<String, (i64, Value, Option<i64>)>,
-    watcher: Option<RecommendedWatcher>,
+    watcher: Arc<Mutex<Option<RecommendedWatcher>>>,
     files_changed: Arc<AtomicBool>,
     window_jobs: Arc<AtomicUsize>,
     io: IoJobs,
-    external_files: external_files::ExternalFiles,
-    connections: ToolConnections,
+    external_files: Arc<Mutex<external_files::ExternalFiles>>,
+    external_dirty: Arc<AtomicBool>,
+    external_revision: Arc<AtomicUsize>,
+    connections: Arc<Mutex<ToolConnections>>,
 }
 
 impl Host {
-    fn call(&mut self, request: &Value) -> Result<Value, String> {
+    fn call(&mut self, request: &Value) -> Result<Value, ServiceError> {
         let field = |name: &str| {
             request[name]
                 .as_str()
-                .ok_or_else(|| format!("缺少参数：{name}"))
+                .ok_or_else(|| ServiceError::new(ErrorCode::InvalidInput, format!("缺少参数：{name}")))
         };
         let op = field("op")?;
         if !self.live.load(Ordering::Acquire) && !matches!(op, "warn" | "cancel") {
-            return Err("工具后台正在停止。".into());
+            return Err(ServiceError::new(ErrorCode::Stopped, "工具后台正在停止。"));
         }
         match op {
-            "read" => wrap(tool_documents::read(&self.directory, field("name")?)?),
-            "write" => wrap(tool_documents::write(&self.directory, field("name")?, field("text")?, request["revision"].as_str())?),
+            "read" => {
+                let directory = self.directory.clone();
+                let name = field("name")?.to_owned();
+                self.blocking(move || wrap(tool_documents::read(&directory, &name)?))
+            }
+            "write" => {
+                let lease = self.writes.lease()?;
+                let directory = self.directory.clone();
+                let name = field("name")?.to_owned();
+                let text = field("text")?.to_owned();
+                let revision = request["revision"].as_str().map(str::to_owned);
+                let live = self.live.clone();
+                self.blocking(move || {
+                    let _lease = lease;
+                    if !live.load(Ordering::Acquire) {
+                        return Err(ServiceError::new(ErrorCode::Stopped, "工具后台正在停止。"));
+                    }
+                    wrap(tool_documents::write(&directory, &name, &text, revision.as_deref())?)
+                })
+            }
             "readConfig" => {
+                let app = self.app.clone();
+                let tool = self.tool.clone();
                 let file = serde_json::from_value(request["file"].clone()).map_err(|_| "配置分类无效。")?;
-                wrap(crate::unified_config::tool_snapshot(&self.app, &self.tool, file)?)
+                self.blocking(move || wrap(crate::unified_config::tool_snapshot(&app, &tool, file)?))
             }
             "updateConfig" => {
                 let lease = self.writes.lease()?;
@@ -290,32 +340,54 @@ impl Host {
                 let revision = field("revision")?.to_owned();
                 let changes = serde_json::from_value(request["changes"].clone()).map_err(|_| "配置变更无效。")?;
                 let live = self.live.clone();
-                let wake = self.tx.clone();
-                self.io.start(async move {
-                    tauri::async_runtime::spawn_blocking(move || {
-                        let _lease = lease;
-                        crate::unified_config::commit_tool(&app, &tool, file, &revision, changes, Some(&live))
-                            .map(|()| Value::Null)
-                    }).await.map_err(|error| error.to_string())?
-                }, move || { let _ = wake.try_send(Message::Wake); })
+                self.blocking(move || {
+                    let _lease = lease;
+                    crate::unified_config::commit_tool(&app, &tool, file, &revision, changes, Some(&live))
+                        .map(|()| Value::Null)
+                })
             }
             "watch" => self.watch(),
             "watchExternal" => {
+                let files = self.external_files.clone();
+                let dirty = self.external_dirty.clone();
+                let revision = self.external_revision.clone();
+                let changed = dirty.clone();
+                let id = field("id")?.to_owned();
+                let path = PathBuf::from(field("path")?);
                 let wake = self.tx.clone();
-                self.external_files
-                    .watch(field("id")?, Path::new(field("path")?), move || {
-                        let _ = wake.try_send(Message::Wake);
-                    })?;
-                Ok(Value::Null)
+                self.blocking(move || {
+                    files.lock().map_err(|_| "外部文件监听不可用。")?
+                        .watch(&id, &path, move || {
+                            dirty.store(true, Ordering::Release);
+                            let _ = wake.try_send(Message::Wake);
+                        })?;
+                    revision.fetch_add(1, Ordering::AcqRel);
+                    changed.store(true, Ordering::Release);
+                    Ok(Value::Null)
+                })
             }
             "unwatchExternal" => {
-                self.external_files.unwatch(field("id")?);
-                Ok(Value::Null)
+                let files = self.external_files.clone();
+                let revision = self.external_revision.clone();
+                let dirty = self.external_dirty.clone();
+                let id = field("id")?.to_owned();
+                self.blocking(move || {
+                    files.lock().map_err(|_| "外部文件监听不可用。")?.unwatch(&id);
+                    revision.fetch_add(1, Ordering::AcqRel);
+                    dirty.store(true, Ordering::Release);
+                    Ok(Value::Null)
+                })
             }
             "readExternal" => {
-                let path = self.external_files.path(field("id")?)?;
+                let files = self.external_files.clone();
+                let id = field("id")?.to_owned();
                 let wake = self.tx.clone();
-                self.io.start(external_files::read(path), move || {
+                self.io.start(async move {
+                    let path = tauri::async_runtime::spawn_blocking(move || {
+                        files.lock().map_err(|_| "外部文件监听不可用。")?.path(&id)
+                    }).await.map_err(|e| e.to_string())??;
+                    Ok(external_files::read(path).await?)
+                }, move || {
                     let _ = wake.try_send(Message::Wake);
                 })
             }
@@ -323,24 +395,46 @@ impl Host {
                 let id =
                     uuid::Uuid::parse_str(field("connectionId")?).map_err(|_| "连接标识无效。")?;
                 let wake = self.tx.clone();
+                let connections = self.connections.clone();
+                let app = self.app.clone();
                 match op {
-                    "watchConnection" => self.connections.watch(&self.app, id, move || {
-                        let _ = wake.try_send(Message::Wake);
+                    "watchConnection" => self.blocking(move || {
+                        Ok(connections.lock().map_err(|_| "工具连接服务不可用。")?.watch(&app, id, move || {
+                            let _ = wake.try_send(Message::Wake);
+                        })?)
                     }),
-                    "releaseConnection" => {
-                        self.connections.release(id);
+                    "releaseConnection" => self.blocking(move || {
+                        connections.lock().map_err(|_| "工具连接服务不可用。")?.release(id);
                         Ok(Value::Null)
-                    }
+                    }),
                     _ => {
-                        let connection = self.connections.connection(&self.app, id)?;
                         let sql = field("sql")?.to_string();
                         let parameters = request["parameters"]
                             .as_array()
                             .ok_or("缺少 SQL 参数列表。")?
                             .clone();
                         let execute = op == "execute";
+                        let lease = self.writes.lease()?;
+                        let live = self.live.clone();
                         self.io.start(
-                            async move { connection.request(sql, parameters, execute).await },
+                            async move {
+                                let connection = tauri::async_runtime::spawn_blocking(move || {
+                                    connections.lock().map_err(|_| "工具连接服务不可用。")?.connection(&app, id)
+                                }).await.map_err(|error| error.to_string())??;
+                                // Do not abort the SQL driver task when JS stops waiting for a write reply.
+                                // It retains the old session lease until the driver's own bounded result.
+                                if execute {
+                                    tauri::async_runtime::spawn(async move {
+                                        let _lease = lease;
+                                        if !live.load(Ordering::Acquire) {
+                                            return Err(ServiceError::new(ErrorCode::Stopped, "工具后台正在停止。"));
+                                        }
+                                        connection.request(sql, parameters, true).await
+                                    }).await.map_err(|error| error.to_string())?
+                                } else {
+                                    connection.request(sql, parameters, false).await
+                                }
+                            },
                             move || {
                                 let _ = wake.try_send(Message::Wake);
                             },
@@ -364,7 +458,11 @@ impl Host {
                         .map(|value| value.timestamp_millis())
                 ))
             }
-            "isWorkday" => wrap(holidays::is_workday(&self.app, field("date")?)?),
+            "isWorkday" => {
+                let app = self.app.clone();
+                let date = field("date")?.to_owned();
+                self.blocking(move || wrap(holidays::is_workday(&app, &date)?))
+            }
             "uuid" => wrap(uuid::Uuid::new_v4().to_string()),
             "schedule" => {
                 let id = field("id")?;
@@ -393,23 +491,24 @@ impl Host {
                 self.tasks.remove(field("id")?);
                 Ok(Value::Null)
             }
-            "openWindow" | "closeWindow" => self.window(request, op == "openWindow"),
+            "openWindow" | "closeWindow" => Ok(self.window(request, op == "openWindow")?),
             "notify" => {
                 let title = field("title")?;
                 let body = field("body")?;
                 if title.chars().count() > 100 || body.chars().count() > 500 {
                     return Err("通知长度超出限制。".into());
                 }
-                if AppSettings::load(&self.app)?.show_tool_notifications {
-                    self.app
-                        .notification()
-                        .builder()
-                        .title(title)
-                        .body(body)
-                        .show()
-                        .map_err(|e| e.to_string())?;
-                }
-                Ok(Value::Null)
+                let (title, body) = (title.to_owned(), body.to_owned());
+                let app = self.app.clone();
+                let live = self.live.clone();
+                let lease = self.writes.lease()?;
+                self.blocking(move || {
+                    let _lease = lease;
+                    if live.load(Ordering::Acquire) && AppSettings::load(&app)?.show_tool_notifications {
+                        app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())?;
+                    }
+                    Ok(Value::Null)
+                })
             }
             "emit" => {
                 let event = field("event")?;
@@ -434,14 +533,24 @@ impl Host {
         }
     }
 
-    fn watch(&mut self) -> Result<Value, String> {
-        if self.watcher.is_some() {
-            return Ok(Value::Null);
-        }
+    fn blocking(&mut self, operation: impl FnOnce() -> Result<Value, ServiceError> + Send + 'static) -> Result<Value, ServiceError> {
+        let wake = self.tx.clone();
+        self.io.start(async move {
+            tauri::async_runtime::spawn_blocking(operation).await.map_err(|error| error.to_string())?
+        }, move || { let _ = wake.try_send(Message::Wake); })
+    }
+
+    fn watch(&mut self) -> Result<Value, ServiceError> {
+        let watcher = self.watcher.clone();
+        let directory = self.directory.clone();
         let tx = self.tx.clone();
         let pending = self.files_changed.clone();
-        let mut watcher =
-            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        self.blocking(move || {
+            let mut slot = watcher.lock().map_err(|_| "工具文档监听不可用。")?;
+            if slot.is_some() {
+                return Ok(Value::Null);
+            }
+            let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
                 let relevant = match event {
                     Ok(event) => !matches!(event.kind, EventKind::Access(_)),
                     Err(error) => {
@@ -454,11 +563,10 @@ impl Host {
                 }
             })
             .map_err(|e| e.to_string())?;
-        watcher
-            .watch(&self.directory, RecursiveMode::NonRecursive)
-            .map_err(|e| e.to_string())?;
-        self.watcher = Some(watcher);
-        Ok(Value::Null)
+            watcher.watch(&directory, RecursiveMode::NonRecursive).map_err(|e| e.to_string())?;
+            *slot = Some(watcher);
+            Ok(Value::Null)
+        })
     }
 
     fn next_task(&mut self, now: i64, wait: &mut Duration) -> Option<Value> {
@@ -505,6 +613,7 @@ impl Host {
             .filter(|id| !id.is_empty() && id.len() <= 200)
             .ok_or("窗口请求 ID 无效。")?
             .to_string();
+        let lease = self.writes.lease()?;
         let jobs = self.window_jobs.clone();
         if jobs
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
@@ -521,6 +630,7 @@ impl Host {
             self.tx.clone(),
         );
         tauri::async_runtime::spawn_blocking(move || {
+            let _lease = lease;
             let result = if !live.load(Ordering::Acquire) {
                 Err("工具后台正在停止。".into())
             } else if open {
@@ -537,9 +647,7 @@ impl Host {
                 tool_windows::dismiss(&app, &label, &live)
             };
             if live.load(Ordering::Acquire) {
-                let _ = tx.send(Message::Window(
-                    json!({ "type": "window", "id": id, "error": result.err() }),
-                ));
+                let _ = tx.send(Message::Window(json!({ "type": "window", "id": id, "error": result.err() })));
             } else if let Err(error) = result {
                 log::debug!("工具窗口请求结束 工具={tool} 标签={label} 错误={error}");
             }
@@ -549,11 +657,13 @@ impl Host {
     }
 }
 
-fn wrap(value: impl serde::Serialize) -> Result<Value, String> {
-    serde_json::to_value(value).map_err(|error| error.to_string())
+fn wrap(value: impl serde::Serialize) -> Result<Value, ServiceError> {
+    serde_json::to_value(value).map_err(|error| error.to_string().into())
 }
 
-fn release_reply(value: Result<Value, String>) -> String {
+type Startup = (Receiver<Result<(), String>>, Arc<Completion>);
+
+fn release_reply(value: Result<Value, ServiceError>) -> String {
     match value {
         Ok(value) => json!({ "value": value }).to_string(),
         Err(error) => json!({ "error": error }).to_string(),
@@ -570,6 +680,62 @@ fn complete_io(ctx: &Ctx<'_>, result: io::IoResult) -> Result<(), String> {
         .call::<_, ()>((result.id, release_reply(result.value)))
         .catch(ctx)
         .map_err(|e| e.to_string())
+}
+
+type ScanResult = (Vec<Value>, Duration, usize);
+
+#[derive(Default)]
+struct ExternalScan {
+    result: Option<Receiver<ScanResult>>,
+    next: Option<Instant>,
+    periodic: bool,
+    resumed: bool,
+}
+
+impl ExternalScan {
+    fn events(&mut self, host: &Host, periodic: bool, resumed: bool, wait: &mut Duration) -> Vec<Value> {
+        self.periodic |= periodic;
+        self.resumed |= resumed;
+        let mut events = Vec::new();
+        if let Some(result) = &self.result {
+            match result.try_recv() {
+                Ok((scanned, delay, revision)) => {
+                    self.result = None;
+                    self.next = (delay != Duration::MAX).then(|| Instant::now() + delay);
+                    if revision == host.external_revision.load(Ordering::Acquire) {
+                        events = scanned;
+                    } else {
+                        self.resumed = true;
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => return events,
+                Err(mpsc::TryRecvError::Disconnected) => self.result = None,
+            }
+        }
+        let dirty = host.external_dirty.swap(false, Ordering::AcqRel);
+        let due = self.next.is_some_and(|at| at <= Instant::now());
+        if dirty || due || self.periodic || self.resumed {
+            let files = host.external_files.clone();
+            let revision = host.external_revision.clone();
+            let wake = host.tx.clone();
+            let periodic = std::mem::take(&mut self.periodic);
+            let resumed = std::mem::take(&mut self.resumed);
+            let (send, result) = mpsc::sync_channel(1);
+            self.result = Some(result);
+            self.next = None;
+            tauri::async_runtime::spawn_blocking(move || {
+                let mut delay = Duration::MAX;
+                if let Ok(mut files) = files.lock() {
+                    let events = files.take_events(periodic, resumed, &mut delay);
+                    let _ = send.send((events, delay, revision.load(Ordering::Acquire)));
+                }
+                let _ = wake.try_send(Message::Wake);
+            });
+        } else if let Some(next) = self.next {
+            *wait = (*wait).min(next.saturating_duration_since(Instant::now()));
+        }
+        events
+    }
 }
 
 fn drain_jobs(ctx: &Ctx<'_>, deadline: &RefCell<Instant>) -> Result<(), String> {
@@ -592,7 +758,7 @@ fn dispatch_event(
     deadline: &RefCell<Instant>,
     expires: Instant,
     stopping: bool,
-) -> Result<Value, String> {
+) -> Result<Result<Value, ServiceError>, ServiceError> {
     let dispatch: Function = ctx
         .globals()
         .get("jujuDispatch")
@@ -610,11 +776,12 @@ fn dispatch_event(
             }
             let remaining = expires.saturating_duration_since(Instant::now());
             if remaining.is_zero() || stopping || !live.load(Ordering::Acquire) {
-                return Err("工具后台等待异步操作超时或已停止，外部操作结果可能未知。".into());
+                return Err(ServiceError::new(ErrorCode::OutcomeUnknown,
+                    "工具后台等待异步操作超时或已停止，外部操作结果可能未知。"));
             }
             let completion = poll_io(remaining.min(Duration::from_millis(50)));
             if let Some(completion) = completion {
-                *deadline.borrow_mut() = Instant::now() + JS_LIMIT;
+                *deadline.borrow_mut() = expires.min(Instant::now() + JS_LIMIT);
                 complete_io(ctx, completion)?;
             }
         }
@@ -626,9 +793,15 @@ fn dispatch_event(
     };
     drain_jobs(ctx, deadline)?;
     let result: Value = serde_json::from_str(&result).map_err(|e| e.to_string())?;
-    match result["error"].as_str() {
-        Some(error) => Err(error.into()),
-        None => Ok(result["value"].clone()),
+    if let Some(error) = result.get("error") {
+        let error = if let Some(message) = error.as_str() {
+            message.into()
+        } else {
+            serde_json::from_value(error.clone()).map_err(|e| e.to_string())?
+        };
+        Ok(Err(error))
+    } else {
+        Ok(Ok(result["value"].clone()))
     }
 }
 
@@ -637,7 +810,7 @@ fn run(
     host: Host,
     rx: Receiver<Message>,
     started: &SyncSender<Result<(), String>>,
-) -> Result<(), String> {
+) -> Result<(), ServiceError> {
     let runtime = Runtime::new().map_err(|error| error.to_string())?;
     runtime.set_memory_limit(128 * 1024 * 1024);
     runtime.set_max_stack_size(1024 * 1024);
@@ -646,6 +819,7 @@ fn run(
     runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > *timeout.borrow())));
     let context = Context::full(&runtime).map_err(|error| error.to_string())?;
     let live = host.live.clone();
+    let generation = host.generation;
     let host = Rc::new(RefCell::new(host));
     let binding = host.clone();
     context.with(|ctx| -> Result<(), String> {
@@ -653,7 +827,7 @@ fn run(
         let native = Function::new(ctx.clone(), move |request: String| {
             release_reply(
                 serde_json::from_str::<Value>(&request)
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| ServiceError::new(ErrorCode::InvalidInput, e.to_string()))
                     .and_then(|request| binding.borrow_mut().call(&request)),
             )
         })
@@ -669,8 +843,8 @@ fn run(
         Ok(())
     })?;
 
-    let dispatch = |event: Value, expires: Instant, stopping| -> Result<Value, String> {
-        *deadline.borrow_mut() = Instant::now() + JS_LIMIT;
+    let dispatch = |event: Value, expires: Instant, stopping| -> Result<Value, ServiceError> {
+        *deadline.borrow_mut() = expires.min(Instant::now() + JS_LIMIT);
         context.with(|ctx| {
             let result = dispatch_event(
                 &ctx,
@@ -688,7 +862,7 @@ fn run(
                     let _ = forget.call::<_, ()>(());
                 }
             }
-            result
+            result?
         })
     };
     dispatch(
@@ -696,7 +870,9 @@ fn run(
         Instant::now() + RESPONSE_LIMIT,
         false,
     )?;
-    started.send(Ok(())).map_err(|e| e.to_string())?;
+    log::debug!("工具后台就绪 工具={} 会话={generation}", host.borrow().tool);
+    // Cold startup does not wait on the receiver. Enable and rollback do.
+    let _ = started.send(Ok(()));
     let sample_clock = || {
         (
             Instant::now(),
@@ -706,6 +882,7 @@ fn run(
         )
     };
     let mut checked = sample_clock();
+    let mut external_scan = ExternalScan::default();
     while live.load(Ordering::Acquire) {
         // Detached SDK operations can also settle after a synchronous handler returns.
         for _ in 0..io::JOB_LIMIT {
@@ -743,14 +920,13 @@ fn run(
             if live.load(Ordering::Acquire)
                 && let Err(error) = dispatch(event, Instant::now() + RESPONSE_LIMIT, false)
             {
-                log::warn!("工具后台处理失败 工具={} 错误={error}", host.borrow().tool);
+                log::warn!("工具后台处理失败 工具={} 会话={generation} 类别={:?} 错误={error}",
+                    host.borrow().tool, error.code);
             }
         };
-        let file_events =
-            host.borrow_mut()
-                .external_files
-                .take_events(clock, changed_clock, &mut wait);
-        let connection_events = host.borrow_mut().connections.events();
+        let file_events = external_scan.events(&host.borrow(), clock, changed_clock, &mut wait);
+        let connection_events = host.borrow().connections.try_lock().map(|mut connections| connections.events())
+            .unwrap_or_default();
         let timing_changed = due.is_some()
             || changed
             || clock
@@ -785,7 +961,7 @@ fn run(
                     expires,
                 } => {
                     let result = if Instant::now() >= expires {
-                        Err("工具后台请求排队超时，尚未执行。".into())
+                        Err(ServiceError::new(ErrorCode::Timeout, "工具后台请求排队超时，尚未执行。"))
                     } else {
                         dispatch(
                             json!({ "type": "request", "method": method, "data": data }),
@@ -811,21 +987,17 @@ fn run(
 pub async fn run_tool_request(
     window: tauri::WebviewWindow,
     tool: String,
+    instance: String,
     method: String,
     data: Value,
-) -> Result<Value, String> {
+) -> Result<Value, ServiceError> {
     if builtin_tools::window_identity(window.label()).is_none_or(|(owner, _)| owner != tool)
         || method.is_empty()
         || method.len() > 80
     {
-        return Err("窗口无权请求此工具后台。".into());
+        return Err(ServiceError::new(ErrorCode::InvalidInput, "窗口无权请求此工具后台。"));
     }
-    let app = window.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<Backgrounds>().request(&tool, method, data)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    window.state::<Backgrounds>().request(&window, &tool, &instance, method, data).await
 }
 
 pub fn stop_all(app: &AppHandle) -> Result<Vec<String>, String> {

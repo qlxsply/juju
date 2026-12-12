@@ -1,5 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { saveToolConfig, toolClient } from "../../sdk/ui";
+import { ToolServiceError } from "../../sdk/errors";
 import { JsonDocuments, type DocumentFiles } from "./documents";
 import manifest from "./manifest.json";
 import { normalizeJsonSettings, type JsonSettings } from "./preferences";
@@ -13,7 +14,9 @@ const browser: DocumentFiles = {
     },
     async writeDocument(name, text, expected) {
         const key = storagePrefix + name;
-        if (localStorage.getItem(key) !== expected) throw new Error("工具文档已变更，请重新读取后再保存。");
+        if (localStorage.getItem(key) !== expected) {
+            throw new ToolServiceError({ code: "conflict", message: "工具文档已变更，请重新读取后再保存。", retryable: false });
+        }
         localStorage.setItem(key, text);
         return text;
     },

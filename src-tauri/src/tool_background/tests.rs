@@ -11,6 +11,12 @@ let now = '2026-12-11 08:59:00';
 let workday = true;
 let failSave = false;
 let config = {};
+let nextIo = 0;
+function ioReply(reply) {
+    const id = String(++nextIo);
+    Promise.resolve().then(() => jujuCompleteIo(id, JSON.stringify(reply)));
+    return JSON.stringify({ value: id });
+}
 function timestamp(local) { return Date.parse(local.replace(' ', 'T') + 'Z'); }
 function jujuHost(message) {
     const request = JSON.parse(message);
@@ -21,10 +27,10 @@ function jujuHost(message) {
         case 'write': {
             if (failSave) {
                 failSave = false;
-                return JSON.stringify({ error: 'simulated write failure' });
+                return ioReply({ error: 'simulated write failure' });
             }
             const revision = documents.get(request.name)?.revision ?? null;
-            if (revision !== request.revision) return JSON.stringify({ error: 'revision conflict' });
+            if (revision !== request.revision) return ioReply({ error: 'revision conflict' });
             value = String(Number(revision) + 1);
             documents.set(request.name, { text: request.text, revision: value });
             break;
@@ -41,7 +47,9 @@ function jujuHost(message) {
         case 'closeWindow': break;
         default: throw Error(`unexpected ${request.op}`);
     }
-    return JSON.stringify({ value });
+    return ['read', 'readConfig', 'write', 'isWorkday', 'watch'].includes(request.op)
+        ? ioReply({ value })
+        : JSON.stringify({ value });
 }
 function documentState() { return documents.has('state.json') ? JSON.parse(documents.get('state.json').text) : null; }
 function prefs(value) { config = value; }
@@ -60,7 +68,8 @@ fn with_toto(test: impl FnOnce(Ctx<'_>)) {
 
 fn event(ctx: &Ctx<'_>, message: Value) -> Value {
     let dispatch: Function = ctx.globals().get("jujuDispatch").unwrap();
-    let result: String = dispatch.call((message.to_string(),)).unwrap();
+    let result: rquickjs::Value = dispatch.call((message.to_string(),)).unwrap();
+    let result: String = result.as_promise().unwrap().finish().unwrap();
     serde_json::from_str(&result).unwrap()
 }
 
@@ -274,6 +283,7 @@ fn awaits_native_results_and_recovers_after_a_stalled_promise() {
             expires,
             false,
         )
+        .unwrap()
         .unwrap();
         assert_eq!(result, json!(["native", 42]));
         assert!(
@@ -298,6 +308,7 @@ fn awaits_native_results_and_recovers_after_a_stalled_promise() {
                 expires,
                 false,
             )
+            .unwrap()
             .unwrap(),
             42
         );
@@ -310,6 +321,23 @@ fn in_flight_write_must_finish_before_session_can_be_reused() {
     assert!(writes.wait(std::time::Duration::ZERO).is_err());
     drop(lease);
     assert!(writes.wait(std::time::Duration::ZERO).is_ok());
+}
+
+#[test]
+fn a_late_completion_cannot_displace_a_new_io_result() {
+    let mut io = super::IoJobs::default();
+    let (release, wait) = tokio::sync::oneshot::channel::<()>();
+    io.start(async move {
+        let _ = wait.await;
+        Ok(json!("retired"))
+    }, || {}).unwrap();
+    io.cancel();
+    let current = io.start(async { Ok(json!("current")) }, || {}).unwrap();
+    let _ = release.send(());
+    let result = io.result(Duration::from_secs(2)).unwrap();
+    assert_eq!(result.id, current.as_str().unwrap());
+    assert_eq!(result.value.unwrap(), "current");
+    assert!(io.result(Duration::ZERO).is_none());
 }
 
 #[test]

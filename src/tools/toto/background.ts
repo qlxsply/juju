@@ -24,8 +24,8 @@ const reviewShown = new Set<string>();
 const retryAt = new Map<string, number>();
 let lastItems = "";
 
-function read() {
-    const snapshot = host.read(stateFile);
+async function read() {
+    const snapshot = await host.read(stateFile);
     const records: Records = snapshot.text === null
         ? { version: 1, items: [], history: {}, scheduledPopups: {}, lastOrder: 0 }
         : JSON.parse(snapshot.text) as Records;
@@ -38,11 +38,11 @@ function read() {
 }
 
 function write(records: Records, revision: string | null) {
-    host.write(stateFile, `${JSON.stringify(records, null, 2)}\n`, revision);
+    return host.write(stateFile, `${JSON.stringify(records, null, 2)}\n`, revision);
 }
 
-function settings() {
-    return normalizeSettings(host.readConfig("settings").values);
+async function settings() {
+    return normalizeSettings((await host.readConfig("settings")).values);
 }
 
 function ordered(items: TotoItem[]) {
@@ -93,14 +93,14 @@ function updateItem(item: TotoItem, payload: Record<string, unknown>, minutes: n
     }
 }
 
-function request(method: string, data: unknown) {
+async function request(method: string, data: unknown) {
     const payload = (data ?? {}) as Record<string, unknown>;
-    const { records, revision } = read();
+    const { records, revision } = await read();
     switch (method) {
         case "items": return ordered(records.items);
         case "history": return history(records);
         case "dailyReview": return reviewSnapshot(records, inputString(payload.date), payload.kind as ReviewKind);
-        case "preview": return parseQuickEntry(inputString(payload.input), host.now().local, Number(settings().default_remind_minutes));
+        case "preview": return parseQuickEntry(inputString(payload.input), host.now().local, Number((await settings()).default_remind_minutes));
     }
     const now = host.now().local;
     let value: TotoItem | undefined;
@@ -108,7 +108,7 @@ function request(method: string, data: unknown) {
     switch (method) {
         case "add":
         case "addQuick": {
-            const minutes = Number(settings().default_remind_minutes);
+            const minutes = Number((await settings()).default_remind_minutes);
             const planned = method === "addQuick" ? null : normalizeWallTime(payload.plannedAt);
             const parsed = method === "addQuick" ? parseQuickEntry(inputString(payload.input), now, minutes)
                 : { content: validateContent(payload.content), plannedAt: planned, reminderAt: planned && shiftWall(planned, -minutes) };
@@ -123,7 +123,7 @@ function request(method: string, data: unknown) {
         case "update":
         case "updateFull":
             value = requireItem(records, payload.id);
-            updateItem(value, payload, method === "update" ? Number(settings().default_remind_minutes) : null);
+            updateItem(value, payload, method === "update" ? Number((await settings()).default_remind_minutes) : null);
             break;
         case "finish": {
             const item = requireItem(records, payload.id);
@@ -142,7 +142,7 @@ function request(method: string, data: unknown) {
                 throw new Error("提醒状态已改变，请刷新事项。");
             }
             if (payload.snooze === true) {
-                const minutes = Math.max(2, Math.floor(Number(settings().default_remind_minutes) / 2));
+                const minutes = Math.max(2, Math.floor(Number((await settings()).default_remind_minutes) / 2));
                 item.reminder_at = shiftWall(`${now.slice(0, 16)}:00`, minutes);
                 item.reminder_status = "未提醒";
                 item.reminded_at = null;
@@ -154,25 +154,25 @@ function request(method: string, data: unknown) {
         }
         default: throw new Error("未知 ToTo 操作。");
     }
-    write(records, revision);
+    await write(records, revision);
     // The resolving window closes itself after the commit succeeds.
     if (resolved) displayed.delete(resolved);
-    reconcile();
+    await reconcile();
     return value;
 }
 
-function reconcile() {
+async function reconcile() {
     try {
-        synchronize();
+        await synchronize();
     } catch (error) {
         host.warn(String(error));
         host.schedule("sync", host.now().timestamp + 5_000);
     }
 }
 
-function synchronize() {
-    const { records, revision } = read();
-    const config = settings();
+async function synchronize() {
+    const { records, revision } = await read();
+    const config = await settings();
     const { local, timestamp } = host.now();
     const today = local.slice(0, 10);
     const deliveries: { id: string; window: string; key: string; title?: string; close?: boolean }[] = [];
@@ -201,7 +201,7 @@ function synchronize() {
     let workday = true;
     if (config.daily_review_workdays === "1") {
         try {
-            workday = host.isWorkday(today);
+            workday = await host.isWorkday(today);
         } catch (error) {
             workday = false;
             host.warn(String(error));
@@ -231,7 +231,7 @@ function synchronize() {
             }
         }
     }
-    if (dirty) write(records, revision);
+    if (dirty) await write(records, revision);
     for (const key of reviewShown) {
         if (!key.endsWith(today) || reviewTimes.some(([kind]) => key === `${kind}_${today}` && typeof day[kind] === "string")) {
             reviewShown.delete(key);
@@ -269,14 +269,13 @@ function synchronize() {
     host.schedule("sync", next);
 }
 
-defineBackground(event => {
+defineBackground(async event => {
     switch (event.type) {
         case "start":
-            try { host.watch(); } catch (error) { host.warn(`文件监听不可用，将使用周期检查：${String(error)}`); }
-            read();
-            settings();
-            reconcile();
-            return;
+            try { await host.watch(); } catch (error) { host.warn(`文件监听不可用，将使用周期检查：${String(error)}`); }
+            await read();
+            await settings();
+            return reconcile();
         case "stop": return;
         case "request": return request(event.method, event.data);
         case "window": {
@@ -292,9 +291,8 @@ defineBackground(event => {
             } else if (kind === "close") {
                 displayed.delete(key);
             }
-            reconcile();
-            return;
+            return reconcile();
         }
-        default: reconcile();
+        default: return reconcile();
     }
 });

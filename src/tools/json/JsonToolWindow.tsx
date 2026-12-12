@@ -337,7 +337,16 @@ export function JsonToolWindow() {
             return;
         }
         const submitted = contentRef.current;
-        const snapshot = await library.open(document.id);
+        let snapshot: JsonDocumentSnapshot;
+        try {
+            snapshot = await library.open(document.id);
+        } catch (reason) {
+            if (request === selectionRequest.current) {
+                navigationTarget.current = currentRef.current?.document.id ?? null;
+                setError(`无法打开文档：${String(reason)}`);
+            }
+            return;
+        }
         if (request !== selectionRequest.current || saving.current || submitted !== contentRef.current) return;
         setCurrent(snapshot);
         unfoldDepth.current = 0;
@@ -537,17 +546,23 @@ export function JsonToolWindow() {
     };
 
     const copy = async (value: string) => {
-        await navigator.clipboard.writeText(value);
-        setError("");
+        try {
+            await navigator.clipboard.writeText(value);
+            setError("");
+        } catch (reason) {
+            setError(`无法写入剪贴板：${String(reason)}`);
+        }
     };
 
     const copyMinified = async () => {
+        const source = contentRef.current;
         try {
-            JSON.parse(contentRef.current);
-            await copy(minifyJson(contentRef.current));
+            JSON.parse(source);
         } catch (reason) {
             setError(`JSON 格式错误，无法压缩复制：${String(reason)}`);
+            return;
         }
+        await copy(minifyJson(source));
     };
 
     const downloadCurrent = async () => {

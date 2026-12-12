@@ -274,8 +274,8 @@ pub async fn install_update(app: AppHandle, version: String) -> Result<(), Strin
         }
         let _ = app.emit("app:exit-check-started", ());
         let result = (|| {
-            let _settings_guard = crate::SETTINGS_TRANSACTION_LOCK.try_lock()
-                .map_err(|_| "设置正在更新，请稍后重试。")?;
+            drop(crate::SETTINGS_TRANSACTION_LOCK.try_lock()
+                .map_err(|_| "设置正在更新，请稍后重试。")?);
             let labels = crate::active_tool_window_labels(&app);
             if !crate::prepare_tool_windows_for_exit(&app)? {
                 return Err("更新已取消，应用将继续运行。".into());

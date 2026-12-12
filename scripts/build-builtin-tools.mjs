@@ -7,6 +7,13 @@ import { deriveToolConfigDeclarations, validateConfigDeclarations } from "./conf
 const root = fileURLToPath(new URL("../src/tools/", import.meta.url));
 const output = resolve(process.argv[2]);
 const tools = [];
+const windowCapabilities = [];
+const allowedWindowCapabilities = {
+    "custom-resize": [
+        "core:window:allow-start-resize-dragging", "core:window:allow-unmaximize",
+        "core:window:allow-set-size", "core:window:allow-center",
+    ],
+};
 const declarations = {
     version: 1,
     app: validateConfigDeclarations(JSON.parse(await readFile(new URL("../src/app/config-declarations.json", import.meta.url), "utf8")), "app"),
@@ -61,10 +68,23 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
         ? []
         : JSON.parse(declarationText));
     const entries = declarations.tools[spec.id];
-    for (const window of Object.values(spec.windows)) {
+    for (const [id, window] of Object.entries(spec.windows)) {
         if (window.maximizeOnFirstOpen !== undefined && !entries.some(entry =>
             entry.id === window.maximizeOnFirstOpen && entry.kind === "config" && entry.valueType === "boolean")) {
             throw new Error(`${spec.id}: maximizeOnFirstOpen must reference a boolean configuration`);
+        }
+        if (window.capabilities !== undefined) {
+            const declared = window.capabilities;
+            if (!Array.isArray(declared) || !declared.length || new Set(declared).size !== declared.length
+                || declared.some(capability => typeof capability !== "string" || !Object.hasOwn(allowedWindowCapabilities, capability))
+                || (declared.includes("custom-resize") && (window.decorations !== false || window.resizable === false))) {
+                throw new Error(`Invalid window capabilities: ${spec.id}/${id}`);
+            }
+            windowCapabilities.push({
+                identifier: `builtin-${spec.id}_${id}`,
+                windows: [`builtin:${spec.id}:${id}${window.keyed ? ":*" : ""}`],
+                permissions: declared.flatMap(capability => allowedWindowCapabilities[capability]),
+            });
         }
     }
     await stat(join(directoryPath, "ui.tsx"));
@@ -90,3 +110,4 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
 }
 await writeFile(join(output, "builtin_tools.rs"), `&[\n${tools.join(",\n")}\n]\n`);
 await writeFile(join(output, "config_declarations.json"), `${JSON.stringify(declarations, null, 2)}\n`);
+await writeFile(join(output, "tool_capabilities.json"), `${JSON.stringify(windowCapabilities, null, 2)}\n`);

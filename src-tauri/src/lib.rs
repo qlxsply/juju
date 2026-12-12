@@ -14,7 +14,7 @@ mod tool_file_transfer;
 mod tool_windows;
 mod file_io;
 pub mod holidays;
-mod scheduler;
+mod service_error;
 mod settings;
 mod tool_close;
 mod logging;
@@ -29,7 +29,6 @@ mod launcher_destroy;
 mod window_lifecycle;
 
 use chrono::{SecondsFormat, Utc};
-use scheduler::TaskScheduler;
 use serde::{Deserialize, Serialize};
 use settings::AppSettings;
 use std::collections::{BTreeMap, HashMap};
@@ -182,7 +181,7 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
     if !checks.begin_exit() { return Err("另一个关闭或停用操作正在进行。".into()); }
     let _ = app.emit("app:exit-check-started", ());
     let result = (|| {
-        let previous = load_app_settings(app.clone())?;
+        let previous = AppSettings::load(app)?;
         if previous.tool_enabled.get(id).copied().unwrap_or(true) == enabled { return Ok(previous); }
         let labels = tool_window_labels(app, id);
         let mut window_states = HashMap::new();
@@ -272,7 +271,9 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
 }
 
 #[tauri::command]
-async fn set_tool_enabled(app: AppHandle, id: String, enabled: bool) -> Result<AppSettings, String> {
+async fn set_tool_enabled(window: tauri::WebviewWindow, id: String, enabled: bool) -> Result<AppSettings, String> {
+    if window.label() != "settings" { return Err("只能在设置窗口启用或停用工具。".into()); }
+    let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || change_tool_enabled(&app, &id, enabled))
         .await.map_err(|error| error.to_string())?
 }
@@ -303,13 +304,14 @@ impl Default for WindowPositionStore {
 }
 
 #[tauri::command]
-fn load_app_settings(app: AppHandle) -> Result<AppSettings, String> {
-    AppSettings::load(&app)
+async fn load_app_settings(app: AppHandle) -> Result<AppSettings, String> {
+    tauri::async_runtime::spawn_blocking(move || AppSettings::load(&app))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-fn load_settings_page_settings(app: AppHandle) -> Result<AppSettings, String> {
-    AppSettings::load(&app)
+async fn load_settings_page_settings(app: AppHandle) -> Result<AppSettings, String> {
+    load_app_settings(app).await
 }
 
 #[tauri::command]
@@ -356,7 +358,7 @@ fn commit_app_settings(
             return Err(format!("{error}；恢复开机启动失败：{rollback}"));
         }
         return match status.replace(app, &registered) {
-            Ok(()) => Err(error),
+            Ok(()) => Err(error.to_string()),
             Err(rollback) => {
                 let error = format!("{error}；恢复系统快捷键失败：{rollback}");
                 let _ = app.emit("app:shortcut-registration-error", &error);
@@ -369,23 +371,6 @@ fn commit_app_settings(
     log::info!("应用配置已提交 文件={}", file.name());
     let _ = app.emit("app:settings-changed", saved);
     Ok(())
-}
-
-#[tauri::command]
-fn schedule_demo_task(
-    app: AppHandle,
-    scheduler: State<'_, TaskScheduler>,
-    delay_ms: u64,
-) -> Result<String, String> {
-    scheduler.schedule_demo(app, delay_ms)
-}
-
-#[tauri::command]
-fn cancel_scheduled_task(
-    scheduler: State<'_, TaskScheduler>,
-    task_id: String,
-) -> Result<bool, String> {
-    scheduler.cancel(&task_id)
 }
 
 fn is_known_tool(id: &str) -> bool {
@@ -638,10 +623,20 @@ fn validate_closable_window_label(label: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn set_pending_data_root(app: AppHandle, pending: Option<String>) -> Result<(), String> {
+async fn set_pending_data_root(window: tauri::WebviewWindow, pending: Option<String>) -> Result<(), String> {
+    if window.label() != "settings" { return Err("只能在设置窗口修改待切换目录。".into()); }
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || save_pending_data_root(&app, pending.as_deref()))
+        .await.map_err(|error| error.to_string())?
+}
+
+fn save_pending_data_root(app: &AppHandle, pending: Option<&str>) -> Result<(), String> {
     let _guard = SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请稍后重试。")?;
-    settings::set_pending_data_root(&app, pending.as_deref())?;
-    match load_settings_page_settings(app.clone()) {
+    if app.state::<tool_close::ToolCloseChecks>().is_busy() {
+        return Err("正在退出或停用工具，请稍后重试。".into());
+    }
+    settings::set_pending_data_root(app, pending)?;
+    match AppSettings::load(app) {
         Ok(settings) => { let _ = app.emit("app:settings-changed", settings); }
         Err(error) => log::warn!("待切换目录已保存，但无法广播设置：{error}"),
     }
@@ -1066,10 +1061,12 @@ fn exit_app(app: &AppHandle) {
     std::thread::spawn(move || {
         let _ = app.emit("app:exit-check-started", ());
         let checks = app.state::<tool_close::ToolCloseChecks>();
-        let result = prepare_tool_windows_for_exit(&app).and_then(|ready| {
+        let result = (|| {
+            drop(SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请稍后重试。")?);
+            let ready = prepare_tool_windows_for_exit(&app)?;
             if ready { tool_background::stop_all(&app)?; }
-            Ok(ready)
-        });
+            Ok::<_, String>(ready)
+        })();
         if matches!(result, Ok(true)) {
             app.exit(0);
         } else {
@@ -1315,7 +1312,6 @@ pub fn run() {
                 })
                 .build(),
         )
-        .manage(TaskScheduler::default())
         .manage(ShortcutCapture::default())
         .manage(tool_close::ToolCloseChecks::default())
         .manage(window_ready::WindowReady::default())
@@ -1365,8 +1361,6 @@ pub fn run() {
             set_shortcut_capture,
             set_pending_data_root,
             set_tool_enabled,
-            schedule_demo_task,
-            cancel_scheduled_task,
             hide_main_window,
             show_main_window,
             open_settings_window_command,
@@ -1417,7 +1411,7 @@ pub fn run() {
             }).collect();
             app.manage(LauncherShortcutStatus(Mutex::new(registered)));
             for tool in builtin_tools::TOOLS.iter().filter(|tool| settings.tool_enabled.get(&tool.id) != Some(&false)) {
-                if let Err(error) = app.state::<tool_background::Backgrounds>().start(app.handle(), tool) {
+                if let Err(error) = app.state::<tool_background::Backgrounds>().start_initial(app.handle(), tool) {
                     log::error!("工具后台启动失败 工具={} 错误={error}", tool.id);
                 }
             }

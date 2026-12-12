@@ -77,7 +77,6 @@ export const defaultAppSettings: AppSettings = {
 };
 
 const SETTINGS_KEY = "juju-app-settings";
-const browserTasks = new Map<string, number>();
 // 1200 / φ ≈ 742: enough room for the date-time popup without excess height.
 
 export async function loadAppSettings(): Promise<AppSettings> {
@@ -164,33 +163,6 @@ export async function openSettingsWindow(section?: string): Promise<void> {
         const query = section ? `&section=${encodeURIComponent(section)}` : "";
         window.open(`/?window=settings${query}`, "juju-settings", "width=860,height=590");
     }
-}
-
-export async function scheduleDemoTask(delayMs: number): Promise<string> {
-    if (isTauri()) {
-        return invoke<string>("schedule_demo_task", { delayMs });
-    }
-
-    const id = `web-${Date.now()}`;
-    const timer = window.setTimeout(() => {
-        browserTasks.delete(id);
-        window.dispatchEvent(
-            new CustomEvent("juju:scheduler-task-fired", { detail: id }),
-        );
-    }, delayMs);
-    browserTasks.set(id, timer);
-    return id;
-}
-
-export async function cancelScheduledTask(taskId: string): Promise<boolean> {
-    if (isTauri()) {
-        return invoke<boolean>("cancel_scheduled_task", { taskId });
-    }
-    const timer = browserTasks.get(taskId);
-    if (timer === undefined) return false;
-    window.clearTimeout(timer);
-    browserTasks.delete(taskId);
-    return true;
 }
 
 export async function openToolWindow(

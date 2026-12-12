@@ -5,6 +5,7 @@
 //! Keeping this protocol independent of a concrete filesystem allows failure
 //! and race behavior to be verified without touching application data.
 use crate::config_reconcile::{Declaration, Owner, reconcile};
+use crate::service_error::{ErrorCode, ServiceError};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -42,7 +43,7 @@ pub trait ConfigStoreIo {
         file: ConfigFile,
         expected: Option<&[u8]>,
         contents: &[u8],
-    ) -> Result<(), String>;
+    ) -> Result<(), ServiceError>;
 }
 
 /// Filesystem adapter for the two fixed application-owned configuration files.
@@ -70,7 +71,7 @@ impl FilesystemConfigStore {
 
 impl ConfigStoreIo for FilesystemConfigStore {
     fn read(&mut self, file: ConfigFile) -> Result<Option<Vec<u8>>, String> {
-        crate::file_io::read_config_limited(&self.path(file), MAX_CONFIG_BYTES)
+        crate::file_io::read_regular_limited(&self.path(file), MAX_CONFIG_BYTES)
             .map_err(|error| format!("无法读取 {}：{error}", file.name()))
     }
 
@@ -80,10 +81,17 @@ impl ConfigStoreIo for FilesystemConfigStore {
             .map_err(|error| format!("无法备份 {}：{error}", file.name()))
     }
 
-    fn replace_if_unchanged(&mut self, file: ConfigFile, expected: Option<&[u8]>, contents: &[u8]) -> Result<(), String> {
+    fn replace_if_unchanged(&mut self, file: ConfigFile, expected: Option<&[u8]>, contents: &[u8]) -> Result<(), ServiceError> {
         if contents.len() as u64 > MAX_CONFIG_BYTES { return Err("配置文件超出大小限制。".into()); }
         crate::file_io::write_atomic_if_unchanged(&self.path(file), expected, contents, MAX_CONFIG_BYTES)
-            .map_err(|error| format!("无法提交 {}：{error}", file.name()))
+            .map_err(|error| {
+                let message = format!("无法提交 {}：{error}", file.name());
+                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                    ServiceError::new(ErrorCode::Conflict, message)
+                } else {
+                    message.into()
+                }
+            })
     }
 }
 
@@ -124,7 +132,7 @@ pub fn initialize(
             let previous = source.as_deref().ok_or("配置备份源不存在。")?;
             io.backup(file, previous)?;
         }
-        io.replace_if_unchanged(file, source.as_deref(), &contents)?;
+        io.replace_if_unchanged(file, source.as_deref(), &contents).map_err(|error| error.to_string())?;
         revision(&contents)
     } else {
         revision(source.as_deref().ok_or("配置源不存在。")?)
@@ -144,7 +152,7 @@ pub fn update_item(
     owner: &Owner,
     id: &str,
     value: Value,
-) -> Result<LoadedConfig, String> {
+) -> Result<LoadedConfig, ServiceError> {
     update_items(io, file, declarations, expected_revision, &[ConfigChange {
         owner: owner.clone(), id: id.to_string(), value,
     }])
@@ -165,13 +173,16 @@ pub fn update_items(
     declarations: &[Declaration],
     expected_revision: &str,
     changes: &[ConfigChange],
-) -> Result<LoadedConfig, String> {
+) -> Result<LoadedConfig, ServiceError> {
     let source = io.read(file)?.ok_or("配置文件尚未初始化。")?;
-    if revision(&source) != expected_revision { return Err("配置文件已变更，请重新读取。".into()); }
+    if revision(&source) != expected_revision {
+        return Err(ServiceError::new(ErrorCode::Conflict, "配置文件已变更，请重新读取。"));
+    }
     let current = reconcile(Some(&source), declarations)?;
     if current.changed { return Err("配置需要先完成初始化或恢复。".into()); }
     let mut document = current.document;
-    let changed = apply_changes(&mut document, declarations, changes)?;
+    let changed = apply_changes(&mut document, declarations, changes)
+        .map_err(|error| ServiceError::new(ErrorCode::InvalidInput, error))?;
     if !changed {
         return Ok(LoadedConfig { value: document, changed: false, revision: expected_revision.to_owned() });
     }
@@ -234,7 +245,7 @@ mod tests {
             Ok(())
         }
 
-        fn replace_if_unchanged(&mut self, _: ConfigFile, expected: Option<&[u8]>, contents: &[u8]) -> Result<(), String> {
+        fn replace_if_unchanged(&mut self, _: ConfigFile, expected: Option<&[u8]>, contents: &[u8]) -> Result<(), ServiceError> {
             if let Some(external) = self.change_before_commit.take() {
                 self.current = Some(external);
             }

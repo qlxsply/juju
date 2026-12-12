@@ -4,6 +4,7 @@ use crate::config_store::{self, ConfigChange, ConfigFile, FilesystemConfigStore,
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use crate::service_error::{ErrorCode, ServiceError};
 use tauri::{Emitter, Manager, WebviewWindow};
 
 pub struct UnifiedConfig {
@@ -166,7 +167,7 @@ impl UnifiedConfig {
         owner: &Owner,
         revision: &str,
         changes: Vec<(String, Value)>,
-    ) -> Result<LoadedConfig, String> {
+    ) -> Result<LoadedConfig, ServiceError> {
         let changes: Vec<_> = changes.into_iter().map(|(id, value)| ConfigChange {
             owner: owner.clone(), id, value,
         }).collect();
@@ -175,12 +176,15 @@ impl UnifiedConfig {
 
     pub fn update_changes(
         &self, file: ConfigFile, revision: &str, changes: &[ConfigChange],
-    ) -> Result<LoadedConfig, String> {
+    ) -> Result<LoadedConfig, ServiceError> {
         let mut store = self.store.lock().map_err(|_| "配置服务不可用。")?;
         if file == ConfigFile::Shortcuts {
             let current = config_store::read_current(&mut *store, file, &self.shortcuts)?;
-            if current.revision != revision { return Err("配置文件已变更，请重新读取。".into()); }
-            validate_shortcut_changes(&current.value, &self.shortcut_metadata, changes)?;
+            if current.revision != revision {
+                return Err(ServiceError::new(ErrorCode::Conflict, "配置文件已变更，请重新读取。"));
+            }
+            validate_shortcut_changes(&current.value, &self.shortcut_metadata, changes)
+                .map_err(|error| ServiceError::new(ErrorCode::InvalidInput, error))?;
         }
         config_store::update_items(&mut *store, file, self.declarations(file), revision, changes)
     }
@@ -208,12 +212,16 @@ fn can_access(window: &WebviewWindow, tool: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn read_tool_config(window: WebviewWindow, tool: String, file: ConfigFile) -> Result<ToolConfigSnapshot, String> {
-    if !can_access(&window, &tool) { return Err("窗口无权读取此工具的配置。".into()); }
-    tool_snapshot(window.app_handle(), &tool, file)
+pub async fn read_tool_config(window: WebviewWindow, tool: String, file: ConfigFile) -> Result<ToolConfigSnapshot, ServiceError> {
+    if !can_access(&window, &tool) {
+        return Err(ServiceError::new(ErrorCode::InvalidInput, "窗口无权读取此工具的配置。"));
+    }
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || tool_snapshot(&app, &tool, file))
+        .await.map_err(|error| ServiceError::from(error.to_string()))?
 }
 
-pub(crate) fn tool_snapshot(app: &tauri::AppHandle, tool: &str, file: ConfigFile) -> Result<ToolConfigSnapshot, String> {
+pub(crate) fn tool_snapshot(app: &tauri::AppHandle, tool: &str, file: ConfigFile) -> Result<ToolConfigSnapshot, ServiceError> {
     let (values, revision) = app.state::<UnifiedConfig>().read_tool(file, tool)?;
     Ok(ToolConfigSnapshot { values, revision })
 }
@@ -222,23 +230,26 @@ pub(crate) fn tool_snapshot(app: &tauri::AppHandle, tool: &str, file: ConfigFile
 pub async fn update_tool_config(
     window: WebviewWindow, tool: String, file: ConfigFile, revision: String,
     changes: std::collections::BTreeMap<String, Value>,
-) -> Result<(), String> {
-    if !can_access(&window, &tool) { return Err("窗口无权修改此工具的配置。".into()); }
+) -> Result<(), ServiceError> {
+    if !can_access(&window, &tool) {
+        return Err(ServiceError::new(ErrorCode::InvalidInput, "窗口无权修改此工具的配置。"));
+    }
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || commit_tool(&app, &tool, file, &revision, changes, None))
-        .await.map_err(|error| error.to_string())?
+        .await.map_err(|error| ServiceError::from(error.to_string()))?
 }
 
 pub(crate) fn commit_tool(
     app: &tauri::AppHandle, tool: &str, file: ConfigFile, revision: &str,
     changes: std::collections::BTreeMap<String, Value>, live: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<(), String> {
-        let _guard = crate::SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请重试。")?;
+) -> Result<(), ServiceError> {
+        let _guard = crate::SETTINGS_TRANSACTION_LOCK.try_lock()
+            .map_err(|_| ServiceError::new(ErrorCode::Busy, "设置正在更新，请重试。"))?;
         if app.state::<crate::tool_close::ToolCloseChecks>().is_busy() {
-            return Err("正在退出或停用工具，请稍后重试。".into());
+            return Err(ServiceError::new(ErrorCode::Busy, "正在退出或停用工具，请稍后重试。"));
         }
         if live.is_some_and(|live| !live.load(std::sync::atomic::Ordering::Acquire)) {
-            return Err("工具后台正在停止。".into());
+            return Err(ServiceError::new(ErrorCode::Stopped, "工具后台正在停止。"));
         }
         let service = app.state::<UnifiedConfig>();
         let owner = Owner::Tool(tool.to_owned());
@@ -248,7 +259,7 @@ pub(crate) fn commit_tool(
                 ConfigFile::Shortcuts => service.shortcut_metadata.iter().any(|entry|
                     entry.owner == owner && entry.id == id && entry.scope == "window"),
             };
-            if !allowed { return Err("此配置项由宿主管理。"); }
+            if !allowed { return Err(ServiceError::new(ErrorCode::InvalidInput, "此配置项由宿主管理。")); }
             Ok(ConfigChange { owner: owner.clone(), id, value })
         }).collect::<Result<Vec<_>, _>>()?;
         if service.update_changes(file, revision, &changes)?.changed {

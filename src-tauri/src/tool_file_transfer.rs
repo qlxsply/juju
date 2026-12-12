@@ -82,6 +82,9 @@ fn validate_extension(extension: &str) -> Result<(), String> {
 }
 
 fn read_imports(paths: Vec<PathBuf>, extension: &str) -> Result<Vec<ImportedText>, String> {
+    const FILE_LIMIT: u64 = 32 * 1024 * 1024;
+    const BATCH_LIMIT: u64 = 64 * 1024 * 1024;
+    let mut remaining = BATCH_LIMIT;
     paths
         .into_iter()
         .filter(|file| {
@@ -89,9 +92,7 @@ fn read_imports(paths: Vec<PathBuf>, extension: &str) -> Result<Vec<ImportedText
                 .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
         })
         .map(|path| {
-            if !path.is_absolute()
-                || !file_io::metadata(&path).is_ok_and(|metadata| metadata.is_file())
-            {
+            if !path.is_absolute() {
                 return Err("导入路径必须指向普通文件。".into());
             }
             let name = path
@@ -99,8 +100,11 @@ fn read_imports(paths: Vec<PathBuf>, extension: &str) -> Result<Vec<ImportedText
                 .and_then(|name| name.to_str())
                 .ok_or("导入文件名无效。")?
                 .to_string();
-            let text = file_io::read_to_string(&path)
-                .map_err(|error| format!("无法读取 {name}：{error}"))?;
+            let bytes = file_io::read_regular_limited(&path, remaining.min(FILE_LIMIT))
+                .map_err(|error| format!("无法读取 {name}（单文件上限 32 MiB，单次导入上限 64 MiB）：{error}"))?
+                .ok_or_else(|| format!("导入文件不存在：{name}"))?;
+            remaining -= bytes.len() as u64;
+            let text = String::from_utf8(bytes).map_err(|_| format!("导入文件不是 UTF-8：{name}"))?;
             Ok(ImportedText { name, text })
         })
         .collect()

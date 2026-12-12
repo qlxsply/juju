@@ -287,7 +287,7 @@ impl AppSettings {
 
     fn save_to_service(service: &UnifiedConfig, previous: &Self, settings: &Self) -> Result<(), String> {
         if let Some((file, revision, changes)) = Self::prepare_save(service, previous, settings)? {
-            service.update_changes(file, &revision, &changes)?;
+            service.update_changes(file, &revision, &changes).map_err(|error| error.to_string())?;
         }
         Ok(())
     }
