@@ -1,4 +1,7 @@
 mod builtin_tools;
+mod config_reconcile;
+mod config_store;
+mod unified_config;
 mod connections;
 mod external_files;
 #[cfg(windows)]
@@ -36,10 +39,73 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use config_reconcile::Owner;
 
-struct LauncherShortcutStatus {
-    launcher: Mutex<Option<String>>,
-    tools: Mutex<BTreeMap<String, String>>,
+type Registrations = BTreeMap<Owner, String>;
+
+#[derive(Default)]
+struct LauncherShortcutStatus(Mutex<Registrations>);
+
+impl LauncherShortcutStatus {
+    fn snapshot(&self) -> Result<Registrations, String> {
+        self.0.lock().map(|state| state.clone()).map_err(|_| "快捷键状态不可用。".into())
+    }
+
+    fn replace(&self, app: &AppHandle, next: &Registrations) -> Result<(), String> {
+        let previous = self.snapshot()?;
+        let mut actual = previous.clone();
+        let modify = |actual: &mut Registrations, desired: &Registrations| {
+            reconcile_registrations(actual, desired, |value, enabled| {
+                let host = app.global_shortcut();
+                if enabled { host.register(value) } else { host.unregister(value) }
+                    .map_err(|error| format!("系统{}快捷键 {value} 失败：{error}", if enabled { "注册" } else { "注销" }))
+            })
+        };
+        let result = modify(&mut actual, next).or_else(|error| match modify(&mut actual, &previous) {
+            Ok(()) => Err(error),
+            Err(rollback) => Err(format!("{error}；恢复系统快捷键失败：{rollback}")),
+        });
+        *self.0.lock().map_err(|_| "快捷键状态不可用。")? = actual;
+        result
+    }
+}
+
+fn reconcile_registrations(
+    actual: &mut Registrations, desired: &Registrations,
+    mut modify: impl FnMut(&str, bool) -> Result<(), String>,
+) -> Result<(), String> {
+    for (owner, shortcut) in actual.clone() {
+        if desired.get(&owner) != Some(&shortcut) {
+            modify(&shortcut, false)?;
+            actual.remove(&owner);
+        }
+    }
+    for (owner, shortcut) in desired {
+        if !actual.contains_key(owner) {
+            modify(shortcut, true)?;
+            actual.insert(owner.clone(), shortcut.clone());
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct ShortcutCapture(Mutex<Option<String>>);
+
+fn update_shortcut_capture(current: &mut Option<String>, enabled: bool, session: String) {
+    if enabled { *current = Some(session); }
+    else if current.as_deref() == Some(&session) { *current = None; }
+}
+
+#[tauri::command]
+fn set_shortcut_capture(window: tauri::WebviewWindow, capture: State<'_, ShortcutCapture>, enabled: bool, session: String) -> Result<(), String> {
+    if window.label() != "settings" {
+        return Err("只能在设置窗口录入快捷键。".into());
+    }
+    if session.is_empty() || session.len() > 128 { return Err("无效的快捷键录入会话。".into()); }
+    let mut current = capture.0.lock().map_err(|_| "快捷键录入状态不可用。")?;
+    update_shortcut_capture(&mut current, enabled, session);
+    Ok(())
 }
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,7 +182,6 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
     if !checks.begin_exit() { return Err("另一个关闭或停用操作正在进行。".into()); }
     let _ = app.emit("app:exit-check-started", ());
     let result = (|| {
-        let _settings_guard = SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请稍后重试。")?;
         let previous = load_app_settings(app.clone())?;
         if previous.tool_enabled.get(id).copied().unwrap_or(true) == enabled { return Ok(previous); }
         let labels = tool_window_labels(app, id);
@@ -134,8 +199,6 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
                 return Err("工具窗口在关闭检查期间发生变化，请重试。".into());
             }
         }
-        let mut next = previous.clone();
-        next.tool_enabled.insert(id.into(), enabled);
         let shortcuts = app.state::<LauncherShortcutStatus>();
         if !enabled && builtin.is_some() {
             if let Err(error) = backgrounds.stop(id) {
@@ -149,9 +212,17 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
                 return Err("工具窗口在停止后台任务期间发生变化，请重试。".into());
             }
         }
+        let mut settings_committed = false;
         let apply = (|| {
-            sync_tool_shortcuts(app, &shortcuts, active_tool_shortcuts(&next.tool_global_shortcuts, &next.tool_enabled))?;
-            AppSettings::save(app, &next)?;
+            {
+                let _guard = SETTINGS_TRANSACTION_LOCK.lock().map_err(|_| "设置正在更新，请稍后重试。")?;
+                let current = AppSettings::load(app)?;
+                let mut next = current.clone();
+                next.tool_enabled.insert(id.into(), enabled);
+                shortcuts.replace(app, &shortcut_policy(app, &next)?)?;
+                AppSettings::save(app, &current, &next)?;
+                settings_committed = true;
+            }
             if enabled { start()?; }
             if !enabled {
                 tool_close::destroy_in_order(
@@ -175,16 +246,25 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
         if let Err(error) = apply {
             let mut failures = Vec::new();
             if enabled && let Err(reason) = backgrounds.stop(id) { failures.push(reason); }
-            if let Err(reason) = AppSettings::save(app, &previous) { failures.push(reason); }
-            if let Err(reason) = sync_tool_shortcuts(app, &shortcuts, active_tool_shortcuts(&previous.tool_global_shortcuts, &previous.tool_enabled)) { failures.push(reason); }
+            if let Err(reason) = (|| {
+                let _guard = SETTINGS_TRANSACTION_LOCK.lock().map_err(|_| "设置正在更新，请稍后重试。")?;
+                let current = AppSettings::load(app)?;
+                let mut restored = current.clone();
+                if settings_committed {
+                    restored.tool_enabled.insert(id.into(), !enabled);
+                    AppSettings::save(app, &current, &restored)?;
+                }
+                shortcuts.replace(app, &shortcut_policy(app, &restored)?)
+            })() { failures.push(reason); }
             if !enabled && let Err(reason) = start() { failures.push(reason); }
             return if failures.is_empty() { Err(error) } else {
                 Err(format!("{error}；回滚失败：{}", failures.join("；")))
             };
         }
         log::info!("设置变更 项=toolEnabled.{id} 原值={} 新值={enabled}", !enabled);
-        let _ = app.emit("app:settings-changed", next.clone());
-        Ok(next)
+        let saved = AppSettings::load(app)?;
+        let _ = app.emit("app:settings-changed", saved.clone());
+        Ok(saved)
     })();
     let _ = app.emit("app:exit-check-cancelled", ());
     checks.end_exit();
@@ -229,90 +309,64 @@ fn load_app_settings(app: AppHandle) -> Result<AppSettings, String> {
 
 #[tauri::command]
 fn load_settings_page_settings(app: AppHandle) -> Result<AppSettings, String> {
-    AppSettings::read_for_refresh(&app)
+    AppSettings::load(&app)
 }
 
 #[tauri::command]
-fn save_app_settings(
-    app: AppHandle,
-    status: State<'_, LauncherShortcutStatus>,
-    mut settings: AppSettings,
+async fn save_app_settings(
+    window: tauri::WebviewWindow,
+    changes: serde_json::Map<String, serde_json::Value>,
+    config_revision: String,
+    shortcuts_revision: String,
+) -> Result<(), String> {
+    if window.label() != "settings" { return Err("只能在设置窗口修改应用设置。".into()); }
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || commit_app_settings(&app, changes, config_revision, shortcuts_revision))
+        .await.map_err(|error| error.to_string())?
+}
+
+fn commit_app_settings(
+    app: &AppHandle, changes: serde_json::Map<String, serde_json::Value>,
+    config_revision: String, shortcuts_revision: String,
 ) -> Result<(), String> {
     let _settings_guard = SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请稍后重试。")?;
-    let previous = load_settings_page_settings(app.clone())?;
-    // Lifecycle changes must go through set_tool_enabled, never a stale settings form.
-    settings.tool_enabled = previous.tool_enabled.clone();
-    let previous_registered = status
-        .launcher
-        .lock()
-        .map_err(|_| "快捷键状态不可用。".to_string())?
-        .clone();
-    let previous_tools = status
-        .tools
-        .lock()
-        .map_err(|_| "快捷键状态不可用。".to_string())?
-        .clone();
-    let next_tools = active_tool_shortcuts(&settings.tool_global_shortcuts, &settings.tool_enabled);
-    let next_launcher = normalize_shortcut(&settings.leader_shortcut);
-    let shortcut_changed = normalize_shortcut(&previous.leader_shortcut) != next_launcher;
-    let should_register = shortcut_changed || previous_registered.is_none();
-
-    if should_register {
-        if let Some(shortcut) = &previous_registered {
-            let _ = app.global_shortcut().unregister(shortcut.as_str());
+    if app.state::<tool_close::ToolCloseChecks>().is_busy() { return Err("正在退出或停用工具，请稍后重试。".into()); }
+    let previous = AppSettings::load(app)?;
+    let settings = previous.with_changes(changes, config_revision, shortcuts_revision)?;
+    let service = app.state::<unified_config::UnifiedConfig>();
+    let Some((file, revision, changes)) = AppSettings::prepare_save(&service, &previous, &settings)? else { return Ok(()); };
+    let status = app.state::<LauncherShortcutStatus>();
+    let registered = status.snapshot()?;
+    if file == config_store::ConfigFile::Shortcuts {
+        if let Err(error) = status.replace(app, &shortcut_policy(app, &settings)?) {
+            let _ = app.emit("app:shortcut-registration-error", &error);
+            return Err(error);
         }
-        if let Err(error) = app.global_shortcut().register(next_launcher.as_str()) {
-            if let Some(shortcut) = &previous_registered {
-                let _ = app.global_shortcut().register(shortcut.as_str());
-            }
-            return Err(format!("快捷键无法注册：{error}"));
-        }
-        *status
-            .launcher
-            .lock()
-            .map_err(|_| "快捷键状态不可用。".to_string())? = Some(next_launcher.clone());
     }
-
-    if let Err(error) = sync_tool_shortcuts(&app, &status, next_tools) {
-        if should_register {
-            let _ = app.global_shortcut().unregister(next_launcher.as_str());
-            if let Some(shortcut) = &previous_registered {
-                let _ = app.global_shortcut().register(shortcut.as_str());
-            }
-            if let Ok(mut registered) = status.launcher.lock() {
-                *registered = previous_registered;
-            }
+    let autostart = app.autolaunch();
+    let change_autostart = previous.start_at_login != settings.start_at_login;
+    let set_autostart = |enabled| if enabled { autostart.enable() } else { autostart.disable() };
+    let prior_autostart = if change_autostart {
+        let enabled = autostart.is_enabled().map_err(|error| error.to_string())?;
+        set_autostart(settings.start_at_login).map_err(|error| error.to_string())?;
+        Some(enabled)
+    } else { None };
+    if let Err(error) = service.update_changes(file, &revision, &changes) {
+        if let Some(enabled) = prior_autostart && let Err(rollback) = set_autostart(enabled) {
+            return Err(format!("{error}；恢复开机启动失败：{rollback}"));
         }
-        return Err(error);
+        return match status.replace(app, &registered) {
+            Ok(()) => Err(error),
+            Err(rollback) => {
+                let error = format!("{error}；恢复系统快捷键失败：{rollback}");
+                let _ = app.emit("app:shortcut-registration-error", &error);
+                Err(error)
+            }
+        };
     }
-
-    if let Err(error) = AppSettings::save(&app, &settings) {
-        if let Err(rollback) = AppSettings::save(&app, &previous) {
-            log::error!("应用设置回滚失败：{rollback}");
-        }
-        if let Err(rollback) = sync_tool_shortcuts(&app, &status, previous_tools) {
-            log::error!("工具快捷键回滚失败：{rollback}");
-        }
-        if should_register {
-            if let Err(rollback) = app.global_shortcut().unregister(next_launcher.as_str()) {
-                log::error!("注销新启动器快捷键失败：{rollback}");
-            }
-            if let Some(shortcut) = &previous_registered {
-                if let Err(rollback) = app.global_shortcut().register(shortcut.as_str()) {
-                    log::error!("恢复启动器快捷键失败：{rollback}");
-                }
-            }
-            *status
-                .launcher
-                .lock()
-                .map_err(|_| "快捷键状态不可用。".to_string())? = previous_registered;
-        }
-        return Err(error);
-    }
-    let saved = load_app_settings(app.clone())?;
+    let saved = AppSettings::load(app)?;
     logging::set_debug(saved.debug_logging);
-    logging::settings_changes("", &serde_json::to_value(&previous).unwrap_or_default(),
-        &serde_json::to_value(&saved).unwrap_or_default());
+    log::info!("应用配置已提交 文件={}", file.name());
     let _ = app.emit("app:settings-changed", saved);
     Ok(())
 }
@@ -338,24 +392,12 @@ fn is_known_tool(id: &str) -> bool {
     builtin_tools::get(id).is_some()
 }
 
-fn active_tool_shortcuts(shortcuts: &BTreeMap<String, String>, enabled: &BTreeMap<String, bool>) -> BTreeMap<String, String> {
-    shortcuts
-        .iter()
-        .filter(|(tool, shortcut)| {
-            is_known_tool(tool)
-                && enabled.get(*tool).copied().unwrap_or(true)
-                && !shortcut.trim().is_empty() && !shortcut.eq_ignore_ascii_case("None")
-        })
-        .map(|(tool, shortcut)| (tool.clone(), normalize_shortcut(shortcut)))
-        .collect()
-}
-
 fn normalize_shortcut(shortcut: &str) -> String {
     shortcut
         .split('+')
         .map(|part| {
             let part = part.trim();
-            if part.eq_ignore_ascii_case("win") {
+            if part.eq_ignore_ascii_case("win") || part.eq_ignore_ascii_case("meta") {
                 "Super"
             } else {
                 part
@@ -375,51 +417,69 @@ fn shortcuts_match(left: &str, right: &str) -> bool {
     }
 }
 
+fn filter_conflicting_globals(
+    launcher: &str,
+    all_tools: &BTreeMap<String, String>,
+    enabled: &BTreeMap<String, bool>,
+    windows: &[String],
+) -> Registrations {
+    let globals: Vec<(Owner, &str)> = std::iter::once((Owner::App, launcher))
+        .chain(all_tools.iter().filter(|(id, value)| is_known_tool(id)
+            && !value.trim().is_empty() && !value.eq_ignore_ascii_case("none"))
+            .map(|(id, value)| (Owner::Tool(id.clone()), value.as_str())))
+        .collect();
+    globals.iter().filter(|(owner, value)| {
+        let active = match owner {
+            Owner::App => true,
+            Owner::Tool(id) => enabled.get(id).copied().unwrap_or(true),
+        };
+        active && !windows.iter().any(|key| shortcuts_match(key, value))
+            && !globals.iter().any(|(other_owner, other)| other_owner != owner && shortcuts_match(other, value))
+    }).map(|(owner, value)| (owner.clone(), normalize_shortcut(value))).collect()
+}
+
+#[derive(Serialize)]
+struct WindowShortcut {
+    label: String,
+    value: String,
+}
+
+fn window_shortcuts(app: &AppHandle, settings: &AppSettings) -> Result<Vec<WindowShortcut>, String> {
+    let mut windows: Vec<WindowShortcut> = settings.tool_keys.iter().filter_map(|(id, value)| builtin_tools::get(id)
+        .map(|tool| WindowShortcut { label: format!("{}主界面快捷键", tool.title), value: value.clone() })).collect();
+    windows.extend(app.state::<unified_config::UnifiedConfig>().window_shortcuts()?);
+    Ok(windows)
+}
+
+#[tauri::command]
+fn get_window_shortcuts(window: tauri::WebviewWindow) -> Result<Vec<WindowShortcut>, String> {
+    if window.label() != "settings" { return Err("只能在设置窗口读取快捷键列表。".into()); }
+    let app = window.app_handle();
+    window_shortcuts(app, &AppSettings::load(app)?)
+}
+
+fn shortcut_policy(app: &AppHandle, settings: &AppSettings) -> Result<Registrations, String> {
+    let windows = window_shortcuts(app, settings)?.into_iter().map(|entry| entry.value).collect::<Vec<_>>();
+    Ok(filter_conflicting_globals(&settings.leader_shortcut, &settings.tool_global_shortcuts, &settings.tool_enabled, &windows))
+}
+
+// Called with SETTINGS_TRANSACTION_LOCK held after a window shortcut changes.
+fn refresh_shortcut_registrations(app: &AppHandle) -> Result<(), String> {
+    let settings = AppSettings::load(app)?;
+    app.state::<LauncherShortcutStatus>().replace(app, &shortcut_policy(app, &settings)?)
+}
+
 fn should_return_to_launcher_on_close(label: &str, preference: bool) -> bool {
     preference && builtin_tools::window_spec(label).map_or(label != "settings", |spec| spec.return_to_launcher)
 }
 
-fn sync_tool_shortcuts(
-    app: &AppHandle,
-    status: &LauncherShortcutStatus,
-    next: BTreeMap<String, String>,
-) -> Result<(), String> {
-    let previous = status
-        .tools
-        .lock()
-        .map_err(|_| "快捷键状态不可用。".to_string())?
-        .clone();
-    let changed: Vec<_> = previous
-        .iter()
-        .filter(|(tool, shortcut)| next.get(*tool) != Some(*shortcut))
-        .map(|(tool, shortcut)| (tool.clone(), shortcut.clone()))
-        .collect();
-    let mut changed_registered: Vec<String> = Vec::new();
-
-    for (_, shortcut) in &changed {
-        let _ = app.global_shortcut().unregister(shortcut.as_str());
-    }
-    for (tool, shortcut) in &next {
-        if previous.get(tool) == Some(shortcut) {
-            continue;
-        }
-        if let Err(error) = app.global_shortcut().register(shortcut.as_str()) {
-            for registered in &changed_registered {
-                let _ = app.global_shortcut().unregister(registered.as_str());
-            }
-            for (_, old_shortcut) in &changed {
-                let _ = app.global_shortcut().register(old_shortcut.as_str());
-            }
-            return Err(format!("工具快捷键无法注册：{error}"));
-        }
-        changed_registered.push(shortcut.clone());
-    }
-
-    *status
-        .tools
-        .lock()
-        .map_err(|_| "快捷键状态不可用。".to_string())? = next;
-    Ok(())
+#[tauri::command]
+fn get_registered_shortcuts(window: tauri::WebviewWindow) -> Result<Vec<WindowShortcut>, String> {
+    if window.label() != "settings" { return Err("只能在设置窗口读取快捷键状态。".into()); }
+    Ok(window.state::<LauncherShortcutStatus>().snapshot()?.into_iter().map(|(owner, value)| {
+        let label = match owner { Owner::App => "launcher".into(), Owner::Tool(id) => format!("tool:{id}") };
+        WindowShortcut { label, value }
+    }).collect())
 }
 
 #[tauri::command]
@@ -977,9 +1037,10 @@ async fn restart_for_data_root(window: tauri::WebviewWindow) -> Result<bool, Str
         }
         let _ = app.emit("app:exit-check-started", ());
         let result = (|| {
-            let _guard = SETTINGS_TRANSACTION_LOCK
+            let guard = SETTINGS_TRANSACTION_LOCK
                 .try_lock()
                 .map_err(|_| "设置正在更新，请稍后重试。")?;
+            drop(guard);
             if !prepare_tool_windows_for_exit(&app)? {
                 return Ok(false);
             }
@@ -1025,8 +1086,39 @@ fn exit_app(app: &AppHandle) {
 
 #[cfg(test)]
 mod tool_activation_tests {
-    use super::{active_tool_shortcuts, should_keep_running_without_windows, tray_action, validate_closable_window_label, TrayAction};
+    use super::{Owner, should_keep_running_without_windows, tray_action, validate_closable_window_label, TrayAction};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn global_conflicts_are_filtered_without_changing_configuration() {
+        let tools = BTreeMap::from([
+            ("json".to_string(), "Alt+Q".to_string()),
+            ("toto".to_string(), "Alt+Q".to_string()),
+        ]);
+        let enabled = BTreeMap::new();
+        let active = super::filter_conflicting_globals("Ctrl+Shift+L", &tools, &enabled, &[]);
+        assert_eq!(active, BTreeMap::from([(Owner::App, "Ctrl+Shift+L".into())]));
+        let tools = BTreeMap::from([
+            ("json".to_string(), "Alt+Q".to_string()),
+            ("toto".to_string(), "Alt+T".to_string()),
+        ]);
+        let active = super::filter_conflicting_globals("Ctrl+Shift+L", &tools, &enabled, &["Alt+Q".into()]);
+        assert!(active.contains_key(&Owner::App));
+        assert!(!active.contains_key(&Owner::Tool("json".into())));
+        assert_eq!(active.get(&Owner::Tool("toto".into())).map(String::as_str), Some("Alt+T"));
+        assert_eq!(tools.get("json").map(String::as_str), Some("Alt+Q"));
+    }
+
+    #[test]
+    fn stale_capture_session_cannot_cancel_a_new_one() {
+        let mut current = None;
+        super::update_shortcut_capture(&mut current, true, "old".into());
+        super::update_shortcut_capture(&mut current, true, "new".into());
+        super::update_shortcut_capture(&mut current, false, "old".into());
+        assert_eq!(current.as_deref(), Some("new"));
+        super::update_shortcut_capture(&mut current, false, "new".into());
+        assert_eq!(current, None);
+    }
 
     #[test]
     fn settings_section_is_restricted_to_known_pages() {
@@ -1046,10 +1138,31 @@ mod tool_activation_tests {
             ("future".to_string(), "invalid++".to_string()),
         ]);
         let enabled = BTreeMap::from([("toto".to_string(), false)]);
-        let active = active_tool_shortcuts(&shortcuts, &enabled);
-        assert!(!active.contains_key("toto"));
-        assert!(!active.contains_key("future"));
-        assert_eq!(active.get("json").map(String::as_str), Some("Alt+J"));
+        let active = super::filter_conflicting_globals("Ctrl+Alt+Space", &shortcuts, &enabled, &[]);
+        assert!(!active.contains_key(&Owner::Tool("toto".into())));
+        assert!(!active.contains_key(&Owner::Tool("future".into())));
+        assert_eq!(active.get(&Owner::Tool("json".into())).map(String::as_str), Some("Alt+J"));
+    }
+
+    #[test]
+    fn failed_registration_tracks_actual_state_and_restores_previous_binding() {
+        let previous = BTreeMap::from([(Owner::App, "Ctrl+Alt+Space".into())]);
+        let desired = BTreeMap::from([(Owner::App, "Ctrl+Alt+Y".into())]);
+        let mut actual = previous.clone();
+        let mut operations = Vec::new();
+        assert!(super::reconcile_registrations(&mut actual, &desired, |value, enable| {
+            operations.push((value.to_owned(), enable));
+            if enable { Err("occupied".into()) } else { Ok(()) }
+        }).is_err());
+        assert!(actual.is_empty());
+        super::reconcile_registrations(&mut actual, &previous, |value, enable| {
+            operations.push((value.to_owned(), enable));
+            Ok(())
+        }).unwrap();
+        assert_eq!(actual, previous);
+        assert_eq!(operations, [("Ctrl+Alt+Space".into(), false), ("Ctrl+Alt+Y".into(), true), ("Ctrl+Alt+Space".into(), true)]);
+        assert!(super::reconcile_registrations(&mut actual, &desired, |_, _| Err("cannot unregister".into())).is_err());
+        assert_eq!(actual, previous);
     }
 
     #[test]
@@ -1086,6 +1199,11 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
+            if window.label() == "settings" && matches!(event, WindowEvent::Destroyed) {
+                if let Some(capture) = window.app_handle().try_state::<ShortcutCapture>() {
+                    if let Ok(mut current) = capture.0.lock() { *current = None; }
+                }
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if matches!(window.label(), "main" | "settings")
                     || builtin_tools::window_identity(window.label()).is_some()
@@ -1168,29 +1286,21 @@ pub fn run() {
                     if app.state::<tool_close::ToolCloseChecks>().is_busy() { return; }
                     if event.state() == ShortcutState::Pressed {
                         let shortcut = shortcut.to_string();
-                        let status = app.try_state::<LauncherShortcutStatus>();
-                        let Some(status) = status else {
+                        let Some(status) = app.try_state::<LauncherShortcutStatus>() else {
                             return;
                         };
-                        let is_launcher = status
-                            .launcher
-                            .lock()
-                            .map(|registered| {
-                                registered
-                                    .as_deref()
-                                    .is_some_and(|value| shortcuts_match(value, &shortcut))
-                            })
-                            .unwrap_or(false);
-                        if is_launcher {
-                            show_main(app);
+                        let Ok(registered) = status.snapshot() else { return; };
+                        let Some((owner, value)) = registered.iter().find(|(_, value)| shortcuts_match(value, &shortcut)) else { return; };
+                        let recording = app.state::<ShortcutCapture>().0.lock().map(|current| current.is_some()).unwrap_or(false)
+                            && app.get_webview_window("settings").is_some_and(|window| window.is_focused().unwrap_or(false));
+                        if recording {
+                            if let Err(error) = app.emit_to("settings", "app:shortcut-captured", value) {
+                                log::error!("无法发送录入的快捷键：{error}");
+                            }
                             return;
                         }
-                        let tool = status.tools.lock().ok().and_then(|registered| {
-                            registered.iter().find_map(|(tool, value)| {
-                                shortcuts_match(value, &shortcut).then(|| tool.clone())
-                            })
-                        });
-                        if let Some(tool) = tool {
+                        if SETTINGS_TRANSACTION_LOCK.try_lock().is_err() { return; }
+                        if let Owner::Tool(tool) = owner.clone() {
                             let app = app.clone();
                             std::thread::spawn(move || {
                                 if let Err(error) = request_tool_window(&app, &tool) {
@@ -1200,12 +1310,13 @@ pub fn run() {
                                     }
                                 }
                             });
-                        }
+                        } else { show_main(app); }
                     }
                 })
                 .build(),
         )
         .manage(TaskScheduler::default())
+        .manage(ShortcutCapture::default())
         .manage(tool_close::ToolCloseChecks::default())
         .manage(window_ready::WindowReady::default())
         .manage(LauncherPositionStore::default())
@@ -1227,6 +1338,8 @@ pub fn run() {
             external_files::choose_external_file,
             tool_documents::read_tool_document,
             tool_documents::write_tool_document,
+            unified_config::read_tool_config,
+            unified_config::update_tool_config,
             tool_documents::list_tool_files,
             tool_documents::move_tool_file,
             tool_file_transfer::choose_tool_import_files,
@@ -1247,6 +1360,9 @@ pub fn run() {
             load_app_settings,
             load_settings_page_settings,
             save_app_settings,
+            get_window_shortcuts,
+            get_registered_shortcuts,
+            set_shortcut_capture,
             set_pending_data_root,
             set_tool_enabled,
             schedule_demo_task,
@@ -1285,26 +1401,21 @@ pub fn run() {
             } else if !settings.start_at_login && autostart_enabled {
                 autostart.disable().map_err(std::io::Error::other)?;
             }
-            let launcher_shortcut = normalize_shortcut(&settings.leader_shortcut);
-            let shortcut_registered =
-                match app.global_shortcut().register(launcher_shortcut.as_str()) {
-                    Ok(()) => Some(launcher_shortcut),
+            let desired = shortcut_policy(app.handle(), &settings)
+                .unwrap_or_else(|error| {
+                    log::warn!("无法安全检查快捷键，跳过全局快捷键注册：{error}");
+                    BTreeMap::new()
+                });
+            let registered = desired.into_iter().filter(|(_, shortcut)| {
+                match app.global_shortcut().register(shortcut.as_str()) {
+                    Ok(()) => true,
                     Err(error) => {
-                        log::warn!("Could not register the Launcher shortcut: {error}");
-                        None
+                        log::warn!("系统无法注册快捷键 {shortcut}：{error}");
+                        false
                     }
-                };
-            app.manage(LauncherShortcutStatus {
-                launcher: Mutex::new(shortcut_registered),
-                tools: Mutex::new(BTreeMap::new()),
-            });
-            if let Err(error) = sync_tool_shortcuts(
-                &app.handle().clone(),
-                &app.state::<LauncherShortcutStatus>(),
-                active_tool_shortcuts(&settings.tool_global_shortcuts, &settings.tool_enabled),
-            ) {
-                log::warn!("Could not register one or more tool shortcuts: {error}");
-            }
+                }
+            }).collect();
+            app.manage(LauncherShortcutStatus(Mutex::new(registered)));
             for tool in builtin_tools::TOOLS.iter().filter(|tool| settings.tool_enabled.get(&tool.id) != Some(&false)) {
                 if let Err(error) = app.state::<tool_background::Backgrounds>().start(app.handle(), tool) {
                     log::error!("工具后台启动失败 工具={} 错误={error}", tool.id);

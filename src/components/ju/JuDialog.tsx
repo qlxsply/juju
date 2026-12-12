@@ -12,6 +12,7 @@ import {
 
 interface JuDialogProps {
     title: string;
+    titleAccessory?: ReactNode;
     description?: string;
     trigger?: ReactNode;
     children?: ReactNode;
@@ -23,6 +24,7 @@ interface JuDialogProps {
 
 export function JuDialog({
     title,
+    titleAccessory,
     description,
     trigger,
     children,
@@ -39,9 +41,12 @@ export function JuDialog({
                 <DialogContent className={`ju-dialog-content${className ? ` ${className}` : ""}`}
                     {...(!description ? { "aria-describedby": undefined } : {})}>
                     <div className="ju-dialog-heading">
-                        <DialogTitle className="ju-dialog-title">
-                            {title}
-                        </DialogTitle>
+                        <div className="ju-dialog-title-row">
+                            <DialogTitle className="ju-dialog-title">
+                                {title}
+                            </DialogTitle>
+                            {titleAccessory}
+                        </div>
                         {description && <DialogDescription className="ju-dialog-description">{description}</DialogDescription>}
                     </div>
                     {children && (

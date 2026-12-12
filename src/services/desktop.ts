@@ -1,4 +1,3 @@
-import { enable, disable } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "@tauri-apps/api/core";
 import { invoke } from "./invoke";
@@ -7,9 +6,13 @@ import { getVersion } from "@tauri-apps/api/app";
 import { toolCloseCoordinator } from "./tool-close";
 import { builtins } from "../tools/builtins";
 import packageJson from "../../package.json";
+import declarations from "../app/config-declarations.json" with { type: "json" };
+import { configDefault } from "../sdk/config-defaults";
 
 
 export interface AppSettings {
+    configRevision?: string;
+    shortcutsRevision?: string;
     startAtLogin: boolean;
     startMinimized: boolean;
     compactLauncher: boolean;
@@ -48,25 +51,29 @@ export async function openDataDirectory(path: string): Promise<void> {
     await invoke("open_data_directory", { path });
 }
 
+export function toolDataDirectory(root: string, tool: string): string {
+    return root ? `${root.replace(/[\\/]+$/, "")}\\tools\\${tool}` : "";
+}
+
 export const defaultAppSettings: AppSettings = {
-    startAtLogin: false,
-    startMinimized: false,
-    compactLauncher: false,
-    autoHideLauncher: true,
-    theme: "system",
+    startAtLogin: configDefault(declarations, "startAtLogin", "boolean"),
+    startMinimized: configDefault(declarations, "startMinimized", "boolean"),
+    compactLauncher: configDefault(declarations, "compactLauncher", "boolean"),
+    autoHideLauncher: configDefault(declarations, "autoHideLauncher", "boolean"),
+    theme: configDefault(declarations, "theme", "string") as AppSettings["theme"],
     dataRoot: "",
     pendingDataRoot: null,
-    showToolNotifications: true,
-    autoCheckUpdates: true,
-    debugLogging: false,
-    returnToLauncherOnToolClose: false,
-    releaseMemoryOnWindowClose: true,
-    launcherTimeoutMilliseconds: 2000,
-    leaderShortcut: "Ctrl+Alt+Space",
-    toolOrder: [],
+    showToolNotifications: configDefault(declarations, "showToolNotifications", "boolean"),
+    autoCheckUpdates: configDefault(declarations, "autoCheckUpdates", "boolean"),
+    debugLogging: configDefault(declarations, "debugLogging", "boolean"),
+    returnToLauncherOnToolClose: configDefault(declarations, "returnToLauncherOnToolClose", "boolean"),
+    releaseMemoryOnWindowClose: configDefault(declarations, "releaseMemoryOnWindowClose", "boolean"),
+    launcherTimeoutMilliseconds: configDefault(declarations, "launcherTimeoutMilliseconds", "number"),
+    leaderShortcut: configDefault(declarations, "leaderShortcut", "string", "shortcut"),
+    toolOrder: configDefault(declarations, "toolOrder", "stringArray"),
     toolEnabled: {},
     toolKeys: Object.fromEntries(builtins.map(tool => [tool.id, tool.defaultKey])),
-    toolGlobalShortcuts: Object.fromEntries(builtins.filter(tool => tool.shortcutSettings).map(tool => [tool.id, "None"])),
+    toolGlobalShortcuts: Object.fromEntries(builtins.filter(tool => tool.settings || tool.shortcutSettings).map(tool => [tool.id, "None"])),
 };
 
 const SETTINGS_KEY = "juju-app-settings";
@@ -88,9 +95,22 @@ export async function loadAppSettings(): Promise<AppSettings> {
     }
 }
 
-export async function saveAppSettings(settings: AppSettings): Promise<void> {
+export async function saveAppSettings(settings: AppSettings, previous?: AppSettings): Promise<void> {
     if (isTauri()) {
-        await invoke("save_app_settings", { settings });
+        if (!previous) throw new Error("缺少应用设置读取版本。");
+        const changes: Record<string, unknown> = {};
+        for (const { id, editable } of declarations) {
+            if (!editable) continue;
+            const key = id as keyof AppSettings;
+            if (JSON.stringify(settings[key]) !== JSON.stringify(previous[key])) changes[id] = settings[key];
+        }
+        for (const key of ["toolKeys", "toolGlobalShortcuts"] as const) {
+            const delta = Object.fromEntries(Object.entries(settings[key]).filter(([id, value]) => previous[key][id] !== value));
+            if (Object.keys(delta).length) changes[key] = delta;
+        }
+        await invoke("save_app_settings", {
+            changes, configRevision: settings.configRevision, shortcutsRevision: settings.shortcutsRevision,
+        });
     } else {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings, null, 2));
     }
@@ -127,12 +147,6 @@ export async function setPendingDataRoot(pending: string | null): Promise<void> 
 export async function restartForDataRoot(): Promise<boolean> {
     if (!isTauri()) throw new Error("浏览器模式无法重启应用。");
     return invoke<boolean>("restart_for_data_root");
-}
-
-export async function setStartAtLogin(enabled: boolean): Promise<void> {
-    if (!isTauri()) return;
-    if (enabled) await enable();
-    else await disable();
 }
 
 export async function hideMainWindow(): Promise<void> {

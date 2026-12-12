@@ -83,16 +83,135 @@ pub fn write_atomic_new(path: &Path, contents: &[u8]) -> io::Result<()> {
     write_atomic_at(path, contents, false)
 }
 
+/// Best-effort conditional replacement coordinated with this process's file
+/// operations. Non-cooperating external processes can still race the final
+/// check and rename; callers must not treat this as an OS-level file lock.
+pub(crate) fn write_atomic_if_unchanged(
+    path: &Path,
+    expected: Option<&[u8]>,
+    contents: &[u8],
+    limit: u64,
+) -> io::Result<()> {
+    use std::io::Write;
+    let parent = path.parent().ok_or_else(|| io::Error::other("无效文件路径"))?;
+    let temporary = parent.join(format!(".juju-{}.tmp", uuid::Uuid::new_v4()));
+    let result = operation(|| {
+        let current = read_regular_limited(path, limit)?;
+        if current.as_deref() != expected {
+            return Err(io::Error::other("配置文件已变更，请重新读取。"));
+        }
+        let mut created = false;
+        let result = (|| {
+            let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+            created = true;
+            file.write_all(contents)?;
+            file.sync_all()?;
+            drop(file);
+            if read_regular_limited(path, limit)?.as_deref() != expected {
+                return Err(io::Error::other("配置文件已变更，请重新读取。"));
+            }
+            move_config_file(&temporary, path, expected.is_some())
+        })();
+        if result.is_err() && created {
+            if let Err(error) = fs::remove_file(&temporary) {
+                if error.kind() != io::ErrorKind::NotFound {
+                    log::error!("清理配置临时文件失败 路径={}：{error}", temporary.display());
+                }
+            }
+        }
+        result
+    });
+    report("条件替换配置", path, result, Some(contents.len()))
+}
+
+fn read_regular_limited(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    read_config_bytes(open_config_file(path, limit)?.as_ref(), limit)
+}
+
+fn open_config_file(path: &Path, limit: u64) -> io::Result<Option<fs::File>> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if redirected(&metadata) || !metadata.is_file() || metadata.len() > limit {
+        return Err(io::Error::other("配置文件类型无效、路径重定向或文件过大。"));
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ};
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE);
+    }
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if redirected(&metadata) || !metadata.is_file() || metadata.len() > limit {
+        return Err(io::Error::other("配置文件类型无效、路径重定向或文件过大。"));
+    }
+    Ok(Some(file))
+}
+
+fn read_config_bytes(file: Option<&fs::File>, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    let Some(file) = file else { return Ok(None) };
+    let mut result = Vec::new();
+    file.take(limit + 1).read_to_end(&mut result)?;
+    if result.len() as u64 > limit {
+        return Err(io::Error::other("配置文件超出大小限制。"));
+    }
+    Ok(Some(result))
+}
+
+#[cfg(windows)]
+fn move_config_file(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    let from: Vec<_> = from.as_os_str().encode_wide().chain([0]).collect();
+    let to: Vec<_> = to.as_os_str().encode_wide().chain([0]).collect();
+    let flags = MOVEFILE_WRITE_THROUGH | if replace { MOVEFILE_REPLACE_EXISTING } else { 0 };
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), flags) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn move_config_file(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
+    if replace { fs::rename(from, to) } else { move_new(from, to) }
+}
+
+pub fn redirected(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_type().is_symlink() || metadata.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    metadata.file_type().is_symlink()
+}
+
+pub(crate) fn read_config_limited(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    operation(|| read_regular_limited(path, limit))
+}
+
 fn write_atomic_at(path: &Path, contents: &[u8], replace: bool) -> io::Result<()> {
+    use std::io::Write;
     let parent = path.parent().ok_or_else(|| io::Error::other("无效文件路径"))?;
     let temporary = parent.join(format!(".juju-{}.tmp", uuid::Uuid::new_v4()));
     let size = contents.len();
     let result = operation(|| {
+        let mut created = false;
         let result = (|| {
-            fs::write(&temporary, contents)?;
+            let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
+            created = true;
+            file.write_all(contents)?;
+            file.sync_all()?;
+            drop(file);
             if replace { fs::rename(&temporary, path) } else { move_new(&temporary, path) }
         })();
-        if result.is_err() {
+        if result.is_err() && created {
             if let Err(error) = fs::remove_file(&temporary) {
                 if error.kind() != io::ErrorKind::NotFound {
                     log::error!("清理临时文件失败 路径={}：{error}", temporary.display());

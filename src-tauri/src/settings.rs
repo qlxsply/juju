@@ -2,34 +2,21 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use crate::file_io as fs;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
 use tauri::{AppHandle, Manager};
+use crate::config_reconcile::Owner;
+use crate::config_store::{ConfigChange, ConfigFile};
+use crate::unified_config::UnifiedConfig;
+use serde_json::Value;
 
-const SETTINGS_FILE: &str = "config.json";
 const DATA_ROOT_POINTER: &str = "data-location.json";
 const PENDING_DATA_ROOT_POINTER: &str = "data-location.pending.json";
-
-struct CachedAppSettings {
-    root: PathBuf,
-    settings: AppSettings,
-}
-
-static APP_SETTINGS_CACHE: LazyLock<Mutex<Option<CachedAppSettings>>> =
-    LazyLock::new(|| Mutex::new(None));
-
-impl CachedAppSettings {
-    fn commit(&mut self, mut snapshot: AppSettings) -> Result<(), String> {
-        snapshot.data_root = self.root.to_string_lossy().into_owned();
-        AppSettings::save_to_path(&self.root.join(SETTINGS_FILE), &snapshot)?;
-        self.settings = AppSettings::load_from_root(&self.root)?;
-        log::debug!("缓存更新 名称=应用配置 路径={} 值={:?}", self.root.display(), self.settings);
-        Ok(())
-    }
-}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
+    pub config_revision: String,
+    pub shortcuts_revision: String,
     pub start_at_login: bool,
     pub start_minimized: bool,
     pub compact_launcher: bool,
@@ -52,7 +39,7 @@ pub struct AppSettings {
 
 #[cfg(test)]
 mod tool_order_tests {
-    use super::{AppSettings, CachedAppSettings, DATA_ROOT_POINTER, resolve_data_root, ensure_data_root};
+    use super::{AppSettings, DATA_ROOT_POINTER, UnifiedConfig, resolve_data_root, ensure_data_root};
     use std::fs;
 
     #[test]
@@ -78,6 +65,16 @@ mod tool_order_tests {
         let enabled: AppSettings = serde_json::from_str(r#"{"debugLogging":true}"#).unwrap();
         assert!(enabled.debug_logging);
         assert_eq!(serde_json::to_value(enabled).unwrap()["debugLogging"], true);
+    }
+
+    #[test]
+    fn declared_application_defaults_match_the_current_model() {
+        let declarations: serde_json::Value = serde_json::from_str(include_str!("../../src/app/config-declarations.json")).unwrap();
+        let defaults = serde_json::to_value(AppSettings::default()).unwrap();
+        for entry in declarations.as_array().unwrap().iter().filter(|entry| entry["editable"] == true) {
+            let id = entry["id"].as_str().unwrap();
+            assert_eq!(defaults.get(id), Some(&entry["default"]), "默认值不一致：{id}");
+        }
     }
 
     #[test]
@@ -130,65 +127,85 @@ mod tool_order_tests {
         let business = documents.join("算费参数.json");
         fs::write(&business, b"{\"value\":42}").unwrap();
         ensure_data_root(&root).unwrap();
-        let settings = AppSettings::load_from_root(&root).unwrap();
+        let service = UnifiedConfig::new(&root).unwrap();
+        service.initialize().unwrap();
+        let settings = AppSettings::read(&service).unwrap();
         assert_eq!(settings.theme, "system");
-        fs::write(root.join("config.json"), r#"{"theme":0}"#).unwrap();
-        assert_eq!(AppSettings::load_from_root(&root).unwrap().theme, "system");
+        let damaged = br#"{"theme":0}"#;
+        fs::write(root.join("config.json"), damaged).unwrap();
+        service.initialize().unwrap();
+        assert_eq!(AppSettings::read(&service).unwrap().theme, "system");
+        let backups: Vec<_> = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap().path())
+            .filter(|path| path.file_name().unwrap().to_string_lossy().starts_with("config.json.backup-"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read(&backups[0]).unwrap(), damaged);
         assert_eq!(fs::read(business).unwrap(), b"{\"value\":42}");
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn app_config_cache_commits_last_write() {
-        let root = std::env::temp_dir().join(format!("juju-config-cache-{}", uuid::Uuid::new_v4()));
+    fn app_settings_save_is_scoped_and_rejects_stale_or_mixed_changes() {
+        let root = std::env::temp_dir().join(format!("juju-config-save-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
-        let initial = AppSettings::load_from_root(&root).unwrap();
-        let path = root.join("config.json");
-        let mut cache = CachedAppSettings {
-            settings: initial.clone(),
-            root: root.clone(),
-        };
+        let service = UnifiedConfig::new(&root).unwrap();
+        service.initialize().unwrap();
+        let initial = AppSettings::read(&service).unwrap();
+        let shortcuts = fs::read(root.join("shortcuts.json")).unwrap();
         let mut next = initial.clone();
         next.theme = "dark".into();
-        cache.commit(next).unwrap();
-        assert_eq!(cache.settings.theme, "dark");
-        let external = br#"{"theme":"light"}"#;
-        fs::write(&path, external).unwrap();
-        assert_eq!(AppSettings::load_from_root(&root).unwrap().theme, "light");
-        assert_eq!(cache.settings.theme, "dark");
-        let mut next = cache.settings.clone();
-        next.theme = "system".into();
-        cache.commit(next).unwrap();
-        assert_eq!(cache.settings.theme, "system");
-        let saved: AppSettings = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert_eq!(saved.theme, "system");
+        AppSettings::save_to_service(&service, &initial, &next).unwrap();
+        let saved = AppSettings::read(&service).unwrap();
+        assert_eq!(saved.theme, "dark");
+        assert_eq!(fs::read(root.join("shortcuts.json")).unwrap(), shortcuts);
+        assert!(AppSettings::save_to_service(&service, &saved, &initial).is_err());
+        let mut mixed = saved.clone();
+        mixed.theme = "light".into();
+        mixed.leader_shortcut = "Ctrl+Alt+9".into();
+        assert!(AppSettings::save_to_service(&service, &saved, &mixed).is_err());
+        assert_eq!(AppSettings::read(&service).unwrap().theme, "dark");
         fs::remove_dir_all(root).unwrap();
     }
+}
+
+fn app_default<T: serde::de::DeserializeOwned>(kind: &str, id: &str) -> T {
+    static DEFAULTS: LazyLock<BTreeMap<(String, String), serde_json::Value>> = LazyLock::new(|| {
+        let generated: serde_json::Value = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/config_declarations.json")))
+            .expect("validated configuration metadata");
+        generated["app"].as_array().expect("validated app declarations").iter().map(|entry| {
+            ((entry["kind"].as_str().expect("validated declaration kind").to_string(),
+                entry["id"].as_str().expect("validated declaration ID").to_string()), entry["default"].clone())
+        }).collect()
+    });
+    serde_json::from_value(DEFAULTS.get(&(kind.to_string(), id.to_string())).unwrap_or_else(|| panic!("missing app declaration: {kind}/{id}")).clone())
+        .unwrap_or_else(|_| panic!("invalid app declaration default: {id}"))
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            start_at_login: false,
-            start_minimized: false,
-            compact_launcher: false,
-            auto_hide_launcher: true,
-            theme: "system".into(),
+            config_revision: String::new(),
+            shortcuts_revision: String::new(),
+            start_at_login: app_default("config", "startAtLogin"),
+            start_minimized: app_default("config", "startMinimized"),
+            compact_launcher: app_default("config", "compactLauncher"),
+            auto_hide_launcher: app_default("config", "autoHideLauncher"),
+            theme: app_default("config", "theme"),
             data_root: String::new(),
             pending_data_root: None,
-            show_tool_notifications: true,
-            auto_check_updates: true,
-            debug_logging: false,
-            return_to_launcher_on_tool_close: false,
-            release_memory_on_window_close: true,
-            launcher_timeout_milliseconds: 2000,
-            leader_shortcut: "Ctrl+Alt+Space".into(),
-            tool_order: Vec::new(),
+            show_tool_notifications: app_default("config", "showToolNotifications"),
+            auto_check_updates: app_default("config", "autoCheckUpdates"),
+            debug_logging: app_default("config", "debugLogging"),
+            return_to_launcher_on_tool_close: app_default("config", "returnToLauncherOnToolClose"),
+            release_memory_on_window_close: app_default("config", "releaseMemoryOnWindowClose"),
+            launcher_timeout_milliseconds: app_default("config", "launcherTimeoutMilliseconds"),
+            leader_shortcut: app_default("shortcut", "leaderShortcut"),
+            tool_order: app_default("config", "toolOrder"),
             tool_enabled: BTreeMap::new(),
             tool_keys: crate::builtin_tools::TOOLS.iter()
                 .map(|tool| (tool.id.clone(), tool.default_key.clone())).collect(),
             tool_global_shortcuts: crate::builtin_tools::TOOLS.iter()
-                .filter(|tool| tool.shortcut_settings)
+                .filter(|tool| tool.settings || tool.shortcut_settings)
                 .map(|tool| (tool.id.clone(), "None".into())).collect(),
         }
     }
@@ -200,151 +217,114 @@ impl AppSettings {
         fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
         activate_pending_data_root(&directory)?;
         let root = resolve_data_root(&directory)?;
-        let mut cache = APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")?;
         ensure_data_root(&root)?;
+        let config = UnifiedConfig::new(&root)?;
+        config.initialize()?;
+        let settings = Self::read(&config)?;
         ensure_data_root_pointer(&directory, &root)?;
-        let settings = Self::load_from_root(&root)?;
-        *cache = Some(CachedAppSettings { root, settings: settings.clone() });
+        if !app.manage(config) { return Err("配置服务已初始化。".into()); }
         Ok(settings)
     }
 
     pub fn load(app: &AppHandle) -> Result<Self, String> {
-        let mut cache = APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")?;
-        if let Some(cached) = cache.as_ref() {
-            log::debug!("缓存命中 名称=应用配置 值={:?}", serde_json::to_value(&cached.settings));
-            let mut settings = cached.settings.clone();
-            settings.pending_data_root = read_pending_data_root(&app_data_directory(app)?)?;
-            return Ok(settings);
-        }
-        let root = current_data_root(app)?;
-        ensure_data_root(&root)?;
-        let settings = Self::load_from_root(&root)?;
-        log::debug!("缓存添加 名称=应用配置 路径={} 值={:?}", root.display(), serde_json::to_value(&settings));
-        *cache = Some(CachedAppSettings { root, settings: settings.clone() });
-        let mut settings = settings;
+        let service = app.try_state::<UnifiedConfig>().ok_or("配置服务未初始化。")?;
+        let mut settings = Self::read(&service)?;
         settings.pending_data_root = read_pending_data_root(&app_data_directory(app)?)?;
         Ok(settings)
     }
 
-    /// Read the current application's own configuration without changing its cache.
-    pub fn read_for_refresh(app: &AppHandle) -> Result<Self, String> {
-        let root = PathBuf::from(Self::load(app)?.data_root);
-        ensure_data_root(&root)?;
-        let mut settings = Self::load_from_root(&root)?;
-        settings.pending_data_root = read_pending_data_root(&app_data_directory(app)?)?;
+    fn read(service: &UnifiedConfig) -> Result<Self, String> {
+        let config = service.read_all(ConfigFile::Settings)?;
+        let shortcuts = service.read_all(ConfigFile::Shortcuts)?;
+        let mut fields = config.value["app"].as_object().ok_or("应用配置结构无效。")?.clone();
+        fields.extend(shortcuts.value["app"].as_object().ok_or("应用快捷键结构无效。")?.clone());
+        for (key, file, id) in [
+            ("toolEnabled", &config, "toolEnabled"),
+            ("toolKeys", &shortcuts, "launcherKey"),
+            ("toolGlobalShortcuts", &shortcuts, "globalShortcut"),
+        ] {
+            let values: serde_json::Map<String, Value> = file.value["tools"].as_object().ok_or("工具配置结构无效。")?
+                .iter().filter_map(|(tool, namespace)| Some((tool.clone(), namespace.get(id)?.clone()))).collect();
+            fields.insert(key.into(), Value::Object(values));
+        }
+        let mut settings: Self = serde_json::from_value(Value::Object(fields)).map_err(|error| error.to_string())?;
+        settings.config_revision = config.revision;
+        settings.shortcuts_revision = shortcuts.revision;
+        settings.data_root = service.root.to_string_lossy().into_owned();
         Ok(settings)
     }
 
-    fn load_from_root(data_root: &Path) -> Result<Self, String> {
-        let path = data_root.join(SETTINGS_FILE);
-        let contents = match fs::read(&path) {
-            Ok(contents) => Some(contents),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(format!("无法读取配置 {}：{error}", path.display())),
-        };
-        let parsed = contents.as_ref().and_then(|bytes| {
-            let mut value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-            let object = value.as_object_mut()?;
-            object.remove("dataRoot");
-            object.remove("pendingDataRoot");
-            // Unregistered tool IDs are not active configuration in this version.
-            // Preserve well-typed future values where the model supports them.
-            if let Some(keys) = object.get_mut("toolKeys").and_then(serde_json::Value::as_object_mut) {
-                keys.retain(|id, value| crate::is_known_tool(id) || value.is_string());
-            }
-            if let Some(enabled) = object.get_mut("toolEnabled").and_then(serde_json::Value::as_object_mut) {
-                enabled.retain(|id, value| crate::is_known_tool(id) || value.is_boolean());
-            }
-            if let Some(shortcuts) = object.get_mut("toolGlobalShortcuts").and_then(serde_json::Value::as_object_mut) {
-                shortcuts.retain(|id, value| crate::is_known_tool(id) || value.is_string());
-            }
-            serde_json::from_value::<Self>(value).ok()
-        });
-        let mut reset = parsed.is_none();
-        let mut settings = parsed.unwrap_or_default();
-        let defaults = Self::default();
-        for (tool, key) in defaults.tool_keys {
-            settings.tool_keys.entry(tool).or_insert(key);
-        }
-        for (tool, shortcut) in defaults.tool_global_shortcuts {
-            settings
-                .tool_global_shortcuts
-                .entry(tool)
-                .or_insert(shortcut);
-        }
-        settings.data_root = data_root.to_string_lossy().into_owned();
-        if validate_app_settings(&settings).is_err() {
-            settings = Self::default();
-            settings.data_root = data_root.to_string_lossy().into_owned();
-            reset = true;
-        }
-        if reset {
-            log::warn!("初始化或重置应用配置：{}", path.display());
-            Self::save_to_path(&path, &settings)?;
-        }
-
-        Ok(settings)
+    pub fn save(app: &AppHandle, previous: &Self, settings: &Self) -> Result<(), String> {
+        let service = app.state::<UnifiedConfig>();
+        Self::save_to_service(&service, previous, settings)
     }
 
-    pub fn save(app: &AppHandle, settings: &Self) -> Result<(), String> {
-        validate_app_settings(settings)?;
-        // Ensure the cache is initialized before holding its lock for the transaction.
-        Self::load(app)?;
-        let mut cache = APP_SETTINGS_CACHE.lock().map_err(|_| "应用配置缓存不可用。")?;
-        let cached = cache.as_mut().ok_or("应用配置缓存未初始化。")?;
-        if let Err(error) = cached.commit(settings.clone()) {
-            log::error!("应用配置缓存提交失败并失效：{error}");
-            *cache = None;
-            return Err(error);
+    pub fn with_changes(
+        &self, changes: serde_json::Map<String, Value>, config_revision: String, shortcuts_revision: String,
+    ) -> Result<Self, String> {
+        let mut fields = serde_json::to_value(self).map_err(|error| error.to_string())?;
+        let declared: Value = serde_json::from_str(include_str!("../../src/app/config-declarations.json"))
+            .map_err(|error| error.to_string())?;
+        for (key, value) in changes {
+            if matches!(key.as_str(), "toolKeys" | "toolGlobalShortcuts") {
+                let existing = fields[&key].as_object_mut().ok_or("工具快捷键设置无效。")?;
+                for (tool, shortcut) in value.as_object().ok_or("工具快捷键设置无效。")? {
+                    if !existing.contains_key(tool) { return Err(format!("未声明的快捷键配置：{tool}/{key}")); }
+                    existing.insert(tool.clone(), shortcut.clone());
+                }
+            } else if declared.as_array().ok_or("应用配置声明无效。")?.iter()
+                .any(|entry| entry["id"] == key && entry["editable"] == true) {
+                fields[&key] = value;
+            } else {
+                return Err(format!("未声明或不可编辑的应用配置：{key}"));
+            }
+        }
+        let mut next: Self = serde_json::from_value(fields).map_err(|error| error.to_string())?;
+        next.config_revision = config_revision;
+        next.shortcuts_revision = shortcuts_revision;
+        Ok(next)
+    }
+
+    fn save_to_service(service: &UnifiedConfig, previous: &Self, settings: &Self) -> Result<(), String> {
+        if let Some((file, revision, changes)) = Self::prepare_save(service, previous, settings)? {
+            service.update_changes(file, &revision, &changes)?;
         }
         Ok(())
     }
 
-    fn save_to_path(path: &Path, settings: &Self) -> Result<(), String> {
-        let mut value = serde_json::to_value(settings).map_err(|error| error.to_string())?;
-        let object = value.as_object_mut().ok_or("应用配置格式无效。")?;
-        object.remove("dataRoot");
-        object.remove("pendingDataRoot");
-        let contents = serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?;
-        fs::write_atomic(path, contents).map_err(|error| error.to_string())
+    pub fn prepare_save(
+        service: &UnifiedConfig, previous: &Self, settings: &Self,
+    ) -> Result<Option<(ConfigFile, String, Vec<ConfigChange>)>, String> {
+        let before = serde_json::to_value(previous).map_err(|error| error.to_string())?;
+        let after = serde_json::to_value(settings).map_err(|error| error.to_string())?;
+        let changes = |file| service.declarations(file).iter().filter_map(|entry| {
+            let (old, new) = match &entry.owner {
+                Owner::App => (before.get(&entry.id), after.get(&entry.id)),
+                Owner::Tool(tool) => {
+                    let key = match (file, entry.id.as_str()) {
+                        (ConfigFile::Settings, "toolEnabled") => "toolEnabled",
+                        (ConfigFile::Shortcuts, "launcherKey") => "toolKeys",
+                        (ConfigFile::Shortcuts, "globalShortcut") => "toolGlobalShortcuts",
+                        _ => return None,
+                    };
+                    (before[key].get(tool), after[key].get(tool))
+                }
+            };
+            let new = new?;
+            (old != Some(new)).then(|| ConfigChange { owner: entry.owner.clone(), id: entry.id.clone(), value: new.clone() })
+        }).collect::<Vec<_>>();
+        let config = changes(ConfigFile::Settings);
+        let shortcuts = changes(ConfigFile::Shortcuts);
+        let (file, current_revision, expected_revision, changes) = match (config.is_empty(), shortcuts.is_empty()) {
+            (false, false) => return Err("请分别保存普通设置与快捷键。".into()),
+            (true, true) => return Ok(None),
+            (false, true) => (ConfigFile::Settings, &previous.config_revision, &settings.config_revision, config),
+            (true, false) => (ConfigFile::Shortcuts, &previous.shortcuts_revision, &settings.shortcuts_revision, shortcuts),
+        };
+        if current_revision != expected_revision { return Err("配置已变更，请刷新后重试。".into()); }
+        service.validate_changes(file, expected_revision, &changes)?;
+        Ok(Some((file, expected_revision.clone(), changes)))
     }
-}
-
-fn validate_app_settings(settings: &AppSettings) -> Result<(), String> {
-    if !["system", "light", "dark"].contains(&settings.theme.as_str()) {
-        return Err("主题设置无效。".into());
-    }
-    if crate::normalize_shortcut(&settings.leader_shortcut)
-        .parse::<tauri_plugin_global_shortcut::Shortcut>().is_err()
-        || settings.tool_global_shortcuts.iter().any(|(id, shortcut)| {
-            crate::is_known_tool(id) &&
-            !shortcut.trim().is_empty() && !shortcut.eq_ignore_ascii_case("none")
-                && crate::normalize_shortcut(shortcut)
-                    .parse::<tauri_plugin_global_shortcut::Shortcut>().is_err()
-        })
-    {
-        return Err("全局快捷键设置无效。".into());
-    }
-    if !(250..=30_000).contains(&settings.launcher_timeout_milliseconds) {
-        return Err("主界面超时必须在 250 到 30000 毫秒之间。".into());
-    }
-    let keys: Vec<_> = settings.tool_keys.iter()
-        .filter(|(id, _)| crate::is_known_tool(id))
-        .map(|(_, key)| key)
-        .collect();
-    if keys.iter().any(|key| {
-        let mut characters = key.chars();
-        !characters.next().is_some_and(char::is_alphanumeric) || characters.next().is_some()
-    }) || keys
-        .iter()
-        .map(|key| key.to_lowercase())
-        .collect::<std::collections::HashSet<_>>()
-        .len()
-        != keys.len()
-    {
-        return Err("各工具的单键必须是不重复的字母或数字。".into());
-    }
-    Ok(())
 }
 
 #[derive(Deserialize, Serialize)]
@@ -384,25 +364,27 @@ mod pointer_tests {
         assert_eq!(serde_json::to_value(settings).unwrap()["releaseMemoryOnWindowClose"], false);
     }
     #[test]
-    fn legacy_paths_and_unknown_fields_are_ignored_without_resetting_settings() {
+    fn legacy_config_is_backed_up_and_paths_are_derived() {
         let root = std::env::temp_dir().join(format!("juju-portable-config-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         let path = root.join("config.json");
         fs::write(&path, r#"{"theme":"dark","dataRoot":{"invalid":true},"pendingDataRoot":42,"futureOption":{"x":1},"toolKeys":{"future":42,"future-valid":"J"},"toolEnabled":{"future":false,"future-invalid":{}},"toolGlobalShortcuts":{"future":"invalid++","future-invalid":42},"toolOrder":["future"]}"#).unwrap();
-        let settings = AppSettings::load_from_root(&root).unwrap();
-        assert_eq!(settings.theme, "dark");
+        let original = fs::read(&path).unwrap();
+        let service = super::UnifiedConfig::new(&root).unwrap();
+        service.initialize().unwrap();
+        let settings = AppSettings::read(&service).unwrap();
+        assert_eq!(settings.theme, "system");
         assert_eq!(settings.data_root, root.to_string_lossy());
         assert!(settings.pending_data_root.is_none());
-        assert_eq!(settings.tool_enabled.get("future"), Some(&false));
-        assert_eq!(settings.tool_keys.get("future-valid").map(String::as_str), Some("J"));
-        assert_eq!(settings.tool_global_shortcuts.get("future").map(String::as_str), Some("invalid++"));
-        assert_eq!(settings.tool_order, ["future"]);
-        assert!(fs::read_to_string(&path).unwrap().contains("futureOption"));
-        AppSettings::save_to_path(&path, &settings).unwrap();
+        assert!(!settings.tool_enabled.contains_key("future"));
+        let backup = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap())
+            .find(|entry| entry.file_name().to_string_lossy().starts_with("config.json.backup-")).unwrap();
+        assert_eq!(fs::read(backup.path()).unwrap(), original);
         let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert!(saved.get("dataRoot").is_none());
         assert!(saved.get("pendingDataRoot").is_none());
-        assert_eq!(saved["theme"], "dark");
+        assert!(saved["app"].get("dataRoot").is_none());
+        assert!(saved["app"].get("pendingDataRoot").is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -492,8 +474,7 @@ fn stage_data_root(directory: &Path, current: &Path, pending: Option<&str>) -> R
 }
 
 pub fn set_pending_data_root(app: &AppHandle, pending: Option<&str>) -> Result<(), String> {
-    let current = PathBuf::from(AppSettings::load(app)?.data_root);
-    stage_data_root(&app_data_directory(app)?, &current, pending)
+    stage_data_root(&app_data_directory(app)?, &app.state::<UnifiedConfig>().root, pending)
 }
 
 fn activate_pending_data_root(directory: &Path) -> Result<(), String> {
@@ -502,6 +483,7 @@ fn activate_pending_data_root(directory: &Path) -> Result<(), String> {
     let target = PathBuf::from(pending);
     validate_pending_data_root(&target, &current)?;
     ensure_data_root(&target)?;
+    UnifiedConfig::new(&target)?.initialize()?;
     write_data_root_pointer(&directory.join(DATA_ROOT_POINTER), &target)?;
     fs::remove_file(directory.join(PENDING_DATA_ROOT_POINTER))
         .map_err(|error| format!("数据目录已切换，但无法清理待切换文件：{error}"))?;
@@ -513,10 +495,6 @@ pub fn app_data_directory(app: &AppHandle) -> Result<PathBuf, String> {
         .local_data_dir()
         .map(|path| path.join("juju"))
         .map_err(|error| format!("无法定位应用数据目录：{error}"))
-}
-
-fn current_data_root(app: &AppHandle) -> Result<PathBuf, String> {
-    resolve_data_root(&app_data_directory(app)?)
 }
 
 fn resolve_data_root(app_data: &Path) -> Result<PathBuf, String> {
@@ -540,7 +518,7 @@ fn validate_pending_data_root(target: &Path, source: &Path) -> Result<(), String
         return Err("数据目录必须是绝对路径。".into());
     }
     if let Ok(metadata) = fs::symlink_metadata(target) {
-        if metadata.file_type().is_symlink() {
+        if fs::redirected(&metadata) {
             return Err("数据目录不能是符号链接或联接目录。".into());
         }
     }
@@ -552,7 +530,7 @@ fn validate_pending_data_root(target: &Path, source: &Path) -> Result<(), String
     }
     if fs::exists(&target) {
         let metadata = fs::symlink_metadata(&target).map_err(|error| error.to_string())?;
-        if metadata.file_type().is_symlink() {
+        if fs::redirected(&metadata) {
             return Err("数据目录不能是符号链接或联接目录。".into());
         }
         let marker = target.join("juju.json");
@@ -603,8 +581,8 @@ fn ensure_data_root(root: &Path) -> Result<(), String> {
     }
     fs::create_dir_all(root).map_err(|error| error.to_string())?;
     let metadata = fs::symlink_metadata(root).map_err(|error| error.to_string())?;
-    if metadata.file_type().is_symlink() {
-        return Err("数据目录不能是符号链接。".into());
+    if fs::redirected(&metadata) {
+        return Err("数据目录不能是符号链接或联接目录。".into());
     }
     let marker_path = root.join("juju.json");
     let marker = match fs::read(&marker_path) {

@@ -1,5 +1,6 @@
 import { lazy, type ComponentType } from "react";
 import type { ToolSettingsProps } from "../sdk/settings";
+import type { ConfigDeclaration } from "../sdk/config";
 
 interface BuiltinWindow {
     ready?: string[];
@@ -20,6 +21,7 @@ interface BuiltinManifest {
 }
 
 const declarations = import.meta.glob<BuiltinManifest>("./*/manifest.json", { eager: true, import: "default" });
+const configDeclarations = import.meta.glob<ConfigDeclaration[]>("./*/config-declarations.json", { eager: true, import: "default" });
 const entries = import.meta.glob<{ default: ComponentType<{ view: string }> }>("./*/ui.tsx");
 const settingsEntries = import.meta.glob<{ default: ComponentType<ToolSettingsProps> }>("./*/settings.tsx");
 const settingsData = import.meta.glob<{ settingsCache: { refresh: () => Promise<void> } }>("./*/settings-data.ts");
@@ -38,7 +40,8 @@ export const builtins = Object.values(declarations).map(manifest => {
         settings().then(module => { resolvedSettings = module.default; }),
         data ? data().then(module => module.settingsCache.refresh()) : Promise.resolve(),
     ]).then(() => undefined));
-    return { ...manifest, icon: icons[iconPath], View: lazy(entry), Settings: settings && lazy(settings),
+    const config = configDeclarations[`./${manifest.id}/config-declarations.json`] ?? [];
+    return { ...manifest, config, icon: icons[iconPath], View: lazy(entry), Settings: settings && lazy(settings),
         loadSettings, resolvedSettings: () => resolvedSettings };
 });
 

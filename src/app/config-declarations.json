@@ -1,0 +1,17 @@
+[
+  { "id": "startAtLogin", "name": "开机自动启动", "kind": "config", "valueType": "boolean", "editable": true, "default": false },
+  { "id": "startMinimized", "name": "启动时仅显示托盘图标", "kind": "config", "valueType": "boolean", "editable": true, "default": false },
+  { "id": "compactLauncher", "name": "紧凑启动器", "kind": "config", "valueType": "boolean", "editable": true, "default": false },
+  { "id": "autoHideLauncher", "name": "自动隐藏启动器", "kind": "config", "valueType": "boolean", "editable": true, "default": true },
+  { "id": "theme", "name": "主题", "kind": "config", "valueType": "string", "choices": ["system", "light", "dark"], "editable": true, "default": "system" },
+  { "id": "showToolNotifications", "name": "显示工具状态提示", "kind": "config", "valueType": "boolean", "editable": true, "default": true },
+  { "id": "autoCheckUpdates", "name": "自动检测新版本", "kind": "config", "valueType": "boolean", "editable": true, "default": true },
+  { "id": "debugLogging", "name": "开启调试日志", "kind": "config", "valueType": "boolean", "editable": true, "default": false },
+  { "id": "returnToLauncherOnToolClose", "name": "工具关闭后重新显示入口", "kind": "config", "valueType": "boolean", "editable": true, "default": false },
+  { "id": "releaseMemoryOnWindowClose", "name": "关闭窗口时释放内存", "kind": "config", "valueType": "boolean", "editable": true, "default": true },
+  { "id": "launcherTimeoutMilliseconds", "name": "主界面组合键超时", "kind": "config", "valueType": "integer", "min": 250, "max": 30000, "editable": true, "default": 2000 },
+  { "id": "toolOrder", "name": "工具顺序", "kind": "config", "valueType": "stringArray", "editable": true, "default": [] },
+  { "id": "leaderShortcut", "name": "显示 / 隐藏主界面", "kind": "shortcut", "scope": "global", "editable": true, "default": "Ctrl+Alt+Space" },
+  { "id": "hideLauncher", "name": "隐藏主界面", "kind": "shortcut", "scope": "launcher", "editable": false, "default": "Escape" },
+  { "id": "closeSettings", "name": "关闭设置", "kind": "shortcut", "scope": "window", "contexts": ["settings"], "editable": false, "default": "Escape" }
+]

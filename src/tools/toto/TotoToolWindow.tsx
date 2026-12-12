@@ -20,6 +20,8 @@ import { totoCurrentWallTime, totoPickerValueToWallTime, totoReminderFromPlan, t
 import type { TotoItem, TotoQuickPreview, TotoToolSettings } from "./model";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
 import { toolCloseCoordinator } from "../../services/tool-close";
+import { findShortcutConflicts, matchesShortcut, shortcutIsEnabled } from "../../sdk/shortcuts";
+import { totoFixedClose, totoShortcuts } from "./model";
 import { useTimeContext } from "../../components/date-time/time-context";
 import { closeCurrentToolWindow, openSettingsWindow } from "../../services/desktop";
 import {
@@ -107,8 +109,10 @@ export function TotoToolWindow() {
         if (!isTauri()) return;
         let active = true;
         let unlisten: (() => void) | undefined;
-        void listen<TotoToolSettings>("toto:settings-changed", ({ payload }) => {
-            setToolSettings({ ...defaultTotoToolSettings, ...payload });
+        void listen("toto:settings-file-changed", () => {
+            void loadTotoSettings()
+                .then(loaded => { if (active) setToolSettings(loaded); })
+                .catch((reason: unknown) => { if (active) setError(`读取 ToTo 设置失败：${String(reason)}`); });
         }).then((stop) => { if (active) unlisten = stop; else stop(); });
         return () => { active = false; unlisten?.(); };
     }, []);
@@ -299,9 +303,10 @@ export function TotoToolWindow() {
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.defaultPrevented || (event.key === "Escape" && event.target instanceof Element && event.target.closest('[role="dialog"]'))) return;
+            const closeKey = matchesShortcut(totoFixedClose.value, event);
+            if (event.defaultPrevented || (closeKey && event.target instanceof Element && event.target.closest('[role="dialog"]'))) return;
             if (mode) {
-                if (event.key === "Escape") {
+                if (closeKey) {
                     event.preventDefault();
                     setMode(null);
                     return;
@@ -320,10 +325,13 @@ export function TotoToolWindow() {
                 }
                 return;
             }
-            if (event.key === "Escape") { void close(); return; }
-            const shortcut = Object.entries(toolSettings).find(([key, value]) =>
-                key.startsWith("shortcut_") && shortcutMatches(String(value), event),
-            )?.[0];
+            const entries = totoShortcuts(toolSettings).filter(entry => entry.contexts.includes("main"));
+            const conflicts = findShortcutConflicts(entries);
+            if (closeKey) {
+                if (shortcutIsEnabled(conflicts, totoFixedClose.id)) void close();
+                return;
+            }
+            const shortcut = entries.find(({ id, value }) => shortcutIsEnabled(conflicts, id) && matchesShortcut(value, event))?.id;
             if (!shortcut || event.repeat) return;
             event.preventDefault();
             if (shortcut === "shortcut_add") openAdd();
@@ -426,14 +434,4 @@ export function TotoToolWindow() {
             </JuDialog>
         </div>
     );
-}
-function shortcutMatches(value: string, event: KeyboardEvent): boolean {
-    if (!value || value === "None") return false;
-    const parts = value.toLowerCase().split("+").map((part) => part.trim());
-    const key = parts.pop();
-    if (!key || event.key.toLowerCase() !== key.toLowerCase()) return false;
-    return parts.includes("alt") === event.altKey
-        && parts.includes("ctrl") === event.ctrlKey
-        && parts.includes("shift") === event.shiftKey
-        && parts.includes("win") === event.metaKey;
 }

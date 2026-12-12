@@ -5,6 +5,49 @@
     "order": 10,
     "icon": "../../assets/icons/json/64x64.png",
     "settings": true,
+    "shortcutContexts": { "main": ["main", "editor", "list", "compare"] },
+    "shortcutSources": [{
+        "defaults": {
+            "Save": "Alt+S", "Format": "Alt+F",
+            "FoldAll": "Alt+Q", "UnfoldAll": "Alt+W",
+            "New": "Alt+A", "UnfoldLevel": "Alt+E",
+            "CopyText": "Ctrl+C", "CopyMinified": "Ctrl+Shift+C",
+            "CopyFile": "Ctrl+Alt+Shift+C", "EnterDiff": "Alt+D",
+            "ExitDiff": "Escape", "Rename": "Alt+R",
+            "Delete": "Delete"
+        },
+        "labels": {
+            "Save": "保存", "Format": "格式化", "FoldAll": "折叠",
+            "UnfoldAll": "展开", "New": "新建", "UnfoldLevel": "逐层展开",
+            "CopyText": "复制文本", "CopyMinified": "复制压缩文本",
+            "CopyFile": "复制文件", "EnterDiff": "进入对比",
+            "ExitDiff": "退出对比", "Rename": "重命名", "Delete": "删除"
+        },
+        "contexts": {
+            "Save": ["editor", "list"], "Format": ["editor", "list"],
+            "FoldAll": ["editor", "list"], "UnfoldAll": ["editor", "list"],
+            "New": ["editor", "list"], "UnfoldLevel": ["editor", "list"],
+            "CopyText": ["editor"], "CopyMinified": ["editor", "list"],
+            "CopyFile": ["editor", "list"], "EnterDiff": ["editor", "list", "compare"],
+            "ExitDiff": ["compare"], "Rename": ["list"], "Delete": ["list"]
+        },
+        "readOnly": ["ExitDiff"],
+        "fixedDeclarations": {
+            "F5": { "id": "fixedRefresh", "name": "刷新文档列表", "contexts": ["main", "editor", "list"] },
+            "Escape": { "id": "fixedClose", "name": "关闭窗口", "contexts": ["main", "editor", "list"] },
+            "Ctrl+Z": { "id": "editorUndo", "name": "撤销", "contexts": ["editor"], "monaco": true },
+            "Ctrl+Y": { "id": "editorRedo", "name": "重做", "contexts": ["editor"], "monaco": true },
+            "Ctrl+Shift+Z": { "id": "editorRedoAlternate", "name": "重做（备用）", "contexts": ["editor"], "monaco": true },
+            "Ctrl+X": { "id": "editorCut", "name": "剪切", "contexts": ["editor"], "monaco": true },
+            "Ctrl+V": { "id": "editorPaste", "name": "粘贴", "contexts": ["editor"], "monaco": true },
+            "Ctrl+A": { "id": "editorSelectAll", "name": "全选", "contexts": ["editor"], "monaco": true },
+            "Ctrl+F": { "id": "editorFind", "name": "查找", "contexts": ["editor"], "monaco": true },
+            "Ctrl+H": { "id": "editorReplace", "name": "替换", "contexts": ["editor"], "monaco": true },
+            "F3": { "id": "editorFindNext", "name": "查找下一个", "contexts": ["editor"], "monaco": true },
+            "Shift+F3": { "id": "editorFindPrevious", "name": "查找上一个", "contexts": ["editor"], "monaco": true },
+            "Ctrl+Space": { "id": "editorSuggest", "name": "触发建议", "contexts": ["editor"], "monaco": true }
+        }
+    }],
     "windows": {
         "main": {
             "title": "JSON 格式化",

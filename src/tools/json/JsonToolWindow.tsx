@@ -26,17 +26,21 @@ import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import Editor, { DiffEditor, loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import "monaco-editor/editor/contrib/folding/browser/folding.js";
+import "monaco-editor/editor/contrib/find/browser/findController.js";
+import "monaco-editor/editor/contrib/suggest/browser/suggestController.js";
 import "monaco-editor/language/json/monaco.contribution.js";
 import "./monaco";
 import jsonIcon from "../../assets/icons/json/64x64.png";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
 import { JuButton, JuIconButton, JuTooltip } from "../../components/ju";
 import { toolCloseCoordinator } from "../../services/tool-close";
+import { matchesShortcut, shortcutIsEnabled } from "../../sdk/shortcuts";
 import { useThemeStore } from "../../design-system/theme-store";
 import { closeCurrentToolWindow, openSettingsWindow } from "../../services/desktop";
 import type { ImportedText } from "../../sdk/ui";
 import type { JsonDocument, JsonDocumentSnapshot } from "./documents";
-import { defaults, type JsonCommand } from "./preferences";
+import { closeShortcut, defaults, jsonShortcutConflicts, refreshShortcut, type JsonCommand } from "./preferences";
+import { blockEditorShortcut, monacoShortcuts } from "./editor-shortcuts";
 import {
     chooseJsonImportFiles,
     copyJsonDocumentFile,
@@ -80,7 +84,6 @@ export function JsonToolWindow() {
     const [maximized, setMaximized] = useState(false);
     const saveTimer = useRef<number | undefined>(undefined);
     const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
-    const [editor, setEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
     const saving = useRef<Promise<boolean> | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
     const renameSession = useRef(0);
@@ -91,13 +94,17 @@ export function JsonToolWindow() {
     const selectionRequest = useRef(0);
     const compareRequest = useRef(0);
     const navigationTarget = useRef<string | null>(null);
-    const commandRef = useRef<(command: string) => void>(() => {});
     const dragCleanup = useRef<(() => void) | null>(null);
     const suppressDragClick = useRef(false);
     const shortcutMap = jsonSettings.shortcuts;
-    const shortcutLabel = (command: string) => {
+    const shortcutConflicts = useMemo(() => ({
+        editor: jsonShortcutConflicts(shortcutMap, "editor"),
+        list: jsonShortcutConflicts(shortcutMap, "list"),
+        compare: jsonShortcutConflicts(shortcutMap, "compare"),
+    }), [shortcutMap]);
+    const shortcutLabel = (command: string, context: keyof typeof shortcutConflicts = compareMode ? "compare" : "list") => {
         const shortcut = shortcutMap[command as JsonCommand];
-        return shortcut && !/^(none|f5|escape|esc)$/i.test(shortcut.trim()) ? shortcut : "";
+        return shortcut && shortcutIsEnabled(shortcutConflicts[context], command) ? shortcut : "";
     };
     const tooltip = (child: ReactElement, label: string, command?: string, side: "top" | "bottom" = "top") => {
         const shortcut = command ? shortcutLabel(command) : "";
@@ -480,10 +487,8 @@ export function JsonToolWindow() {
 
     const onEditorMount = (editor: monaco.editor.IStandaloneCodeEditor, api: typeof monaco) => {
         editorRef.current = editor;
-        setEditor(editor);
         editor.onDidDispose(() => {
             if (editorRef.current === editor) editorRef.current = null;
-            setEditor(previous => previous === editor ? null : previous);
         });
         editor.onDidChangeCursorPosition(({ position }) => setCursor({
             line: position.lineNumber,
@@ -503,23 +508,6 @@ export function JsonToolWindow() {
         });
     };
 
-    useEffect(() => {
-        if (!editor) return;
-        const actions: monaco.IDisposable[] = [];
-        for (const command of editorCommands) {
-            const shortcut = shortcutMap[command];
-            const binding = !/^(none|f5|escape|esc)$/i.test(shortcut.trim()) ? toMonacoKeybinding(shortcut, monaco) : undefined;
-            if (binding === undefined) continue;
-            actions.push(editor.addAction({
-                id: `juju.json.${command}`,
-                label: command,
-                keybindings: [binding],
-                run: () => commandRef.current(command),
-            }));
-        }
-        return () => actions.forEach(action => action.dispose());
-    }, [editor, shortcutMap]);
-
     const onDocumentListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
         if (event.target instanceof HTMLInputElement) return;
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -538,8 +526,9 @@ export function JsonToolWindow() {
             void selectDocument(current.document);
             return;
         }
+        if (compareMode) return;
         for (const command of ["New", "Save", "Format", "CopyMinified", "CopyFile", "FoldAll", "UnfoldAll", "UnfoldLevel", "EnterDiff", "Rename", "Delete"]) {
-            if (matchesShortcut(shortcutLabel(command), event)) {
+            if (matchesShortcut(shortcutLabel(command), event.nativeEvent)) {
                 event.preventDefault();
                 runCommand(command);
                 return;
@@ -676,7 +665,6 @@ export function JsonToolWindow() {
         }
     };
 
-    useEffect(() => { commandRef.current = runCommand; });
 
     const startDocumentDrag = (event: React.MouseEvent, sourceId: string) => {
         if (event.button !== 0 || compareMode || renameId) return;
@@ -760,14 +748,17 @@ export function JsonToolWindow() {
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
-            const unmodified = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-            if (unmodified && event.key === "F5") {
+            const target = event.target;
+            const context = compareMode ? "compare" : target instanceof Element && target.closest(".monaco-editor") ? "editor" : "list";
+            const conflicts = shortcutConflicts[context];
+            if (matchesShortcut(refreshShortcut.value, event)) {
                 event.preventDefault();
                 event.stopPropagation();
-                if (!compareMode) void refreshList();
-            } else if (unmodified && event.key === "Escape") {
+                if (!compareMode && shortcutIsEnabled(conflicts, refreshShortcut.id)) void refreshList();
+            } else if (matchesShortcut(compareMode ? shortcutMap.ExitDiff : closeShortcut.value, event)) {
                 event.preventDefault();
                 event.stopPropagation();
+                if (!shortcutIsEnabled(conflicts, compareMode ? "ExitDiff" : closeShortcut.id)) return;
                 if (renameId) {
                     cancelRename();
                     listRef.current?.focus();
@@ -777,7 +768,6 @@ export function JsonToolWindow() {
                     void close();
                 }
             } else {
-                const target = event.target;
                 if (compareMode) {
                     if (matchesShortcut(shortcutLabel("EnterDiff"), event)) {
                         event.preventDefault();
@@ -787,7 +777,7 @@ export function JsonToolWindow() {
                     }
                     if (!(target instanceof Element) || !target.closest("input, textarea:not(.inputarea), select")) {
                         for (const command of ["New", "Save", "Format", "CopyText", "CopyMinified", "CopyFile", "FoldAll", "UnfoldAll", "UnfoldLevel", "Rename", "Delete"]) {
-                            if (!matchesShortcut(shortcutLabel(command), event)) continue;
+                            if (!matchesShortcut(shortcutMap[command as JsonCommand], event)) continue;
                             event.preventDefault();
                             event.stopPropagation();
                             return;
@@ -848,7 +838,7 @@ export function JsonToolWindow() {
                     {tooltip(<JuButton variant="outline" onClick={() => void downloadCurrent()}><Download size={15} /> 复制文件</JuButton>, "复制文件", "CopyFile", "bottom")}
                     {tooltip(<JuButton variant="outline" onClick={() => { setCompareMode(true); setDiff(null); }}><Columns2 size={15} /> 文本对比</JuButton>, "文本对比", "EnterDiff", "bottom")}
                     <JuButton variant="outline" onClick={() => void openSettingsWindow("json")}><Settings2 size={15} /> 设置</JuButton>
-                    <JuTooltip content="F5" side="bottom"><JuButton variant="outline" onClick={() => void refreshList()}><RefreshCw size={15} /> 刷新</JuButton></JuTooltip>
+                    <JuTooltip content={refreshShortcut.value} side="bottom"><JuButton variant="outline" onClick={() => void refreshList()}><RefreshCw size={15} /> 刷新</JuButton></JuTooltip>
                     </>}
                     <JuTooltip content={maximized ? "恢复窗口" : "最大化"} side="bottom">
                         <JuIconButton label={maximized ? "恢复窗口" : "最大化"} disabled={!isTauri()} onClick={() => void toggleMaximized()}>
@@ -895,7 +885,16 @@ export function JsonToolWindow() {
                         {tooltip(<JuIconButton label="删除文档" disabled={compareMode || !current} onClick={() => void remove()}><Trash2 size={15} /></JuIconButton>, "删除文档", "Delete")}
                     </div>
                 </aside>
-                    <main className="json-editor-area">
+                    <main className="json-editor-area" onKeyDownCapture={event => {
+                        if (event.defaultPrevented || !(event.target instanceof Element) || !event.target.closest(".monaco-editor")) return;
+                         const command = !compareMode && editorCommands.find(id => matchesShortcut(shortcutLabel(id, "editor"), event.nativeEvent));
+                         const allowed = monacoShortcuts.filter(item => shortcutIsEnabled(shortcutConflicts[compareMode ? "compare" : "editor"], item.id)).map(item => item.value);
+                         if (command || blockEditorShortcut(event.nativeEvent, [], allowed)) {
+                             event.preventDefault();
+                             event.stopPropagation();
+                             if (command) runCommand(command);
+                        }
+                    }}>
                     {error && (
                         <div role="alert" className="json-error">
                             <span>{error}</span>
@@ -1001,52 +1000,4 @@ function projectJsonForDiff(source: string): string {
     } catch {
         return source;
     }
-}
-
-function toMonacoKeybinding(shortcut: string, api: typeof monaco): number | undefined {
-    const keyNames: Record<string, string> = {
-        escape: "Escape",
-        delete: "Delete",
-        backspace: "Backspace",
-        enter: "Enter",
-        space: "Space",
-        tab: "Tab",
-        up: "UpArrow",
-        down: "DownArrow",
-        left: "LeftArrow",
-        right: "RightArrow",
-        home: "Home",
-        end: "End",
-        pageup: "PageUp",
-        pagedown: "PageDown",
-        insert: "Insert",
-    };
-    const normalized = shortcut.trim().replace(/\s*\+\s*/g, "+");
-    const strokes = normalized.split(/\s+/).filter(Boolean).map((stroke) => {
-        const parts = stroke.split("+").map((part) => part.trim());
-        const key = parts.pop()?.toLowerCase() ?? "";
-        const keyName = keyNames[key] ?? (key.length === 1 && /[a-z]/.test(key) ? `Key${key.toUpperCase()}` : key.length === 1 && /\d/.test(key) ? `Digit${key}` : key);
-        const keyCode = (api.KeyCode as unknown as Record<string, number>)[keyName];
-        if (keyCode === undefined) return undefined;
-        let modifiers = 0;
-        if (parts.some((part) => part.toLowerCase() === "ctrl" || part.toLowerCase() === "control")) modifiers |= api.KeyMod.CtrlCmd;
-        if (parts.some((part) => part.toLowerCase() === "alt")) modifiers |= api.KeyMod.Alt;
-        if (parts.some((part) => part.toLowerCase() === "shift")) modifiers |= api.KeyMod.Shift;
-        return modifiers | keyCode;
-    });
-    if (!strokes.length || strokes.some((stroke) => stroke === undefined) || strokes.length > 2) return undefined;
-    return strokes.length === 1 ? strokes[0] : api.KeyMod.chord(strokes[0]!, strokes[1]!);
-}
-
-function matchesShortcut(
-    shortcut: string,
-    event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">,
-): boolean {
-    if (!shortcut) return false;
-    const parts = shortcut.replace(/\s*\+\s*/g, "+").split("+").map((part) => part.trim().toLowerCase());
-    const key = parts.at(-1);
-    if (!key || event.key.toLowerCase() !== key.toLowerCase()) return false;
-    return parts.includes("ctrl") === (event.ctrlKey || event.metaKey)
-        && parts.includes("alt") === event.altKey
-        && parts.includes("shift") === event.shiftKey;
 }

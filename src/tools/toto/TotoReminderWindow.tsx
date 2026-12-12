@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { matchesShortcut } from "../../sdk/shortcuts";
+import { totoFixedClose } from "./model";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -92,7 +94,7 @@ export function TotoReminderWindow() {
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") {
+            if (matchesShortcut(totoFixedClose.value, event)) {
                 event.preventDefault();
                 void resolve(false);
             }

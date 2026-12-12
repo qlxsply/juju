@@ -1344,6 +1344,7 @@ h1 {
 .showcase-focus-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .showcase-focus-actions a { color: var(--primary); border-radius: var(--radius-control); }
 .ju-validation-indicator:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-outline-offset); border-radius: 3px; }
+.ju-dialog-title-row { display: flex; align-items: center; gap: 6px; }
 .ju-field-heading:has(.ju-validation-indicator.is-hidden-label) { position: absolute; z-index: 1; right: 4px; top: 0; transform: translateY(-100%); }
 .ju-validation-popover {
     z-index: var(--z-popover);

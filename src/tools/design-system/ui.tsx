@@ -3,6 +3,8 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Temporal } from "@js-temporal/polyfill";
 import { Ellipsis, Palette, Plus, Save } from "lucide-react";
 import { useWindowEscape } from "../../hooks/useWindowEscape";
+import declarations from "./config-declarations.json";
+import { configDefault } from "../../sdk/config-defaults";
 import {
     JuBadge,
     JuButton,
@@ -97,7 +99,8 @@ function parseDemoWallTime(input: string, timeZone: string, locale: string): str
 }
 
 export default function DesignSystemShowcase() {
-    useWindowEscape(() => { void closeCurrentToolWindow().catch((error: unknown) => console.error("无法关闭设计系统工作台：", error)); });
+    useWindowEscape(() => { void closeCurrentToolWindow().catch((error: unknown) => console.error("无法关闭设计系统工作台：", error)); },
+        configDefault(declarations, "closeShowcase", "string", "shortcut"));
     const [showToast, setShowToast] = useState(false);
     const [menuAction, setMenuAction] = useState("");
     const [category, setCategory] = useState("general");

@@ -1,0 +1,6 @@
+[
+  { "id": "default_remind_minutes", "name": "默认提前提醒分钟", "kind": "config", "valueType": "string", "format": "unsignedInteger", "editable": true, "default": "5" },
+  { "id": "daily_review_start_time", "name": "开始盘点", "kind": "config", "valueType": "string", "format": "optionalClockTime", "editable": true, "default": "" },
+  { "id": "daily_review_end_time", "name": "结束盘点", "kind": "config", "valueType": "string", "format": "optionalClockTime", "editable": true, "default": "" },
+  { "id": "daily_review_workdays", "name": "仅工作日提醒", "kind": "config", "valueType": "string", "choices": ["0", "1"], "editable": true, "default": "0" }
+]

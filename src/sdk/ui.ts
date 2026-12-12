@@ -1,6 +1,7 @@
 import { invoke } from "../services/invoke";
 import { invoke as invokePrivate } from "@tauri-apps/api/core";
 import type { DocumentSnapshot } from "./background";
+import type { ConfigFile, ConfigSnapshot } from "./config";
 
 export interface ToolFileEntry {
     name: string;
@@ -35,6 +36,9 @@ export function toolClient(tool: string) {
         readDocument: (name: string) => invoke<DocumentSnapshot>("read_tool_document", { tool, name }),
         writeDocument: (name: string, text: string, revision: string | null) =>
             invoke<string>("write_tool_document", { tool, name, text, revision }),
+        readConfig: (file: ConfigFile) => invokePrivate<ConfigSnapshot>("read_tool_config", { tool, file }),
+        updateConfig: (file: ConfigFile, revision: string, changes: Record<string, unknown>) =>
+            invokePrivate<void>("update_tool_config", { tool, file, revision, changes }),
         listFiles: (folder: string) => invoke<ToolFileEntry[]>("list_tool_files", { tool, folder }),
         moveFile: (from: string, to: string) => invoke<void>("move_tool_file", { tool, from, to }),
         chooseImports: (extension: string, title: string) =>
@@ -46,4 +50,21 @@ export function toolClient(tool: string) {
             invokePrivate<void>("open_builtin_window", { tool, window, key, data }),
         readWindowData: <T>(instance: string) => invokePrivate<T | null>("read_builtin_window_data", { instance }),
     };
+}
+
+/** A settings interaction edits one category and uses the revision it read. */
+export async function saveToolConfig(
+    client: ReturnType<typeof toolClient>,
+    config: ConfigSnapshot,
+    shortcuts: ConfigSnapshot,
+    ordinaryValues: Record<string, unknown>,
+    shortcutValues: Record<string, unknown>,
+) {
+    const delta = (snapshot: ConfigSnapshot, values: Record<string, unknown>) =>
+        Object.fromEntries(Object.entries(values).filter(([id, value]) => snapshot.values[id] !== value));
+    const ordinary = delta(config, ordinaryValues);
+    const keys = delta(shortcuts, shortcutValues);
+    if (Object.keys(ordinary).length && Object.keys(keys).length) throw new Error("请分别保存普通设置与快捷键。");
+    if (Object.keys(ordinary).length) await client.updateConfig("settings", config.revision, ordinary);
+    if (Object.keys(keys).length) await client.updateConfig("shortcuts", shortcuts.revision, keys);
 }

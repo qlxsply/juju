@@ -65,8 +65,9 @@ ToTo 数据保存在当前业务数据根目录的 `tools/toto/`，主要包括�
 
 ```text
 tools/toto/
-├── settings.json          # ToTo 工具设置
 └── state.json             # 活动事项、按月归档的历史和当天盘点状态
 ```
+
+普通设置与快捷键分别保存在业务根目录的 `config.json` 和 `shortcuts.json` 的 `tools.toto` 命名空间。旧 `tools/toto/settings.json` 保留原样，不参与读取或迁移。
 
 默认业务根目录是 `%LOCALAPPDATA%\juju\data`，可在应用设置中更改。数据为明文 JSON；请在 JuJu 正常退出后备份整个业务根目录。结束事项时，活动记录和对应的月度历史在同一次写入中提交。更换业务根目录不会自动复制文件。

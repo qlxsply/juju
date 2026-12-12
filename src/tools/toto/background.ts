@@ -23,7 +23,6 @@ const displayed = new Set<string>();
 const reviewShown = new Set<string>();
 const retryAt = new Map<string, number>();
 let lastItems = "";
-let lastSettings = "";
 
 function read() {
     const snapshot = host.read(stateFile);
@@ -43,8 +42,7 @@ function write(records: Records, revision: string | null) {
 }
 
 function settings() {
-    const { text } = host.read("settings.json");
-    return normalizeSettings(text === null ? {} : JSON.parse(text));
+    return normalizeSettings(host.readConfig("settings").values);
 }
 
 function ordered(items: TotoItem[]) {
@@ -249,11 +247,6 @@ function synchronize() {
         lastItems = items;
         host.emit("items-changed");
         host.emit("reminder-changed");
-    }
-    const settingsKey = JSON.stringify(config);
-    if (settingsKey !== lastSettings) {
-        lastSettings = settingsKey;
-        host.emit("settings-changed", config);
     }
     for (const id of retryAt.keys()) {
         if (!deliveries.some(delivery => delivery.id === id)) retryAt.delete(id);

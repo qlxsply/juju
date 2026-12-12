@@ -1,5 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { toolClient } from "../../sdk/ui";
+import { saveToolConfig, toolClient } from "../../sdk/ui";
 import { JsonDocuments, type DocumentFiles } from "./documents";
 import manifest from "./manifest.json";
 import { normalizeJsonSettings, type JsonSettings } from "./preferences";
@@ -38,20 +38,31 @@ export const copyJsonDocumentFile = (name: string) => native.copyFile(`documents
 export const JSON_WINDOW_WIDTH = manifest.windows.main.width;
 export const JSON_WINDOW_HEIGHT = manifest.windows.main.height;
 
-const settingsFile = "settings.json";
+const settingsFile = "browser-settings-v1";
 export const settingsChangedEvent = `${manifest.id}:settings-file-changed`;
 
+async function readNativeSettings() {
+    const [config, shortcuts] = await Promise.all([native.readConfig("settings"), native.readConfig("shortcuts")]);
+    return { config, shortcuts, settings: normalizeJsonSettings({ ...config.values, shortcuts: shortcuts.values }, true) };
+}
 export async function loadJsonSettings() {
-    const { text } = await files.readDocument(settingsFile);
-    return normalizeJsonSettings(JSON.parse(text ?? "{}"));
+    if (isTauri()) return (await readNativeSettings()).settings;
+    return normalizeJsonSettings(JSON.parse((await browser.readDocument(settingsFile)).text ?? "{}"));
 }
 
 let settingsQueue: Promise<unknown> = Promise.resolve();
 export function changeJsonSettings(update: (value: JsonSettings) => JsonSettings) {
     const commit = settingsQueue.then(async () => {
-        const previous = await files.readDocument(settingsFile);
+        if (isTauri()) {
+            const previous = await readNativeSettings();
+            const next = normalizeJsonSettings(update(previous.settings), true);
+            const { shortcuts, ...ordinary } = next;
+            await saveToolConfig(native, previous.config, previous.shortcuts, ordinary, shortcuts);
+            return next;
+        }
+        const previous = await browser.readDocument(settingsFile);
         const next = normalizeJsonSettings(update(normalizeJsonSettings(JSON.parse(previous.text ?? "{}"))));
-        await files.writeDocument(settingsFile, `${JSON.stringify(next, null, 2)}\n`, previous.revision);
+        await browser.writeDocument(settingsFile, JSON.stringify(next), previous.revision);
         return next;
     });
     settingsQueue = commit.catch(() => undefined);

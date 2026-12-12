@@ -15,6 +15,9 @@ import { useThemeStore } from "./design-system/theme-store";
 import { TimeContextProvider } from "./components/date-time/time-context-provider";
 import { SettingsPage as ReferenceSettingsPage } from "./components/shell/SettingsPage";
 import { useWindowDrag } from "./hooks/useWindowDrag";
+import appDeclarations from "./app/config-declarations.json";
+import { configDefault } from "./sdk/config-defaults";
+import { matchesShortcut } from "./sdk/shortcuts";
 import type { ReactNode } from "react";
 import {
     chooseDataRoot,
@@ -25,7 +28,6 @@ import {
     closeCurrentToolWindow,
     openToolWindow,
     saveAppSettings,
-    setStartAtLogin,
     openSettingsWindow,
     showMainWindow,
     type AppSettings,
@@ -381,7 +383,7 @@ function Launcher({
                 rows[nextIndex].scrollIntoView({ block: "nearest" });
                 return;
             }
-            if (event.key === "Escape" && isTauri()) {
+            if (matchesShortcut(configDefault(appDeclarations, "hideLauncher", "string", "shortcut"), event) && isTauri()) {
                 event.preventDefault();
                 void hideMainWindow();
                 return;
@@ -390,7 +392,9 @@ function Launcher({
                 event.ctrlKey ||
                 event.altKey ||
                 event.metaKey ||
-                event.shiftKey
+                event.shiftKey ||
+                event.isComposing ||
+                event.repeat
             )
                 return;
             const target = event.target;
@@ -399,10 +403,11 @@ function Launcher({
                 ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
             )
                 return;
-            const tool = !settingsError && toolCatalog.find(({ id, defaultKey }) =>
-                settings.toolEnabled?.[id] !== false
-                && (settings.toolKeys[id] ?? defaultKey).toLocaleLowerCase() === event.key.toLocaleLowerCase(),
-            )?.id;
+            const matching = toolCatalog.filter(({ id, defaultKey }) =>
+                (settings.toolKeys[id] ?? defaultKey).toLocaleLowerCase() === event.key.toLocaleLowerCase(),
+            );
+            const tool = !settingsError && matching.length === 1 && settings.toolEnabled?.[matching[0].id] !== false
+                ? matching[0].id : undefined;
             if (!tool) return;
             event.preventDefault();
             onSelectTool(tool);
@@ -498,18 +503,12 @@ export function LegacySettingsPage({
         if (!settings) return;
         setSaving(true);
         setError("");
-        let previous: AppSettings | null = null;
         try {
-            previous = await loadAppSettings();
-            await setStartAtLogin(settings.startAtLogin);
-            await saveAppSettings(settings);
+            const previous = await loadAppSettings();
+            await saveAppSettings(settings, previous);
+            setSettings(await loadAppSettings());
             setThemeMode(settings.theme);
         } catch (reason) {
-            if (previous && previous.startAtLogin !== settings.startAtLogin) {
-                await setStartAtLogin(previous.startAtLogin).catch(
-                    () => undefined,
-                );
-            }
             setError(`保存设置失败：${String(reason)}`);
         } finally {
             setSaving(false);

@@ -1,0 +1,5 @@
+[
+  { "id": "openMaximized", "name": "默认最大化打开", "kind": "config", "valueType": "boolean", "editable": true, "default": false },
+  { "id": "autosaveDelayMilliseconds", "name": "自动保存延迟（毫秒）", "kind": "config", "valueType": "integer", "min": 100, "max": 10000, "editable": true, "default": 800 },
+  { "id": "indentSize", "name": "缩进空格数", "kind": "config", "valueType": "integer", "min": 1, "max": 8, "editable": true, "default": 2 }
+]

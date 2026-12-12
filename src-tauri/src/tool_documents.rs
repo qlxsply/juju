@@ -1,10 +1,10 @@
-use crate::{builtin_tools, file_io, settings::AppSettings};
+use crate::{builtin_tools, file_io, unified_config::UnifiedConfig};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 const MAX_DOCUMENT_SIZE: usize = 16 * 1024 * 1024;
 static TRANSACTION: Mutex<()> = Mutex::new(());
@@ -25,7 +25,7 @@ pub struct FileEntry {
 pub fn directory(app: &AppHandle, tool: &str) -> Result<PathBuf, String> {
     builtin_tools::get(tool).ok_or("未知工具。")?;
     let root =
-        file_io::canonicalize(AppSettings::load(app)?.data_root).map_err(|e| e.to_string())?;
+        file_io::canonicalize(&app.state::<UnifiedConfig>().root).map_err(|e| e.to_string())?;
     let tools = checked_child(&root, "tools")?;
     file_io::create_dir_all(&tools).map_err(|e| e.to_string())?;
     let tools = file_io::canonicalize(&tools).map_err(|e| e.to_string())?;
@@ -52,13 +52,7 @@ fn checked_child(parent: &Path, name: &str) -> Result<PathBuf, String> {
 }
 
 pub fn redirected(metadata: &std::fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_type().is_symlink() || metadata.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    metadata.file_type().is_symlink()
+    file_io::redirected(metadata)
 }
 
 fn valid_component(name: &str) -> bool {
@@ -157,7 +151,7 @@ pub fn write(
     write_text(directory, name, text, expected, Some(MAX_DOCUMENT_SIZE))
 }
 
-fn write_text(
+pub(crate) fn write_text(
     directory: &Path,
     name: &str,
     text: &str,
@@ -240,20 +234,13 @@ pub fn owns_window(window: &WebviewWindow, tool: &str) -> bool {
     builtin_tools::window_identity(window.label()).is_some_and(|(owner, _)| owner == tool)
 }
 
-fn can_access(window: &WebviewWindow, tool: &str, name: &str) -> bool {
-    owns_window(window, tool)
-        || (window.label() == "settings"
-            && name == "settings.json"
-            && builtin_tools::get(tool).is_some_and(|tool| tool.settings))
-}
-
 #[tauri::command]
 pub async fn read_tool_document(
     window: WebviewWindow,
     tool: String,
     name: String,
 ) -> Result<Snapshot, String> {
-    if !can_access(&window, &tool, &name) {
+    if !owns_window(&window, &tool) {
         return Err("窗口无权读取此工具文档。".into());
     }
     let app = window.app_handle().clone();
@@ -274,24 +261,18 @@ pub async fn write_tool_document(
     text: String,
     revision: Option<String>,
 ) -> Result<String, String> {
-    if !can_access(&window, &tool, &name) {
+    if !owns_window(&window, &tool) {
         return Err("窗口无权写入此工具文档。".into());
     }
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = write_text(
+        write_text(
             &directory(&app, &tool)?,
             &name,
             &text,
             revision.as_deref(),
             None,
-        )?;
-        if name == "settings.json"
-            && let Err(error) = app.emit(&format!("{tool}:settings-file-changed"), ())
-        {
-            log::warn!("无法发送工具设置更新通知：{error}");
-        }
-        Ok(result)
+        )
     })
     .await
     .map_err(|e| e.to_string())?

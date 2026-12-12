@@ -1,3 +1,5 @@
+import type { ConfigFile, ConfigSnapshot } from "./config";
+
 export interface DocumentSnapshot {
     text: string | null;
     revision: string | null;
@@ -37,6 +39,9 @@ function io<T>(op: string, fields: object): Promise<T> {
 export const host = {
     read: (name: string) => call<DocumentSnapshot>("read", { name }),
     write: (name: string, text: string, revision: string | null) => call<string>("write", { name, text, revision }),
+    readConfig: (file: ConfigFile) => call<ConfigSnapshot>("readConfig", { file }),
+    updateConfig: (file: ConfigFile, revision: string, changes: Record<string, unknown>) =>
+        io<void>("updateConfig", { file, revision, changes }),
     watch: () => call<void>("watch"),
     watchFile: (id: string, path: string) => call<void>("watchExternal", { id, path }),
     unwatchFile: (id: string) => call<void>("unwatchExternal", { id }),

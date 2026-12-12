@@ -5,6 +5,27 @@
     "order": 20,
     "icon": "../../assets/icons/toto/64x64.png",
     "settings": true,
+    "shortcutSources": [{
+        "defaults": {
+            "shortcut_add": "Alt+A", "shortcut_history": "Alt+Q", "shortcut_refresh": "Alt+R",
+            "shortcut_detail": "Alt+D", "shortcut_edit": "Alt+E",
+            "shortcut_complete": "Alt+F", "shortcut_cancel": "Alt+C"
+        },
+        "labels": {
+            "shortcut_add": "新增", "shortcut_history": "历史", "shortcut_refresh": "刷新",
+            "shortcut_detail": "详情", "shortcut_edit": "编辑",
+            "shortcut_complete": "完成", "shortcut_cancel": "取消"
+        },
+        "contexts": {
+            "shortcut_add": ["main"], "shortcut_history": ["main"], "shortcut_refresh": ["main"],
+            "shortcut_detail": ["main"], "shortcut_edit": ["main"],
+            "shortcut_complete": ["main"], "shortcut_cancel": ["main"]
+        },
+        "readOnly": [],
+        "fixedDeclarations": {
+            "Escape": { "id": "fixedClose", "name": "关闭或返回", "contexts": ["main", "history", "reminder"] }
+        }
+    }],
     "background": "background.ts",
     "windows": {
         "main": {

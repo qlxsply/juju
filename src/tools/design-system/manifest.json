@@ -1,5 +1,5 @@
 {
     "id": "design-system", "title": "设计系统工作台", "defaultKey": "D", "order": 60,
-    "icon": "../../assets/icons/design/64x64.png", "iconClass": "tool-design",
+    "icon": "../../assets/icons/design/64x64.png", "iconClass": "tool-design", "shortcutSettings": true,
     "windows": { "main": { "title": "设计系统工作台", "width": 1180, "height": 820, "minWidth": 960, "minHeight": 640, "returnToLauncher": true } }
 }

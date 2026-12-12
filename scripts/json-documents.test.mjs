@@ -103,6 +103,11 @@ test("ignores unknown settings, validates known fields, and allows compatible sh
     assert(!("futureAction" in settings.shortcuts));
     assert(!("futureSetting" in settings));
     assert.throws(() => normalizeJsonSettings({ indentSize: 999 }));
-    assert.throws(() => normalizeJsonSettings({ shortcuts: { Save: "Alt+F" } }));
-    assert.match(shortcutError("FoldAll", "Ctrl+Alt+Space", settings.shortcuts), /保留/);
+    const conflicting = normalizeJsonSettings({ shortcuts: { Save: "Alt+F" } });
+    assert.equal(conflicting.shortcuts.Save, "Alt+F");
+    assert.match(shortcutError("Save", "Alt+F", conflicting.shortcuts), /重复/);
+    assert.match(shortcutError("FoldAll", "Alt+F4", settings.shortcuts), /保留/);
+    // Launcher assignments are checked against live global settings rather than
+    // reserving the default launcher combination after the user changes it.
+    assert.equal(shortcutError("FoldAll", "Ctrl+Alt+Space", settings.shortcuts), null);
 });

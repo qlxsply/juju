@@ -1,8 +1,9 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { Temporal } from "@js-temporal/polyfill";
-import { toolClient } from "../../sdk/ui";
+import { saveToolConfig, toolClient } from "../../sdk/ui";
 import type { TimeContext } from "../../services/desktop";
 import manifest from "./manifest.json";
+import declarations from "./config-declarations.json";
 import {
     normalizeSettings, normalizeWallTime, parseQuickEntry, validateContent,
     type TotoDailyReview, type TotoHistoryItem, type TotoItem, type TotoToolSettings,
@@ -13,7 +14,7 @@ export type { TotoItem, TotoHistoryItem, TotoToolSettings, TotoQuickPreview } fr
 const native = toolClient(manifest.id);
 const itemsKey = "juju-toto-items";
 const historyKey = "juju-toto-history";
-const settingsKey = "juju-toto-settings";
+const settingsKey = "juju-toto-settings-v1";
 
 function browserList<T>(key: string): T[] {
     try { return JSON.parse(localStorage.getItem(key) ?? "[]") as T[]; }
@@ -102,18 +103,27 @@ export async function finishTotoItemWithNote(id: string, completed: boolean, not
     writeBrowserItems(items.filter(row => row.id !== id));
 }
 
+async function readNativeSettings() {
+    const [config, shortcuts] = await Promise.all([native.readConfig("settings"), native.readConfig("shortcuts")]);
+    return { config, shortcuts, settings: normalizeSettings({ ...config.values, ...shortcuts.values }) };
+}
 export async function loadTotoSettings(): Promise<TotoToolSettings> {
-    const text = isTauri() ? (await native.readDocument("settings.json")).text : localStorage.getItem(settingsKey);
-    return normalizeSettings(JSON.parse(text ?? "{}"));
+    if (isTauri()) return (await readNativeSettings()).settings;
+    return normalizeSettings(JSON.parse(localStorage.getItem(settingsKey) ?? "{}"));
 }
 
 export async function saveTotoSettings(settings: Partial<TotoToolSettings>): Promise<TotoToolSettings> {
-    const snapshot = isTauri() ? await native.readDocument("settings.json") : { text: localStorage.getItem(settingsKey), revision: null };
-    const previous = normalizeSettings(JSON.parse(snapshot.text ?? "{}"));
-    const next = normalizeSettings({ ...previous, ...settings });
-    const text = `${JSON.stringify(next, null, 2)}\n`;
-    if (isTauri()) await native.writeDocument("settings.json", text, snapshot.revision);
-    else localStorage.setItem(settingsKey, text);
+    if (isTauri()) {
+        const snapshot = await readNativeSettings();
+        const next = normalizeSettings({ ...snapshot.settings, ...settings });
+        const values = Object.keys(settings).map(id => [id, next[id]] as const);
+        const ordinary = Object.fromEntries(values.filter(([id]) => declarations.some(entry => entry.id === id)));
+        const shortcuts = Object.fromEntries(values.filter(([id]) => Object.hasOwn(manifest.shortcutSources[0].defaults, id)));
+        await saveToolConfig(native, snapshot.config, snapshot.shortcuts, ordinary, shortcuts);
+        return next;
+    }
+    const next = normalizeSettings({ ...await loadTotoSettings(), ...settings });
+    localStorage.setItem(settingsKey, JSON.stringify(next));
     return next;
 }
 

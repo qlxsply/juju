@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { matchesShortcut } from "../../sdk/shortcuts";
+import { totoFixedClose } from "./model";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
@@ -144,7 +146,7 @@ export function TotoHistoryWindow() {
 
     useEffect(() => {
         const onKeyDown = (event: globalThis.KeyboardEvent) => {
-            if (event.key !== "Escape" || event.defaultPrevented || detailItem) return;
+            if (!matchesShortcut(totoFixedClose.value, event) || event.defaultPrevented || detailItem) return;
             if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="listbox"]')) return;
             if (document.querySelector(".air-datepicker.-active-")) return;
             void close();

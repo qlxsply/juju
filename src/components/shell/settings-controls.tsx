@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Folder, Pencil } from "lucide-react";
 import { JuButton, JuDialog, JuDialogClose, JuIconButton, JuInput, JuSwitch, ValidationIndicator } from "../ju";
-import { chooseDataRoot, openDataDirectory } from "../../services/desktop";
+import { chooseDataRoot, isTauri, openDataDirectory } from "../../services/desktop";
+import { invoke } from "../../services/invoke";
+import { listen } from "@tauri-apps/api/event";
 
 export function SettingsSection({
     title,
@@ -23,19 +25,21 @@ export function SettingRow({
     children,
     description,
     info,
+    error,
     kind = "control",
 }: {
     label: string;
     children: ReactNode;
     description?: string;
     info?: string;
+    error?: string;
     kind?: "control" | "toggle" | "numeric" | "time" | "select" | "shortcut" | "status" | "info";
 }) {
     const fieldId = useId();
     return (
         <div className={`setting-row setting-row--${kind}`}>
             <div className="setting-label">
-                <span className="ju-field-heading">{label}{info && <ValidationIndicator fieldId={fieldId} messages={[{ level: "info", text: info }]} />}</span>
+                <span className="ju-field-heading">{label}{(info || error) && <ValidationIndicator fieldId={fieldId} messages={error ? [{ level: "error", text: error }] : [{ level: "info", text: info! }]} />}</span>
                 {description && (
                     <div className="setting-description">{description}</div>
                 )}
@@ -126,14 +130,16 @@ export function ShortcutRow({
     requireModifier = false,
     allowNone = false,
     validateCandidate,
+    conflict,
 }: {
     label: string;
     value: string;
-    onSave: (value: string) => unknown | Promise<unknown>;
+    onSave?: (value: string) => unknown | Promise<unknown>;
     allowModifiers?: boolean;
     requireModifier?: boolean;
     allowNone?: boolean;
     validateCandidate?: (value: string) => string | null;
+    conflict?: string;
 }) {
     const [open, setOpen] = useState(false);
     const [draft, setDraft] = useState(value);
@@ -141,6 +147,42 @@ export function ShortcutRow({
     const shortcutInputId = useId();
     const pendingErrorFocus = useRef(false);
     const [submitAttempt, setSubmitAttempt] = useState(0);
+    const candidateRef = useRef<(value: string) => void>(() => {});
+    useEffect(() => {
+        candidateRef.current = (next) => {
+            if (!allowModifiers && next.includes("+")) {
+                setError("此快捷键只能使用单个字母或数字。");
+                return;
+            }
+            setDraft(next);
+            setError(validateCandidate?.(next) ?? "");
+        };
+    }, [allowModifiers, validateCandidate]);
+    useEffect(() => {
+        if (!open || !isTauri()) return;
+        let active = true;
+        let stop: (() => void) | undefined;
+        let enabled = false;
+        const session = crypto.randomUUID();
+        void (async () => {
+            try {
+                stop = await listen<string>("app:shortcut-captured", ({ payload }) => {
+                    if (active) candidateRef.current(payload);
+                });
+                if (!active) { stop(); return; }
+                await invoke("set_shortcut_capture", { enabled: true, session });
+                enabled = true;
+                if (!active) await invoke("set_shortcut_capture", { enabled: false, session });
+            } catch (reason) {
+                if (active) setError(`无法启用快捷键录入：${String(reason)}`);
+            }
+        })();
+        return () => {
+            active = false;
+            stop?.();
+            if (enabled) void invoke("set_shortcut_capture", { enabled: false, session }).catch(console.error);
+        };
+    }, [open]);
     useEffect(() => {
         if (!error || !pendingErrorFocus.current) return;
         pendingErrorFocus.current = false;
@@ -148,7 +190,7 @@ export function ShortcutRow({
         input?.focus();
         document.dispatchEvent(new CustomEvent("juju:show-validation", { detail: shortcutInputId }));
     }, [error, shortcutInputId, submitAttempt]);
-    const capture = (event: KeyboardEvent<HTMLInputElement>) => {
+    const capture = (event: KeyboardEvent<HTMLInputElement> | globalThis.KeyboardEvent) => {
         event.preventDefault();
         event.stopPropagation();
         if (event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
@@ -177,11 +219,24 @@ export function ShortcutRow({
             return;
         }
         const next = [...modifiers, key].join(" + ");
-        setDraft(next);
-        setError(validateCandidate?.(next) ?? "");
+        candidateRef.current(next);
     };
+    const captureRef = useRef(capture);
+    useEffect(() => { captureRef.current = capture; });
+    useEffect(() => {
+        if (!open) return;
+        const handleKey = (event: globalThis.KeyboardEvent) => {
+            if (event.target === document.getElementById(shortcutInputId)) return;
+            if (!(event.ctrlKey || event.altKey || event.shiftKey || event.metaKey)) return;
+            if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) return;
+            captureRef.current(event);
+        };
+        document.addEventListener("keydown", handleKey, true);
+        return () => document.removeEventListener("keydown", handleKey, true);
+    }, [open, shortcutInputId]);
 
     const submit = async () => {
+        if (!onSave) return;
         pendingErrorFocus.current = true;
         setSubmitAttempt((attempt) => attempt + 1);
         if (!draft && !allowNone) {
@@ -207,13 +262,14 @@ export function ShortcutRow({
     };
 
     return (
-        <SettingRow kind="shortcut" label={label}>
+        <SettingRow kind="shortcut" label={label} error={conflict}>
             <span className="shortcut-value">
                 {(value || "None").split("+").map((key, index) => (
                     <kbd key={`${key}-${index}`}>{key.trim()}</kbd>
                 ))}
-                <JuDialog
+                {onSave && <JuDialog
                     title="设置快捷键"
+                    titleAccessory={<ValidationIndicator fieldId={shortcutInputId} messages={error ? [{ level: "error", text: error }] : []} />}
                     description="点击输入框后按下需要使用的快捷键组合。"
                     trigger={
                         <JuIconButton
@@ -239,14 +295,7 @@ export function ShortcutRow({
                                     variant="ghost"
                                     onClick={() => {
                                         setDraft("");
-                                        void Promise.resolve(onSave("None"))
-                                            .then((result) => {
-                                                if (result !== false) setOpen(false);
-                                                else setError("快捷键已存在或无法注册，请更换其他组合。");
-                                            })
-                                            .catch((reason: unknown) =>
-                                                setError(String(reason)),
-                                            );
+                                        setError("");
                                     }}
                                 >
                                     清除
@@ -265,10 +314,11 @@ export function ShortcutRow({
                         value={draft}
                         readOnly
                         error={error}
+                        externalValidationIndicator
                         onKeyDown={capture}
                         placeholder="按下快捷键"
                     />
-                </JuDialog>
+                </JuDialog>}
             </span>
         </SettingRow>
     );

@@ -1,5 +1,5 @@
 {
     "id": "mysqlschema", "title": "MySQL Schema", "defaultKey": "M", "order": 50,
-    "icon": "./icon.svg", "iconClass": "tool-mysql",
+    "icon": "./icon.svg", "iconClass": "tool-mysql", "shortcutSettings": true,
     "windows": { "main": { "title": "MySQL Schema", "width": 640, "height": 440, "minWidth": 560, "minHeight": 360, "returnToLauncher": true } }
 }

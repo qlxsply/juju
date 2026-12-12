@@ -13,6 +13,7 @@ interface JuInputProps extends Omit<
     warning?: string;
     error?: string;
     success?: string;
+    externalValidationIndicator?: boolean;
 }
 
 export function JuInput({
@@ -22,6 +23,7 @@ export function JuInput({
     warning,
     error,
     success,
+    externalValidationIndicator = false,
     id,
     ...props
 }: JuInputProps) {
@@ -34,7 +36,7 @@ export function JuInput({
         <div className="ju-field">
             <div className="ju-field-heading">
                 <label htmlFor={inputId} className={`ju-field-label${labelHidden ? " sr-only" : ""}`}>{label}</label>
-                <ValidationIndicator fieldId={inputId} messages={messages} hiddenLabel={labelHidden} />
+                {!externalValidationIndicator && <ValidationIndicator fieldId={inputId} messages={messages} hiddenLabel={labelHidden} />}
             </div>
             <InputPrimitive
                 {...props}

@@ -1,3 +1,7 @@
+import manifest from "./manifest.json" with { type: "json" };
+import declarations from "./config-declarations.json" with { type: "json" };
+import { configDefault } from "../../sdk/config-defaults.ts";
+
 export interface TotoItem {
     id: string;
     content: string;
@@ -30,25 +34,32 @@ export interface TotoQuickPreview {
 }
 
 export type TotoToolSettings = Record<string, string>;
+const shortcutDefaults = manifest.shortcutSources[0].defaults;
+const shortcutSource = manifest.shortcutSources[0];
+export const totoFixedClose = Object.entries(shortcutSource.fixedDeclarations)
+    .map(([value, entry]) => ({ value, ...entry })).find(entry => entry.id === "fixedClose")!;
+export const totoShortcutLabels = shortcutSource.labels;
+export function totoShortcuts(settings: TotoToolSettings) {
+    return [
+        ...Object.entries(shortcutSource.contexts).map(([id, contexts]) => ({
+            id, contexts, owner: manifest.id, label: totoShortcutLabels[id as keyof typeof totoShortcutLabels],
+            value: settings[id], scope: "window" as const,
+        })),
+        { ...totoFixedClose, owner: manifest.id, label: totoFixedClose.name, scope: "window" as const },
+    ];
+}
 export const defaultTotoToolSettings: TotoToolSettings = {
-    shortcut_add: "Alt+A",
-    shortcut_history: "Alt+Q",
-    shortcut_refresh: "Alt+R",
-    shortcut_detail: "Alt+D",
-    shortcut_edit: "Alt+E",
-    shortcut_complete: "Alt+F",
-    shortcut_cancel: "Alt+C",
-    default_remind_minutes: "5",
-    daily_review_start_time: "",
-    daily_review_end_time: "",
-    daily_review_workdays: "0",
+    ...shortcutDefaults,
+    default_remind_minutes: configDefault(declarations, "default_remind_minutes", "string"),
+    daily_review_start_time: configDefault(declarations, "daily_review_start_time", "string"),
+    daily_review_end_time: configDefault(declarations, "daily_review_end_time", "string"),
+    daily_review_workdays: configDefault(declarations, "daily_review_workdays", "string"),
 };
 
 export function normalizeSettings(value: unknown): TotoToolSettings {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("ToTo 设置格式无效。");
     const input = value as Record<string, unknown>;
     const result = { ...defaultTotoToolSettings };
-    const shortcuts = new Set<string>();
     for (const key of Object.keys(result)) {
         const setting = Object.hasOwn(input, key) ? input[key] : result[key];
         if (typeof setting !== "string") throw new Error(`ToTo 设置项 ${key} 格式无效。`);
@@ -56,8 +67,6 @@ export function normalizeSettings(value: unknown): TotoToolSettings {
         if (key.startsWith("shortcut_")) {
             const shortcut = setting.replace(/\s/g, "").toLowerCase();
             if (!shortcut || shortcut === "none") throw new Error("ToTo 窗口快捷键不能为空。");
-            if (shortcuts.has(shortcut)) throw new Error("ToTo 窗口快捷键不能重复。");
-            shortcuts.add(shortcut);
         }
     }
     const minutes = result.default_remind_minutes;

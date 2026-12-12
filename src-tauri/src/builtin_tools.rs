@@ -9,6 +9,7 @@ const EMBEDDED: &[EmbeddedTool] = include!(concat!(env!("OUT_DIR"), "/builtin_to
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
     pub id: String,
+    pub title: String,
     #[serde(default)]
     pub aliases: Vec<String>,
     pub default_key: String,

@@ -35,8 +35,8 @@ import {
     getUpdateStatus,
     saveAppSettings,
     setToolEnabled,
-    setStartAtLogin,
     loadSettingsPageSettings,
+    toolDataDirectory,
     type UpdateStatus,
 } from "../../services/desktop";
 import { builtins } from "../../tools/builtins";
@@ -46,6 +46,10 @@ import { useWindowEscape } from "../../hooks/useWindowEscape";
 import { HolidaySettingsPage } from "./HolidaySettingsPage";
 import { ToolOrderSettings } from "./ToolOrderSettings";
 import { PathRow, SettingRow, SettingsSection, ShortcutRow, ToolSwitch, ValidatedNumberSetting } from "./settings-controls";
+import { canonicalShortcut } from "./shortcut-utils";
+import { invoke } from "../../services/invoke";
+import appDeclarations from "../../app/config-declarations.json";
+import { configDefault } from "../../sdk/config-defaults";
 
 type PageId =
     | "general"
@@ -70,10 +74,6 @@ const toolNavigation: { id: string; label: string; color: string; icon?: LucideI
 ];
 const validSection = (id: string | null): id is string =>
     appNavigation.some(entry => entry.id === id) || toolNavigation.some(entry => entry.id === id);
-
-function canonicalShortcut(value: string) {
-    return value.replace(/\s+/g, "").toLowerCase();
-}
 
 function duplicateShortcutMessage() {
     return "快捷键已存在，请更换其他组合。";
@@ -108,9 +108,47 @@ export function SettingsPage({
     const [reopenRevision, setReopenRevision] = useState(0);
     const [, setPreloadRevision] = useState(0);
     const [preloadErrors, setPreloadErrors] = useState<Record<string, string>>({});
+    const [windowShortcuts, setWindowShortcuts] = useState<{ label: string; value: string }[] | null>(isTauri() ? null : []);
+    const [registeredShortcuts, setRegisteredShortcuts] = useState<Record<string, string> | null>(null);
     const setThemeMode = useThemeStore((state) => state.setMode);
     const startWindowDrag = useWindowDrag();
-    useWindowEscape(onBack);
+    useWindowEscape(onBack, configDefault(appDeclarations, "closeSettings", "string", "shortcut"));
+    useEffect(() => {
+        if (!isTauri()) return;
+        let active = true;
+        let revision = 0;
+        const stops: (() => void)[] = [];
+        const refresh = () => {
+            const request = ++revision;
+            const read = (command: string) => invoke<{ label: string; value: string }[]>(command);
+            void Promise.all([read("get_window_shortcuts"), read("get_registered_shortcuts")]).then(([entries, registered]) => {
+                if (!active || request !== revision) return;
+                setWindowShortcuts(entries);
+                setRegisteredShortcuts(Object.fromEntries(registered.map(({ label, value }) => [label, value])));
+            }).catch((reason: unknown) => {
+                if (active && request === revision) {
+                    setWindowShortcuts(null);
+                    setRegisteredShortcuts(null);
+                    setError(`无法读取快捷键：${String(reason)}`);
+                }
+            });
+        };
+        const names = ["app:settings-changed", "app:shortcut-registration-error", ...builtins.map(tool => `${tool.id}:settings-file-changed`)];
+        void Promise.all(names.map(name => listen(name, refresh))).then(unlisteners => {
+            if (!active) { unlisteners.forEach(stop => stop()); return; }
+            stops.push(...unlisteners);
+            refresh();
+        }).catch((reason: unknown) => { if (active) setError(`无法监听快捷键变化：${String(reason)}`); });
+        return () => { active = false; stops.forEach(stop => stop()); };
+    }, [reopenRevision]);
+    useEffect(() => {
+        if (!isTauri()) return;
+        let active = true;
+        let stop: (() => void) | undefined;
+        void listen<string>("app:shortcut-registration-error", ({ payload }) => { if (active) setError(payload); })
+            .then(unlisten => { if (active) stop = unlisten; else unlisten(); });
+        return () => { active = false; stop?.(); };
+    }, []);
 
     useEffect(() => {
         // Load code and data independently for each declared settings panel.
@@ -214,21 +252,13 @@ export function SettingsPage({
         onSettingsChanged(next);
         setError("");
         try {
-            if (next.startAtLogin !== previous.startAtLogin) {
-                await setStartAtLogin(next.startAtLogin);
-            }
-            await saveAppSettings(next);
+            await saveAppSettings(next, previous);
             const saved = await loadSettingsPageSettings();
             onSettingsChanged(saved);
             setThemeMode(saved.theme);
             return true;
         } catch (reason) {
-            onSettingsChanged(previous);
-            if (next.startAtLogin !== previous.startAtLogin) {
-                await setStartAtLogin(previous.startAtLogin).catch(
-                    () => undefined,
-                );
-            }
+            onSettingsChanged(await loadSettingsPageSettings().catch(() => previous));
             setError(String(reason));
             return false;
         }
@@ -256,11 +286,31 @@ export function SettingsPage({
             ...Object.entries(settings.toolGlobalShortcuts),
             ["launcher", settings.leaderShortcut] as [string, string],
         ];
-        return registered.some(
-            ([id, value]) => id !== owner && canonicalShortcut(value) === canonical,
-        )
-            ? duplicateShortcutMessage()
-            : null;
+        if (!windowShortcuts) return "快捷键列表尚未就绪，请稍后重试。";
+        const globals = registered.filter(([id, value]) => id !== owner && canonicalShortcut(value) === canonical)
+            .map(([id]) => id === "launcher" ? "主界面全局快捷键" : `${builtins.find(tool => tool.id === id)?.title ?? id}全局快捷键`);
+        const windows = windowShortcuts.filter(entry => canonicalShortcut(entry.value) === canonical).map(entry => entry.label);
+        const conflicts = [...globals, ...windows];
+        return conflicts.length ? `与 ${conflicts.join("、")} 冲突。` : null;
+    };
+    const globalShortcutConflict = (candidate: string) => {
+        const canonical = canonicalShortcut(candidate);
+        if (!canonical || canonical === "none") return null;
+        const matches = [
+            ["主界面全局快捷键", settings.leaderShortcut],
+            ...Object.entries(settings.toolGlobalShortcuts).map(([id, value]) =>
+                [`${builtins.find(tool => tool.id === id)?.title ?? id}全局快捷键`, value]),
+        ].filter(([, value]) => canonicalShortcut(value) === canonical).map(([label]) => label);
+        return matches.length ? `与 ${matches.join("、")} 冲突；对应全局快捷键不生效。` : null;
+    };
+    const globalShortcutStatus = (value: string, tool?: string) => {
+        const conflict = validateGlobalShortcut(value, tool);
+        if (conflict) return `${conflict} 当前不生效。`;
+        const canonical = canonicalShortcut(value);
+        if (!registeredShortcuts || !canonical || canonical === "none") return undefined;
+        if (tool && settings.toolEnabled[tool] === false) return "工具已停用，快捷键未注册。";
+        const actual = registeredShortcuts[tool ? `tool:${tool}` : "launcher"] ?? "";
+        return canonicalShortcut(actual) === canonical ? undefined : "此组合未向系统注册，当前不生效。";
     };
 
     const validateToolKey = (candidate: string, toolId: string) => {
@@ -330,40 +380,58 @@ export function SettingsPage({
         </>
     );
 
+    const renderAppWindowShortcuts = (scope: "launcher" | "window") =>
+        appDeclarations.filter(entry => entry.kind === "shortcut" && entry.scope === scope && !entry.editable).map(entry =>
+            <ShortcutRow key={entry.id} label={entry.name} value={String(entry.default)}
+                conflict={globalShortcutConflict(String(entry.default)) ?? undefined} />);
+
     const renderShortcuts = () => (
         <>
-            <SettingsSection title="全局快捷键">
+            <SettingsSection title="主界面快捷键">
                 <ShortcutRow
                     label="显示 / 隐藏主界面"
                     value={settings.leaderShortcut}
+                    conflict={globalShortcutStatus(settings.leaderShortcut)}
                     onSave={(value) => update("leaderShortcut", value)}
                     validateCandidate={(candidate) => validateGlobalShortcut(candidate)}
                     allowModifiers
                     requireModifier
                 />
+                {renderAppWindowShortcuts("launcher")}
+            </SettingsSection>
+            <SettingsSection title="设置窗口快捷键">
+                {renderAppWindowShortcuts("window")}
             </SettingsSection>
         </>
     );
 
     const renderPlaceholderToolSettings = (tool: string) => {
+        const fixed = builtins.find(entry => entry.id === tool)?.config.filter(entry => entry.kind === "shortcut" && !entry.editable) ?? [];
         return (
             <>
-            <SettingsSection title="工具入口">
+            <SettingsSection title="工具入口与窗口">
                 <ShortcutRow
                     label="主界面快捷键"
                     value={settings.toolKeys[tool] ?? builtins.find(entry => entry.id === tool)?.defaultKey ?? ""}
+                    conflict={validateToolKey(settings.toolKeys[tool] ?? builtins.find(entry => entry.id === tool)?.defaultKey ?? "", tool) ?? undefined}
                     onSave={(key) => updateToolKey(tool, key)}
                     validateCandidate={(candidate) => validateToolKey(candidate, tool)}
                 />
                 <ShortcutRow
                     label="全局快捷键"
                     value={settings.toolGlobalShortcuts[tool] ?? "None"}
+                    conflict={globalShortcutStatus(settings.toolGlobalShortcuts[tool] ?? "None", tool)}
                     onSave={(key) => updateGlobalShortcut(tool, key)}
                     validateCandidate={(candidate) => validateGlobalShortcut(candidate, tool)}
                     allowModifiers
                     requireModifier
                     allowNone
                 />
+                {fixed.map(entry => <ShortcutRow key={entry.id} label={entry.name} value={String(entry.default)}
+                    conflict={globalShortcutConflict(String(entry.default)) ?? undefined} />)}
+            </SettingsSection>
+            <SettingsSection title="存储目录">
+                <PathRow path={toolDataDirectory(settings.dataRoot, tool)} />
             </SettingsSection>
         </>
         );
@@ -493,12 +561,9 @@ export function SettingsPage({
         const Panel = builtin?.resolvedSettings();
         if (builtin?.Settings) return <>
             {renderPlaceholderToolSettings(page)}
-            {Panel ? <Panel refresh={reopenRevision} reportError={setError} />
+            {Panel ? <Panel refresh={reopenRevision} reportError={setError} globalShortcutConflict={globalShortcutConflict} />
                 : preloadErrors[page] ? <p role="alert">加载工具设置失败：{preloadErrors[page]}</p>
                     : <p role="status">正在加载工具设置…</p>}
-            <SettingsSection title="存储目录">
-                <PathRow path={`${settings.dataRoot}\\tools\\${page}`} />
-            </SettingsSection>
         </>;
         return renderPlaceholderToolSettings(page);
     };

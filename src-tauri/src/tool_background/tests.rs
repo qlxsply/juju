@@ -10,12 +10,14 @@ const tasks = new Map();
 let now = '2026-12-11 08:59:00';
 let workday = true;
 let failSave = false;
+let config = {};
 function timestamp(local) { return Date.parse(local.replace(' ', 'T') + 'Z'); }
 function jujuHost(message) {
     const request = JSON.parse(message);
     let value = null;
     switch (request.op) {
         case 'read': value = documents.get(request.name) ?? { text: null, revision: null }; break;
+        case 'readConfig': value = { values: config, revision: '1' }; break;
         case 'write': {
             if (failSave) {
                 failSave = false;
@@ -42,7 +44,7 @@ function jujuHost(message) {
     return JSON.stringify({ value });
 }
 function documentState() { return documents.has('state.json') ? JSON.parse(documents.get('state.json').text) : null; }
-function prefs(value) { documents.set('settings.json', { text: JSON.stringify(value), revision: '1' }); }
+function prefs(value) { config = value; }
 "#;
 
 fn with_toto(test: impl FnOnce(Ctx<'_>)) {
@@ -299,5 +301,24 @@ fn awaits_native_results_and_recovers_after_a_stalled_promise() {
             .unwrap(),
             42
         );
+    });
+}
+#[test]
+fn in_flight_write_must_finish_before_session_can_be_reused() {
+    let writes = std::sync::Arc::new(super::InFlightWrites::default());
+    let lease = writes.lease().unwrap();
+    assert!(writes.wait(std::time::Duration::ZERO).is_err());
+    drop(lease);
+    assert!(writes.wait(std::time::Duration::ZERO).is_ok());
+}
+
+#[test]
+fn background_reads_unified_settings_without_reading_legacy_documents() {
+    with_toto(|ctx| {
+        ctx.eval::<(), _>(
+            "prefs({daily_review_start_time:'09:00'}); documents.set('settings.json', { text: 'not a configuration document' });",
+        ).unwrap();
+        assert_eq!(event(&ctx, json!({ "type": "start" })), json!({ "value": null }));
+        assert_eq!(inspect(&ctx, "tasks.get('sync')"), json!(1796979600000_i64));
     });
 }

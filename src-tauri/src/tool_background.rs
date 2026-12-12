@@ -62,6 +62,40 @@ struct Session {
     tx: SyncSender<Message>,
     live: Arc<AtomicBool>,
     finished: Arc<Completion>,
+    writes: Arc<InFlightWrites>,
+    files_changed: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+struct InFlightWrites {
+    count: Mutex<usize>,
+    changed: Condvar,
+}
+
+struct WriteLease(Arc<InFlightWrites>);
+
+impl InFlightWrites {
+    fn lease(self: &Arc<Self>) -> Result<WriteLease, String> {
+        let mut count = self.count.lock().map_err(|_| "工具后台写入状态不可用。")?;
+        *count += 1;
+        Ok(WriteLease(self.clone()))
+    }
+
+    fn wait(&self, timeout: Duration) -> Result<(), String> {
+        let count = self.count.lock().map_err(|_| "工具后台写入状态不可用。")?;
+        let (count, _) = self.changed.wait_timeout_while(count, timeout, |count| *count != 0)
+            .map_err(|_| "工具后台写入状态不可用。")?;
+        if *count == 0 { Ok(()) } else { Err("工具后台写入尚未结束，操作结果可能未知。".into()) }
+    }
+}
+
+impl Drop for WriteLease {
+    fn drop(&mut self) {
+        if let Ok(mut count) = self.0.count.lock() {
+            *count = count.saturating_sub(1);
+            self.0.changed.notify_all();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -109,21 +143,27 @@ impl Backgrounds {
             if existing.finished.wait(Duration::ZERO).is_err() {
                 return Err("工具后台仍在停止。".into());
             }
+            if existing.writes.wait(Duration::ZERO).is_err() {
+                return Err("工具后台写入仍在停止。".into());
+            }
         }
         let (tx, rx) = mpsc::sync_channel(MAILBOX_CAPACITY);
         let finished = Arc::new(Completion::default());
         let completion = finished.clone();
         let (started_tx, started) = mpsc::sync_channel(1);
         let live = Arc::new(AtomicBool::new(true));
+        let writes = Arc::new(InFlightWrites::default());
+        let files_changed = Arc::new(AtomicBool::new(false));
         let host = Host {
             app: app.clone(),
             tool: tool.id.clone(),
             live: live.clone(),
+            writes: writes.clone(),
             tx: tx.clone(),
             directory,
             tasks: HashMap::new(),
             watcher: None,
-            files_changed: Arc::new(AtomicBool::new(false)),
+            files_changed: files_changed.clone(),
             window_jobs: Arc::new(AtomicUsize::new(0)),
             io: IoJobs::default(),
             external_files: external_files::ExternalFiles::default(),
@@ -142,7 +182,7 @@ impl Backgrounds {
                 completion.mark_done();
             })
             .map_err(|e| e.to_string())?;
-        sessions.insert(tool.id.clone(), Session { tx, finished, live });
+        sessions.insert(tool.id.clone(), Session { tx, finished, live, writes, files_changed });
         drop(sessions);
         let result = started
             .recv_timeout(RESPONSE_LIMIT)
@@ -153,17 +193,27 @@ impl Backgrounds {
         result
     }
 
+    pub fn config_changed(&self, tool: &str) {
+        if let Ok(sessions) = self.0.lock() && let Some(session) = sessions.get(tool) {
+            session.files_changed.store(true, Ordering::Release);
+            let _ = session.tx.try_send(Message::Wake);
+        }
+    }
+
     pub fn stop(&self, tool: &str) -> Result<(), String> {
-        let finished = {
+        let (finished, writes) = {
             let sessions = self.0.lock().map_err(|_| "工具后台状态不可用。")?;
             let Some(session) = sessions.get(tool) else {
                 return Ok(());
             };
             session.live.store(false, Ordering::Release);
             let _ = session.tx.try_send(Message::Wake);
-            session.finished.clone()
+            (session.finished.clone(), session.writes.clone())
         };
         finished.wait(RESPONSE_LIMIT)?;
+        // Once the JS executor has finished it cannot enqueue another write.
+        // Detached blocking jobs may still be running after the executor stops.
+        writes.wait(RESPONSE_LIMIT)?;
         let mut sessions = self.0.lock().map_err(|_| "工具后台状态不可用。")?;
         if sessions
             .get(tool)
@@ -202,6 +252,7 @@ struct Host {
     app: AppHandle,
     tool: String,
     live: Arc<AtomicBool>,
+    writes: Arc<InFlightWrites>,
     tx: SyncSender<Message>,
     directory: PathBuf,
     tasks: HashMap<String, (i64, Value, Option<i64>)>,
@@ -226,12 +277,28 @@ impl Host {
         }
         match op {
             "read" => wrap(tool_documents::read(&self.directory, field("name")?)?),
-            "write" => wrap(tool_documents::write(
-                &self.directory,
-                field("name")?,
-                field("text")?,
-                request["revision"].as_str(),
-            )?),
+            "write" => wrap(tool_documents::write(&self.directory, field("name")?, field("text")?, request["revision"].as_str())?),
+            "readConfig" => {
+                let file = serde_json::from_value(request["file"].clone()).map_err(|_| "配置分类无效。")?;
+                wrap(crate::unified_config::tool_snapshot(&self.app, &self.tool, file)?)
+            }
+            "updateConfig" => {
+                let lease = self.writes.lease()?;
+                let app = self.app.clone();
+                let tool = self.tool.clone();
+                let file = serde_json::from_value(request["file"].clone()).map_err(|_| "配置分类无效。")?;
+                let revision = field("revision")?.to_owned();
+                let changes = serde_json::from_value(request["changes"].clone()).map_err(|_| "配置变更无效。")?;
+                let live = self.live.clone();
+                let wake = self.tx.clone();
+                self.io.start(async move {
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _lease = lease;
+                        crate::unified_config::commit_tool(&app, &tool, file, &revision, changes, Some(&live))
+                            .map(|()| Value::Null)
+                    }).await.map_err(|error| error.to_string())?
+                }, move || { let _ = wake.try_send(Message::Wake); })
+            }
             "watch" => self.watch(),
             "watchExternal" => {
                 let wake = self.tx.clone();

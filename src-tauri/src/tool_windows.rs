@@ -1,6 +1,6 @@
 use crate::{
     WindowPositionStore, builtin_tools, settings::AppSettings, tool_close::ToolCloseChecks,
-    tool_documents, window_operations::WindowOperations,
+    window_operations::WindowOperations,
 };
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,13 +92,9 @@ pub fn open(
     height = height.max(min_height);
     let maximized = match (position, spec.maximize_on_first_open.as_deref()) {
         (Some(position), _) => position.maximized,
-        (None, Some(key)) => tool_documents::directory(app, tool)
-            .and_then(|dir| tool_documents::read(&dir, "settings.json"))
-            .ok()
-            .and_then(|snapshot| snapshot.text)
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-            .and_then(|settings| settings.get(key).and_then(serde_json::Value::as_bool))
-            .unwrap_or(false),
+        (None, Some(key)) => app.state::<crate::unified_config::UnifiedConfig>()
+            .read_tool(crate::config_store::ConfigFile::Settings, tool)?.0[key]
+            .as_bool().ok_or("窗口最大化设置未声明。")?,
         _ => false,
     };
     let instance = uuid::Uuid::new_v4().to_string();
