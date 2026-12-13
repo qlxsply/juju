@@ -49,6 +49,7 @@ import { resolvePickerFormat } from "../../components/date-time/picker-format";
 import { useTimeContext } from "../../components/date-time/time-context";
 import { closeCurrentToolWindow } from "../../services/desktop";
 import type { JuTimeLevel } from "../../components/ju";
+import { ListDemo } from "./ListDemo";
 
 interface DemoRow {
     name: string;
@@ -136,6 +137,19 @@ export default function DesignSystemShowcase() {
         window.setTimeout(() => setShowToast(false), 2500);
     };
 
+    const demoUrl = new URL(window.location.href);
+    if (demoUrl.searchParams.get("demo") === "list") {
+        demoUrl.searchParams.delete("demo");
+        demoUrl.hash = "list";
+        return <main className="showcase-section showcase-list-page">
+            <a className="showcase-nav-link" href={demoUrl.href}>返回设计系统工作台</a>
+            <SectionHeading title="通用列表演示" description="添加或删除模拟连接，调节尺寸以检查固定列、过滤和覆盖式滚动条。" />
+            <ListDemo />
+        </main>;
+    }
+    demoUrl.searchParams.set("demo", "list");
+    demoUrl.hash = "";
+
     return (
         <div className="showcase-shell design-system-workbench">
             <div className="showcase-body">
@@ -159,6 +173,7 @@ export default function DesignSystemShowcase() {
                                 <a className="showcase-nav-link" href="#buttons">按钮与状态</a>
                                 <a className="showcase-nav-link" href="#forms">表单组件</a>
                                 <a className="showcase-nav-link" href="#data">数据组件</a>
+                                <a className="showcase-nav-link" href="#list">通用列表</a>
                                 <a className="showcase-nav-link" href="#feedback">弹窗与反馈</a>
                             </div>
                         </details>
@@ -545,6 +560,12 @@ export default function DesignSystemShowcase() {
                             <JuEmptyState title="没有更多工具" description="新工具会在后续开发阶段加入。" />
                             </ShowcaseExample>
                         </div>
+                    </section>
+
+                    <section className="showcase-section" id="list">
+                        <SectionHeading title="通用列表" description="JuList：固定表头和操作列、双向覆盖式滚动、即时过滤。" />
+                        <a className="showcase-nav-link" href={demoUrl.href}>打开独立演示</a>
+                        <ListDemo />
                     </section>
 
                     <section className="showcase-section" id="feedback">

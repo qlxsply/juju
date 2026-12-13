@@ -7,9 +7,12 @@ export interface JuTab {
     content: ReactNode;
 }
 
-export function JuTabs({ label, tabs }: { label: string; tabs: JuTab[] }) {
+export function JuTabs({ label, tabs, value, onValueChange, keepMounted }: {
+    label: string; tabs: JuTab[]; value?: string;
+    onValueChange?: (value: string) => void; keepMounted?: boolean;
+}) {
     return (
-        <TabsRoot className="ju-tabs" defaultValue={tabs[0]?.id}>
+        <TabsRoot className="ju-tabs" defaultValue={tabs[0]?.id} value={value} onValueChange={onValueChange}>
             <TabsList aria-label={label} className="ju-tabs-list">
                 {tabs.map((tab) => (
                     <TabsTrigger
@@ -24,6 +27,8 @@ export function JuTabs({ label, tabs }: { label: string; tabs: JuTab[] }) {
             {tabs.map((tab) => (
                 <TabsContent
                     className="ju-tab-content"
+                    forceMount={keepMounted ? true : undefined}
+                    hidden={keepMounted && tab.id !== value ? true : undefined}
                     key={tab.id}
                     value={tab.id}
                 >

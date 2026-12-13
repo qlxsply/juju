@@ -9,6 +9,7 @@ const output = resolve(process.argv[2]);
 const tools = [];
 const windowCapabilities = [];
 const allowedWindowCapabilities = {
+    "minimize": ["core:window:allow-minimize"],
     "custom-resize": [
         "core:window:allow-start-resize-dragging", "core:window:allow-unmaximize",
         "core:window:allow-set-size", "core:window:allow-center",

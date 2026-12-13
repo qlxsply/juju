@@ -14,6 +14,7 @@ export { JuEmptyState } from "./JuEmptyState";
 export { JuInput } from "./JuInput";
 export { JuIconButton } from "./JuIconButton";
 export { JuLoading } from "./JuLoading";
+export { JuList, JuListRowActions, type JuListColumn, type JuListTone } from "./JuList";
 export { JuOverflowText } from "./JuOverflowText";
 export { JuRelativeTime } from "./JuRelativeTime";
 export type { JuTimeLevel } from "./relative-time";

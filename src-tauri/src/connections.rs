@@ -14,6 +14,10 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use tokio::sync::watch;
 use uuid::Uuid;
 
+pub(crate) mod profiles;
+pub(crate) mod metadata;
+pub use metadata::MysqlReaders;
+
 const LIMIT: usize = 16;
 const QUERY_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_ROWS: usize = 500;
@@ -211,7 +215,11 @@ impl Connection {
             let mut result = Vec::new();
             let mut size = 0;
             let mut columns = Vec::new();
-            while let Some(row) = rows.try_next().await.map_err(|_| "数据库查询失败。")? {
+            while let Some(row) = rows
+                .try_next()
+                .await
+                .map_err(|error| mysql_read_error(error, "数据库查询失败。"))?
+            {
                 if result.len() == MAX_ROWS {
                     return Err("查询结果超过 500 行，请分页。".into());
                 }
@@ -245,6 +253,28 @@ impl Connection {
     }
 }
 
+fn mysql_read_error(error: sqlx::Error, fallback: &str) -> ServiceError {
+    const TLS_FAILURE: &str = "MySQL TLS 握手或证书校验失败。校验身份时需使用受信证书，且证书须匹配连接主机。";
+    let message = match error {
+        sqlx::Error::Tls(_) => TLS_FAILURE,
+        // SQLx's rustls socket wraps handshake validation errors in an I/O error.
+        sqlx::Error::Io(error) if error.kind() == std::io::ErrorKind::InvalidData => TLS_FAILURE,
+        sqlx::Error::Io(_) => "MySQL 网络连接失败或已断开。",
+        sqlx::Error::PoolTimedOut => return ServiceError::new(ErrorCode::Timeout, "连接 MySQL 超时。"),
+        sqlx::Error::Database(error) => match error
+            .try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
+            .map(|error| error.number())
+        {
+            Some(1045) => "MySQL 用户或密码验证失败。",
+            Some(1044 | 1049) => "默认库不存在或账户没有访问权限。",
+            Some(3159 | 2026) => "MySQL 服务器拒绝当前 TLS 配置。",
+            _ => fallback,
+        },
+        _ => fallback,
+    };
+    message.into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +303,21 @@ mod tests {
         }
         options.transport = Transport::VerifyIdentity;
         assert!(options.validate().is_ok());
+    }
+
+    #[test]
+    fn mysql_read_errors_explain_tls_failure_without_exposing_driver_details() {
+        let details = "private driver details";
+        for error in [
+            sqlx::Error::Tls(details.into()),
+            sqlx::Error::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, details)),
+        ] {
+            let message = mysql_read_error(error, "数据库查询失败。").to_string();
+            assert!(message.contains("TLS") && message.contains("证书"));
+            assert!(!message.contains(details));
+        }
+        let timeout = mysql_read_error(sqlx::Error::PoolTimedOut, "数据库查询失败。");
+        assert_eq!(timeout.code, ErrorCode::Timeout);
     }
 
     #[test]
@@ -463,14 +508,18 @@ pub struct Connections(Mutex<HashMap<Uuid, Weak<Connection>>>);
 
 impl Connections {
     pub fn connection(&self, app: &AppHandle, id: Uuid) -> Result<Arc<Connection>, String> {
+        self.connection_at(app, id, None).map_err(|e| e.to_string())
+    }
+
+    fn connection_at(&self, app: &AppHandle, id: Uuid, expected: Option<&str>) -> Result<Arc<Connection>, ServiceError> {
         let path = config_path(app, id)?;
         let transaction = file_io::resource_lock(&path.with_extension("lock")).map_err(|e| e.to_string())?;
         let _transaction = transaction.lock().map_err(|_| "连接配置不可用。")?;
+        let profile = profiles::read_at(&path, id, expected)?.ok_or("连接配置不存在。")?;
         if let Some(connection) = self.0.lock().map_err(|_| "连接服务不可用。")?.get(&id).and_then(Weak::upgrade) {
             return Ok(connection);
         }
-        let config = read_config(&path, id)?;
-        let password = credentials::read(id)?.ok_or("此计算机上没有保存连接凭据。")?;
+        let password = credentials::read(profile.credential())?.ok_or("此计算机上没有保存连接凭据。")?;
         let mut open = self.0.lock().map_err(|_| "连接服务不可用。")?;
         open.retain(|_, connection| connection.strong_count() > 0);
         if open.len() >= LIMIT {
@@ -479,7 +528,7 @@ impl Connections {
         // A lazy pool needs a Tokio context, even when requested by a QuickJS worker.
         let handle = tauri::async_runtime::handle();
         let _runtime = handle.inner().enter();
-        let connection = Arc::new(Connection::new(config, &password));
+        let connection = Arc::new(Connection::new(profile.config, &password));
         open.insert(id, Arc::downgrade(&connection));
         Ok(connection)
     }
@@ -490,33 +539,7 @@ impl Connections {
         config: ConnectionConfig,
         password: Option<String>,
     ) -> Result<(), String> {
-        config.validate()?;
-        let path = config_path(app, config.id)?;
-        let transaction = file_io::resource_lock(&path.with_extension("lock")).map_err(|e| e.to_string())?;
-        let _transaction = transaction.lock().map_err(|_| "连接配置不可用。")?;
-        if self.0.lock().map_err(|_| "连接服务不可用。")?
-            .get(&config.id)
-            .is_some_and(|connection| connection.strong_count() > 0)
-        {
-            return Err("连接正在使用，请先释放连接。".into());
-        }
-        let previous = credentials::read(config.id)?;
-        if previous.is_none() && password.is_none() {
-            return Err("请先保存此连接的凭据。".into());
-        }
-        if let Some(password) = password {
-            credentials::write(config.id, &password)?;
-        }
-        let result = (|| {
-            let text = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
-            file_io::write_atomic(path, text).map_err(|e| e.to_string())
-        })();
-        if result.is_err() {
-            if let Err(error) = credentials::restore(config.id, previous.as_deref()) {
-                return Err(format!("{}；无法还原凭据：{error}", result.unwrap_err()));
-            }
-        }
-        result
+        profiles::save(self, app, config, None, password, None).map(|_| ()).map_err(|e| e.to_string())
     }
 }
 
@@ -527,17 +550,6 @@ fn config_path(app: &AppHandle, id: Uuid) -> Result<PathBuf, String> {
     let parent = file.parent().ok_or("无效连接配置路径。")?;
     file_io::create_dir_all(parent).map_err(|e| e.to_string())?;
     Ok(file)
-}
-
-fn read_config(path: &std::path::Path, id: Uuid) -> Result<ConnectionConfig, String> {
-    let config: ConnectionConfig =
-        serde_json::from_slice(&file_io::read(path).map_err(|e| e.to_string())?)
-            .map_err(|_| "连接配置无效。")?;
-    if config.id != id {
-        return Err("连接标识不匹配。".into());
-    }
-    config.validate()?;
-    Ok(config)
 }
 
 #[tauri::command]

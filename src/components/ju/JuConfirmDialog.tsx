@@ -10,16 +10,25 @@ export function JuConfirmDialog({
     cancelLabel = "取消",
     onConfirm,
     destructive = false,
+    open: controlledOpen,
+    onOpenChange,
 }: {
     title: string;
     description: string;
-    trigger: ReactNode;
+    trigger?: ReactNode;
     confirmLabel?: string;
     cancelLabel?: string;
     onConfirm: () => void;
     destructive?: boolean;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
 }) {
-    const [open, setOpen] = useState(false);
+    const [internalOpen, setInternalOpen] = useState(false);
+    const open = controlledOpen ?? internalOpen;
+    const setOpen = (next: boolean) => {
+        if (controlledOpen === undefined) setInternalOpen(next);
+        onOpenChange?.(next);
+    };
     return (
         <JuDialog
             title={title}

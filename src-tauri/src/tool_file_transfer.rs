@@ -81,6 +81,30 @@ fn validate_extension(extension: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub async fn export_tool_text(
+    window: WebviewWindow, tool: String, name: String, extension: String, text: String,
+) -> Result<bool, String> {
+    if !tool_documents::owns_window(&window, &tool) {
+        return Err("窗口无权导出此工具文件。".into());
+    }
+    validate_extension(&extension)?;
+    if !tool_documents::valid_component(&name) || text.len() > 64 * 1024 * 1024 {
+        return Err("导出名称无效或文本超过 64 MiB。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = window.dialog().file().set_parent(&window)
+            .set_file_name(&name).add_filter(extension.to_uppercase(), &[extension.as_str()])
+            .blocking_save_file() else { return Ok(false) };
+        let path = path.into_path().map_err(|error| error.to_string())?;
+        if file_io::symlink_metadata(&path).is_ok_and(|meta| !meta.is_file() || file_io::redirected(&meta)) {
+            return Err("导出目标不是普通文件。".into());
+        }
+        file_io::write_atomic(path, text).map_err(|error| error.to_string())?;
+        Ok(true)
+    }).await.map_err(|error| error.to_string())?
+}
+
 fn read_imports(paths: Vec<PathBuf>, extension: &str) -> Result<Vec<ImportedText>, String> {
     const FILE_LIMIT: u64 = 32 * 1024 * 1024;
     const BATCH_LIMIT: u64 = 64 * 1024 * 1024;

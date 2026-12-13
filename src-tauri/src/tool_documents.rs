@@ -54,7 +54,7 @@ pub fn redirected(metadata: &std::fs::Metadata) -> bool {
     file_io::redirected(metadata)
 }
 
-fn valid_component(name: &str) -> bool {
+pub(crate) fn valid_component(name: &str) -> bool {
     let device = name
         .split('.')
         .next()
@@ -211,6 +211,24 @@ fn move_file(directory: &Path, from: &str, to: &str) -> Result<(), String> {
 
 pub fn owns_window(window: &WebviewWindow, tool: &str) -> bool {
     builtin_tools::window_identity(window.label()).is_some_and(|(owner, _)| owner == tool)
+}
+
+#[tauri::command]
+pub async fn delete_tool_document(window: WebviewWindow, tool: String, name: String, revision: String) -> Result<(), ServiceError> {
+    if !owns_window(&window, &tool) {
+        return Err(ServiceError::new(ErrorCode::InvalidInput, "窗口无权删除此工具文档。"));
+    }
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let directory = directory(&app, &tool)?;
+        let lock = file_io::resource_lock(&directory).map_err(|error| error.to_string())?;
+        let _guard = lock.lock().map_err(|_| "工具文档服务不可用。")?;
+        let path = document_path(&directory, &name)?;
+        if snapshot(&path, None)?.revision.as_deref() != Some(&revision) {
+            return Err(ServiceError::new(ErrorCode::Conflict, "文档已变化，未删除。"));
+        }
+        file_io::remove_file(path).map_err(|error| error.to_string().into())
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

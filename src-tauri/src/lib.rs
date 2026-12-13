@@ -10,6 +10,7 @@ mod uninstall_data;
 pub use uninstall_data::clear_local_data_on_uninstall;
 mod tool_background;
 mod tool_documents;
+mod tool_directories;
 mod tool_file_transfer;
 mod tool_windows;
 mod file_io;
@@ -1196,6 +1197,11 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Destroyed)
+                && let Some(readers) = window.app_handle().try_state::<connections::MysqlReaders>()
+            {
+                readers.release_window(window.label());
+            }
             if window.label() == "settings" && matches!(event, WindowEvent::Destroyed) {
                 if let Some(capture) = window.app_handle().try_state::<ShortcutCapture>() {
                     if let Ok(mut current) = capture.0.lock() { *current = None; }
@@ -1320,6 +1326,7 @@ pub fn run() {
         .manage(window_operations::WindowOperations::new(["main".into(), "settings".into()]))
         .manage(tool_background::Backgrounds::default())
         .manage(connections::Connections::default())
+        .manage(connections::MysqlReaders::default())
         .manage(tool_file_transfer::ToolFileDrops::default())
         .manage(update_check::UpdateOperation::default())
         .manage(update_check::UpdateCheckState::default())
@@ -1331,14 +1338,26 @@ pub fn run() {
             tool_background::run_tool_request,
             tool_windows::read_builtin_window_data,
             connections::save_mysql_connection,
+            connections::profiles::list_mysql_profiles,
+            connections::profiles::save_mysql_profile,
+            connections::profiles::delete_mysql_profile,
+            connections::profiles::reveal_mysql_password,
+            connections::profiles::test_mysql_profile,
+            connections::metadata::open_mysql_reader,
+            tool_directories::choose_tool_directory,
+            tool_directories::tool_directory_operation,
+            connections::metadata::read_mysql_metadata,
+            connections::metadata::close_mysql_reader,
             external_files::choose_external_file,
             tool_documents::read_tool_document,
             tool_documents::write_tool_document,
+            tool_documents::delete_tool_document,
             unified_config::read_tool_config,
             unified_config::update_tool_config,
             tool_documents::list_tool_files,
             tool_documents::move_tool_file,
             tool_file_transfer::choose_tool_import_files,
+            tool_file_transfer::export_tool_text,
             tool_file_transfer::read_tool_file_drop,
             tool_file_transfer::copy_tool_file,
             tool_windows::open_builtin_window,

@@ -1762,7 +1762,8 @@ h1 {
 .ju-select-placeholder { color: var(--muted-foreground); }
 
 .ju-select-content {
-    z-index: 10;
+    /* Select menus are portalled to the body, including those opened inside a dialog. */
+    z-index: 22;
     width: var(--radix-popover-trigger-width);
     max-height: min(240px, var(--radix-popover-content-available-height));
     overflow: auto;
@@ -1772,6 +1773,15 @@ h1 {
     background: var(--background);
     box-shadow: var(--shadow-menu);
 }
+
+.showcase-list-demo { display: grid; gap: 12px; min-width: 0; }
+.showcase-list-page { height: 100vh; overflow: auto; padding: 24px; }
+.showcase-list-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.showcase-list-controls > .ju-field { flex: 1 1 170px; max-width: 250px; }
+.showcase-list-status { color: var(--muted-foreground); }
+.showcase-list-status[data-tone="success"] { color: var(--success); }
+.showcase-list-status[data-tone="danger"] { color: var(--destructive); }
+.showcase-list-status[data-tone="warning"] { color: var(--warning); }
 
 .ju-select-item {
     display: flex;

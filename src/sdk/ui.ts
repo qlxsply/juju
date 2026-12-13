@@ -40,9 +40,13 @@ export function toolClient(tool: string) {
         request: <T>(method: string, data: unknown = null) => unwrap(invoke<T>("run_tool_request", {
             tool, method, data, instance: new URLSearchParams(window.location.search).get("instance"),
         })),
-        readDocument: (name: string) => unwrap(invoke<DocumentSnapshot>("read_tool_document", { tool, name })),
+        readDocument: (name: string) => unwrap(invokePrivate<DocumentSnapshot>("read_tool_document", { tool, name })),
         writeDocument: (name: string, text: string, revision: string | null) =>
-            unwrap(invoke<string>("write_tool_document", { tool, name, text, revision })),
+            unwrap(invokePrivate<string>("write_tool_document", { tool, name, text, revision })),
+        deleteDocument: (name: string, revision: string) =>
+            unwrap(invokePrivate<void>("delete_tool_document", { tool, name, revision })),
+        exportText: (name: string, extension: string, text: string) =>
+            unwrap(invokePrivate<boolean>("export_tool_text", { tool, name, extension, text })),
         readConfig: (file: ConfigFile) => unwrap(invokePrivate<ConfigSnapshot>("read_tool_config", { tool, file })),
         updateConfig: (file: ConfigFile, revision: string, changes: Record<string, unknown>) =>
             unwrap(invokePrivate<void>("update_tool_config", { tool, file, revision, changes })),
