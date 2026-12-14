@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Database, Eye, Folder as FolderIcon, Table2 } from "lucide-react";
-import { JuBadge, JuButton, JuCheckbox, JuConfirmDialog, JuDataTable, JuDialog, JuEmptyState, JuInput, JuTabs, JuToolbar } from "../../components/ju";
+import { JuBadge, JuButton, JuCheckbox, JuConfirmDialog, JuDialog, JuEmptyState, JuInput, JuList, JuOverflowText, JuTabs, JuToolbar } from "../../components/ju";
 import type { MysqlProfile } from "../../sdk/mysql";
 import { toolClient } from "../../sdk/ui";
 import {
@@ -41,14 +41,14 @@ function TreeNode({ label, active, select, children, icon }: {
 }
 
 function ObjectDetail({ object }: { object: ObjectDefinition }) {
-    const columns = <JuDataTable columns={[
-        { id: "name", header: "名称", cell: row => row.name },
-        { id: "type", header: "类型", cell: row => row.type },
-        { id: "nullable", header: "允许空值", cell: row => row.nullable ? "是" : "否" },
-        { id: "default", header: "默认值", cell: row => row.defaultValue ?? "—" },
-        { id: "extra", header: "附加属性", cell: row => row.extra },
-        { id: "comment", header: "注释", cell: row => row.comment },
-    ]} data={object.columns ?? []} getRowId={column => column.name} />;
+    const columns = <JuList label="字段" maxHeight="50vh" rowKey="name" rows={object.columns ?? []} columns={[
+        { key: "name", title: "名称", minWidth: 110 },
+        { key: "type", title: "类型", minWidth: 110 },
+        { key: "nullable", title: "允许空值", width: 90, render: row => row.nullable ? "是" : "否" },
+        { key: "defaultValue", title: "默认值", render: row => row.defaultValue ?? "—" },
+        { key: "extra", title: "附加属性" },
+        { key: "comment", title: "注释", minWidth: 110, render: row => <JuOverflowText text={row.comment} /> },
+    ]} />;
     const raw = { id: "sql", label: "原始 SQL", content: <pre className="mysql-sql">{object.ddl}</pre> };
     if (object.kind === "view") return <JuTabs label="视图详情" tabs={[
         { id: "columns", label: "字段", content: columns },
@@ -60,10 +60,11 @@ function ObjectDetail({ object }: { object: ObjectDefinition }) {
     return <JuTabs label="表详情" tabs={[
             { id: "columns", label: "字段", content: columns },
             ...([["primary", "主键"], ["index", "索引"], ["foreign", "外键"], ["check", "检查约束"]] as const).map(([kind, label]) => ({
-                id: kind, label, content: <JuDataTable columns={[
-                    { id: "name", header: "名称", cell: row => row.name },
-                    { id: "sql", header: "定义", cell: row => <code>{row.sql}</code> },
-                ]} data={table.parts.filter(part => part.kind === kind)} getRowId={part => part.name} />,
+                id: kind, label, content: <JuList label={label} maxHeight="50vh" rowKey="name"
+                    rows={table.parts.filter(part => part.kind === kind)} columns={[
+                        { key: "name", title: "名称", width: 130 },
+                        { key: "sql", title: "定义", minWidth: 180, render: row => <code><JuOverflowText text={row.sql} /></code> },
+                    ]} />,
             })), raw,
     ]} />;
 }

@@ -2,14 +2,29 @@ import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Ellipsis, Plus, Save } from "lucide-react";
 import {
-    JuBadge, JuButton, JuCheckbox, JuConfirmDialog, JuDataTable, type JuColumn,
-    JuDialog, JuDialogClose, JuEmptyState, JuIconButton, JuInput, JuLoading,
-    JuOverflowText, JuPagination, JuRadioGroup, JuSearchInput, JuSelect,
-    JuSeparator, JuStatusBar, JuSwitch, JuTabs, JuText, JuTextarea, JuToast,
+    JuBadge, JuButton, JuCheckbox, JuConfirmDialog,
+    JuDialog, JuDialogClose, JuEmptyState, JuIconButton, JuInput, JuList, JuLoading,
+    JuOverflowText, JuPagination, JuRadioGroup, JuSelect,
+    JuSeparator, JuSlider, JuStatusBar, JuSwitch, JuTabs, JuText, JuTextarea, JuToast,
     JuToolbar, JuTooltip, ValidationIndicator, type ValidationLevel,
 } from "../../components/ju";
 import { validationIndicatorDefinitions } from "../../components/ju/validation-indicator-definitions";
 import { ShowcaseExample } from "./ShowcaseExample";
+
+export function SliderExamples() {
+    const [volume, setVolume] = useState(60);
+    const formatPercent = (value: number) => `${value}%`;
+
+    return <>
+        <ShowcaseExample title="可编辑滑块" description="点击或拖动轨道，或者用 Tab 聚焦后按方向键调整。Home 和 End 跳到两端。">
+            <JuSlider label="音量" min={0} max={100} step={5} value={volume}
+                formatValue={formatPercent} onValueChange={setVolume} />
+        </ShowcaseExample>
+        <ShowcaseExample title="只读滑块" description="以静态刻度展示同一个值，并标记为只读。它不会进入 Tab 顺序。">
+            <JuSlider label="当前音量" min={0} max={100} value={volume} formatValue={formatPercent} readOnly />
+        </ShowcaseExample>
+    </>;
+}
 
 export function ButtonExamples() {
     return <>
@@ -205,58 +220,6 @@ export function RadioGroupExamples() {
     </ShowcaseExample>;
 }
 
-interface DemoRow {
-    name: string;
-    category: string;
-    status: "ready" | "planned";
-}
-
-const rows: DemoRow[] = [
-    { name: "JuJu 设计系统", category: "基础能力", status: "ready" },
-    { name: "ToTo 提醒", category: "工具", status: "planned" },
-    { name: "JSON 文档", category: "工具", status: "planned" },
-];
-
-const columns: JuColumn<DemoRow>[] = [
-    { id: "name", header: "名称", cell: (row) => row.name },
-    { id: "category", header: "分类", cell: (row) => row.category },
-    { id: "status", header: "状态", cell: (row) => (
-        <JuBadge variant={row.status === "ready" ? "success" : "muted"}>{row.status === "ready" ? "可用" : "计划中"}</JuBadge>
-    ) },
-];
-
-export function SearchInputExamples() {
-    const [query, setQuery] = useState("");
-    const [clearable, setClearable] = useState("示例关键词");
-    const filtered = rows.filter((row) => row.name.toLowerCase().includes(query.trim().toLowerCase()));
-    return <>
-        <ShowcaseExample title="即时过滤" description="输入名称即时过滤下方表格。" wide>
-            <JuSearchInput label="过滤表格" value={query} onValueChange={setQuery} placeholder="搜索工具名称" />
-            <JuDataTable caption="搜索结果" columns={columns} data={filtered} getRowId={(row) => row.name} emptyMessage="没有匹配结果" />
-        </ShowcaseExample>
-        <ShowcaseExample title="一键清除" description="输入非空时显示清除按钮，点击后可重新输入。">
-            <JuSearchInput label="清除搜索词" value={clearable} onValueChange={setClearable} />
-        </ShowcaseExample>
-    </>;
-}
-
-export function DataTableExamples() {
-    const [selected, setSelected] = useState<string | null>(null);
-    return <>
-        <ShowcaseExample title="自定义列" description="状态列在单元格中渲染徽标，其他列显示普通文本。" wide>
-            <JuDataTable caption="自定义列表格" columns={columns} data={rows} getRowId={(row) => row.name} />
-        </ShowcaseExample>
-        <ShowcaseExample title="行选择" description="点击一行选中它，并显示当前选中的记录。" wide>
-            <JuDataTable columns={columns} data={rows} getRowId={(row) => row.name}
-                selectedRowId={selected} onRowClick={(row) => setSelected(row.name)} />
-            <output>选中行：{selected ?? "未选择"}</output>
-        </ShowcaseExample>
-        <ShowcaseExample title="空表格" description="没有数据时保留表头，并使用指定的空状态文本。" wide>
-            <JuDataTable caption="空表格" columns={columns} data={[]} getRowId={(row) => row.name} emptyMessage="暂无可用工具" />
-        </ShowcaseExample>
-    </>;
-}
-
 export function OverflowTextExamples() {
     return <>
         <ShowcaseExample title="未截断文本" description="宽度足够时完整显示短文本。">
@@ -269,10 +232,10 @@ export function OverflowTextExamples() {
             <div className="overflow-demo-width"><JuOverflowText text="https://example.com/design-system/components/overflow-text?source=workbench" /></div>
         </ShowcaseExample>
         <ShowcaseExample title="在表格中使用" description="不增加列宽，也能从单元格展开查看完整备注。" wide>
-            <JuDataTable caption="溢出文本示例表格" columns={[
-                { id: "name", header: "事项", cell: (row) => row.name },
-                { id: "notes", header: "备注", cell: (row) => <div className="overflow-demo-width"><JuOverflowText text={row.notes} /></div> },
-            ]} data={[{ name: "示例事项", notes: "表格列宽有限时，完整内容仍可展开查看并复制。" }]} getRowId={(row) => row.name} />
+            <JuList label="溢出文本示例表格" columns={[
+                { key: "name", title: "事项", width: 110 },
+                { key: "notes", title: "备注", render: row => <div className="overflow-demo-width"><JuOverflowText text={row.notes} /></div> },
+            ]} rows={[{ name: "示例事项", notes: "表格列宽有限时，完整内容仍可展开查看并复制。" }]} rowKey="name" />
         </ShowcaseExample>
     </>;
 }

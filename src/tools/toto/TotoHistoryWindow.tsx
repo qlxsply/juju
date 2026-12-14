@@ -6,9 +6,9 @@ import { isTauri } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
 import totoIcon from "../../assets/icons/toto/64x64.png";
 import { Temporal } from "@js-temporal/polyfill";
-import { JuButton, JuDataTable, JuDialog, JuInput, JuSelect, JuPresetDateRangePicker, JuOverflowText, JuText } from "../../components/ju";
+import { JuButton, JuList, JuDialog, JuInput, JuSelect, JuPresetDateRangePicker, JuOverflowText, JuText } from "../../components/ju";
 import { presetDateRange } from "../../components/date-time/date-range-presets";
-import type { JuColumn } from "../../components/ju";
+import type { JuListColumn } from "../../components/ju";
 import { loadTotoHistory, type TotoHistoryItem } from "./client";
 import { closeCurrentToolWindow } from "../../services/desktop";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
@@ -96,6 +96,7 @@ export function TotoHistoryWindow() {
             const delta = event.key === "ArrowDown" ? 1 : -1;
             const nextIndex = index < 0 ? (delta > 0 ? 0 : rows.length - 1) : (index + delta + rows.length) % rows.length;
             setSelected(rows[nextIndex]);
+            event.currentTarget.querySelector("tbody")?.rows[nextIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
         }
         if (event.key === "Enter" && selectedRow) {
             event.preventDefault();
@@ -103,14 +104,14 @@ export function TotoHistoryWindow() {
         }
     };
 
-    const columns: JuColumn<TotoHistoryItem>[] = [
-        { id: "content", header: "事项内容", cell: (item) => <JuOverflowText text={item.content} tabIndex={-1} /> },
-        { id: "planned", header: "计划时间", cell: (item) => item.planned_at ?? "—" },
-        { id: "reminder", header: "提醒时间", cell: (item) => item.reminder_at ?? "—" },
-        { id: "ended", header: "结束时间", cell: (item) => item.ended_at },
-        { id: "created", header: "创建时间", cell: (item) => item.created_at },
-        { id: "status", header: "状态", cell: (item) => item.end_status },
-        { id: "notes", header: "备注", cell: (item) => <JuOverflowText text={item.notes || "—"} tabIndex={-1} /> },
+    const columns: JuListColumn<TotoHistoryItem>[] = [
+        { key: "content", title: "事项内容", width: 235, render: item => <JuOverflowText text={item.content} tabIndex={-1} /> },
+        { key: "planned_at", title: "计划时间", width: 142, render: item => item.planned_at ?? "—" },
+        { key: "reminder_at", title: "提醒时间", width: 142, render: item => item.reminder_at ?? "—" },
+        { key: "ended_at", title: "结束时间", width: 142 },
+        { key: "created_at", title: "创建时间", width: 142 },
+        { key: "end_status", title: "状态", width: 85 },
+        { key: "notes", title: "备注", minWidth: 100, render: item => <JuOverflowText text={item.notes || "—"} tabIndex={-1} /> },
     ];
 
     const runQuery = () => {
@@ -178,21 +179,14 @@ export function TotoHistoryWindow() {
             {error && <p className="settings-error toto-history-error" role="alert">{error}</p>}
             <div className="toto-history-table" onClick={(event) => {
                 if (event.target instanceof Element && !event.target.closest(".ju-overflow-text[role='button']")) {
-                    event.currentTarget.querySelector<HTMLElement>(".ju-table-container")?.focus({ preventScroll: true });
+                    event.currentTarget.querySelector<HTMLElement>(".ju-list-viewport")?.focus({ preventScroll: true });
                 }
             }}>
-            <JuDataTable
-                caption="ToTo 历史事项"
-                columns={columns}
-                data={rows}
-                getRowId={(item) => item.id}
-                emptyMessage="暂无符合条件的历史事项"
-                selectedRowId={selectedRow?.id}
-                onRowClick={setSelected}
-                onRowDoubleClick={setDetailItem}
-                onKeyDown={handleHistoryKeys}
-                tabIndex={-1}
-            />
+                <JuList label="ToTo 历史事项" columns={columns} rows={rows} rowKey="id"
+                    appearance="striped" headerHeight={40} rowHeight={36} maxHeight="100%"
+                    emptyMessage="暂无符合条件的历史事项" selectedKey={selectedRow?.id ?? null}
+                    onRowClick={setSelected} onRowDoubleClick={setDetailItem}
+                    onViewportKeyDown={handleHistoryKeys} viewportTabIndex={-1} />
             </div>
             <footer className="toto-history-pagination">
                     <span>共 {filtered.length} 条，第 {currentPage}/{pageCount} 页</span>

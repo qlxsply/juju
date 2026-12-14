@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import {
     BadgeExamples, ButtonExamples, CheckboxExamples, ConfirmDialogExamples,
-    DataTableExamples, DialogExamples, EmptyStateExamples, IconButtonExamples, InputExamples,
+    DialogExamples, EmptyStateExamples, IconButtonExamples, InputExamples,
     LoadingExamples, OverflowTextExamples, PaginationExamples, RadioGroupExamples,
-    SearchInputExamples, SelectExamples, SeparatorExamples, StatusBarExamples, SwitchExamples,
+    SelectExamples, SeparatorExamples, SliderExamples, StatusBarExamples, SwitchExamples,
     TabsExamples, TextExamples, TextareaExamples, ToastExamples, ToolbarExamples,
     TooltipExamples, ValidationIndicatorExamples,
 } from "./ComponentExamples";
@@ -11,7 +11,8 @@ import {
     DatePickerExamples, DateRangePickerExamples, DateTimePickerExamples,
     PresetDateRangePickerExamples, RelativeTimeExamples, TimePickerExamples,
 } from "./DateTimeExamples";
-import { ListDemo } from "./ListDemo";
+import { ListDemo, ListPanelExamples } from "./ListDemo";
+import { ListRowActionsExamples, ListToolbarExamples } from "./ListComponentExamples";
 
 interface ComponentGuide {
     name: string;
@@ -38,8 +39,8 @@ export const listPage: ComponentPage = {
         source: "src/components/ju/JuList.tsx",
         capabilities: [
             "自定义列宽和单元格内容，支持固定表头、固定最右列和双向覆盖式滚动。",
-            "功能按钮、搜索框和操作列可独立配置。只有搜索框时左对齐，与功能按钮同时出现时右对齐。",
-            "支持行状态样式和行选择，可用 JuListRowActions 组织行内按钮和菜单，业务回调由调用方提供。",
+            "列表接收待显示的数据，无分页；最大高度只限制表格区域，数据较少时自然撑开。",
+            "可切换斑马纹或按状态设置行的颜色。",
         ],
     },
 };
@@ -250,27 +251,38 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
     {
         title: "数据展示",
         pages: [
-            {
-                id: "search-input", title: "搜索输入", content: <SearchInputExamples />,
-                componentGuide: {
-                    name: "JuSearchInput", source: "src/components/ju/JuSearchInput.tsx",
-                    capabilities: [
-                        "提供受控搜索输入和清除按钮，通过 onValueChange 返回当前关键词。",
-                        "由调用方决定如何用关键词筛选列表或执行查询。",
-                    ],
-                },
-            },
-            {
-                id: "data-table", title: "数据表格", content: <DataTableExamples />,
-                componentGuide: {
-                    name: "JuDataTable", source: "src/components/ju/JuDataTable.tsx",
-                    capabilities: [
-                        "按列渲染数据，可为单元格提供自定义内容，并在无数据时保留表头和空状态。",
-                        "支持显示选中行以及行点击、双击回调。",
-                    ],
-                },
-            },
             listPage,
+            {
+                id: "list-toolbar", title: "列表工具栏", content: <ListToolbarExamples />,
+                componentGuide: {
+                    name: "JuListToolbar", source: "src/components/ju/JuListToolbar.tsx",
+                    capabilities: [
+                        "接收独立的操作区和筛选区；只有一组内容时靠左，两组同时出现时筛选区靠右。",
+                        "按传入顺序优先显示常用操作。宽度不足时，其余操作进入更多菜单，筛选区保持可用。",
+                    ],
+                },
+            },
+            {
+                id: "slider", title: "滑块", content: <SliderExamples />,
+                componentGuide: {
+                    name: "JuSlider", source: "src/components/ju/JuSlider.tsx",
+                    capabilities: [
+                        "在指定范围内调节一个值，支持自定义步长和数值显示格式。",
+                        "可编辑时支持键盘操作，焦点环只显示在圆点上；只读时展示当前值，不进入 Tab 顺序。",
+                    ],
+                },
+            },
+            {
+                id: "list-row-actions", title: "列表行操作", content: <ListRowActionsExamples />,
+                componentGuide: {
+                    name: "JuListRowActions", source: "src/components/ju/JuListRowActions.tsx",
+                    capabilities: [
+                        "1–3 个操作全部直接显示；超过 3 个时保留前两个，其余按顺序放入更多菜单。",
+                        "仅显示文字，普通、警告和危险分别使用主色、警告和危险颜色令牌。",
+                        "菜单在滚动区域外渲染，操作按钮不会触发行点击或双击。",
+                    ],
+                },
+            },
             {
                 id: "overflow-text", title: "溢出文本", content: <OverflowTextExamples />,
                 componentGuide: {
@@ -383,6 +395,21 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                     capabilities: [
                         "以统一的状态栏样式呈现当前状态、记录数量等辅助信息。",
                         "由调用方组合和更新内容，可用弹性空白组织左右区域。",
+                    ],
+                },
+            },
+        ],
+    },
+    {
+        title: "组合组件",
+        pages: [
+            {
+                id: "list-panel", title: "列表面板", content: <ListPanelExamples />,
+                componentGuide: {
+                    name: "JuListPanel", source: "src/components/ju/JuListPanel.tsx",
+                    capabilities: [
+                        "将 JuListToolbar 和 JuList 放在同一边框内，工具栏保留在表格滚动区域外。",
+                        "面板可统一限制宽度；由列表限制表格高度，由调用方处理筛选和操作。",
                     ],
                 },
             },

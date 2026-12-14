@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-    JuBadge, JuButton, JuCheckbox, JuConfirmDialog, JuDataTable, JuEmptyState, JuInput,
-    JuSearchInput, JuSelect, JuTabs, JuToolbar,
+    filterListRows, JuBadge, JuButton, JuCheckbox, JuConfirmDialog, JuEmptyState, JuInput,
+    JuList, JuOverflowText, JuSelect, JuTabs, JuToolbar,
 } from "../../components/ju";
 import type { MysqlProfile } from "../../sdk/mysql";
 import { toolClient } from "../../sdk/ui";
@@ -149,6 +149,9 @@ export function ComparePane({ catalog, catalogError, profiles, work }: {
         `A：${output.a.source} (${output.a.completedAt}, ${output.a.server.version})\nB：${output.b.source} (${output.b.completedAt}, ${output.b.server.version})`);
     const steps = generated?.comparison.steps ?? [];
     const rows = output?.comparison.differences ?? [];
+    const visibleRows = filterListRows(rows, search, ["label"]).filter(row =>
+        (filter === "all" || (filter === "different" ? row.status !== "same" : filter === row.status))
+        && (kindFilter === "all" || kindFilter === (row.kind ?? "database")));
     const beginExport = (copy: boolean) => {
         if (!plan || !steps.length) return;
         void work.run(copy ? "复制 SQL" : "导出 SQL", async () => {
@@ -174,7 +177,8 @@ export function ComparePane({ catalog, catalogError, profiles, work }: {
         {output && <JuTabs label="结构对比结果" value={resultTab} onValueChange={setResultTab} tabs={[
             { id: "diff", label: `差异 (${rows.filter(row => row.status !== "same").length})`, content: <>
                 <JuToolbar>
-                    <JuSearchInput label="搜索差异" value={search} onValueChange={setSearch} />
+                    <JuInput label="搜索差异" type="search" placeholder="搜索差异" value={search}
+                        onChange={event => setSearch(event.currentTarget.value)} />
                     <JuSelect label="状态" value={filter} options={[
                         { value: "different", label: "仅差异" }, { value: "all", label: "全部" },
                         ...Object.entries(statuses).map(([value, label]) => ({ value, label })),
@@ -184,21 +188,21 @@ export function ComparePane({ catalog, catalogError, profiles, work }: {
                         { value: "table", label: "表" }, { value: "view", label: "视图" },
                     ]} onValueChange={setKindFilter} />
                 </JuToolbar>
-                <div className="mysql-difference-layout"><JuDataTable columns={[
-                    { id: "object", header: "对象", cell: row => <JuButton variant="ghost" onClick={() => setSelected(row.id)}>{row.label}</JuButton> },
-                    { id: "status", header: "状态", cell: row => <JuBadge>{statuses[row.status]}</JuBadge> },
-                    { id: "notes", header: "差异", cell: row => row.notes.join("；") || "—" },
-                ]} data={rows.filter(row => row.label.toLowerCase().includes(search.trim().toLowerCase())
-                    && (filter === "all" || (filter === "different" ? row.status !== "same" : filter === row.status))
-                    && (kindFilter === "all" || kindFilter === (row.kind ?? "database")))}
-                    getRowId={row => row.id} selectedRowId={selected} onRowClick={row => setSelected(row.id)}
+                <div className="mysql-difference-layout"><JuList label="差异列表" maxHeight="50vh" columns={[
+                    { key: "object", title: "对象", minWidth: 110, render: row =>
+                        <JuButton variant="ghost" size="compact" title={row.label} onClick={() => setSelected(row.id)}>
+                            <span className="mysql-difference-name">{row.label}</span>
+                        </JuButton> },
+                    { key: "status", title: "状态", width: 112, render: row => <JuBadge>{statuses[row.status]}</JuBadge> },
+                    { key: "notes", title: "差异", minWidth: 100, render: row => <JuOverflowText text={row.notes.join("；") || "—"} /> },
+                ]} rows={visibleRows} rowKey="id" selectedKey={selected} onRowClick={row => setSelected(row.id)}
                     emptyMessage="当前范围无匹配差异" />
                 {rows.filter(row => row.id === selected).map(row => <section key={row.id} className="mysql-difference-detail">
-                    {Boolean(row.properties?.length) && <JuDataTable columns={[
-                        { id: "name", header: "变更项", cell: value => value.name },
-                        { id: "before", header: "A", cell: value => <code>{value.before ?? "—"}</code> },
-                        { id: "after", header: "B", cell: value => <code>{value.after ?? "—"}</code> },
-                    ]} data={row.properties ?? []} getRowId={(value) => JSON.stringify(value)} />}
+                    {Boolean(row.properties?.length) && <JuList label="变更属性" maxHeight="36vh" columns={[
+                        { key: "name", title: "变更项", minWidth: 100 },
+                        { key: "before", title: "A", render: value => <code><JuOverflowText text={value.before ?? "—"} /></code> },
+                        { key: "after", title: "B", render: value => <code><JuOverflowText text={value.after ?? "—"} /></code> },
+                    ]} rows={row.properties ?? []} rowKey={value => JSON.stringify(value)} />}
                     <div className="mysql-sources">
                         <div><h3>A：{row.label}</h3><pre className="mysql-sql">{row.before ?? "未提供定义"}</pre></div>
                         <div><h3>B：{row.label}</h3><pre className="mysql-sql">{row.after ?? "未提供定义"}</pre></div>

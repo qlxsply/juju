@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
-import { JuInput, JuList, JuListRowActions, JuSelect, type JuListColumn, type JuListTone } from "../../components/ju";
+import {
+    filterListRows, JuInput, JuList, JuListPanel, JuListRowActions, JuListToolbar, JuSelect, JuSlider,
+    type JuListColumn, type JuListTone,
+} from "../../components/ju";
 import { useTimeContext } from "../../components/date-time/time-context";
 import { ShowcaseExample } from "./ShowcaseExample";
 
@@ -30,7 +33,6 @@ interface DemoOrder {
     status: typeof statuses[number];
     source: string;
     salesperson: string;
-    active: boolean;
 }
 
 function pick<T>(values: readonly T[]): T {
@@ -54,116 +56,24 @@ function createOrder(sequence: number, now: number): DemoOrder {
         status: pick(statuses),
         source: pick(sources),
         salesperson: pick(salespeople),
-        active: sequence % 2 === 1,
     };
 }
 
-interface ListScenario {
-    title: string;
-    description: string;
-    hasButtons: boolean;
-    hasSearch: boolean;
-    hasRowActions: boolean;
-}
-
-const scenarios: ListScenario[] = [
-    {
-        title: "纯列表",
-        description: "没有功能按钮、搜索框或操作列，仅显示订单数据。",
-        hasButtons: false, hasSearch: false, hasRowActions: false,
-    },
-    {
-        title: "仅功能按钮",
-        description: "左侧显示「新增」「移除」，可添加模拟订单或移除末条。",
-        hasButtons: true, hasSearch: false, hasRowActions: false,
-    },
-    {
-        title: "仅搜索框",
-        description: "搜索框左对齐，按订单号、客户或商户即时筛选。",
-        hasButtons: false, hasSearch: true, hasRowActions: false,
-    },
-    {
-        title: "仅操作列",
-        description: "没有顶部工具栏，最右侧显示固定的操作列。",
-        hasButtons: false, hasSearch: false, hasRowActions: true,
-    },
-    {
-        title: "功能按钮与搜索框",
-        description: "「新增」「移除」在左侧，搜索框在右侧。",
-        hasButtons: true, hasSearch: true, hasRowActions: false,
-    },
-    {
-        title: "功能按钮与操作列",
-        description: "顶部保留列表级操作，行级操作放在固定末列。",
-        hasButtons: true, hasSearch: false, hasRowActions: true,
-    },
-    {
-        title: "搜索框与操作列",
-        description: "在左侧搜索订单，横向滚动时仍能看到操作列。",
-        hasButtons: false, hasSearch: true, hasRowActions: true,
-    },
-    {
-        title: "完整列表",
-        description: "同时展示功能按钮、搜索框和操作列。行操作仅展示按钮和菜单样式，不执行订单业务。",
-        hasButtons: true, hasSearch: true, hasRowActions: true,
-    },
-];
-
 const ignoreRowAction = () => undefined;
 const actionsColumn: JuListColumn<DemoOrder> = {
-    key: "actions", title: "操作", width: 170, fixed: "right",
-    render: (order) => <JuListRowActions moreLabel={`更多操作：${order.orderNo}`} moreText="更多" actions={[
+    key: "actions", title: "操作", width: 146, fixed: "right",
+    render: (order) => <JuListRowActions moreLabel={`更多操作：${order.orderNo}`} actions={[
         { key: "edit", label: "编辑", onClick: ignoreRowAction },
-        { key: "toggle", label: order.active ? "禁用" : "启动", onClick: ignoreRowAction },
-    ]} more={[
-        { key: "remove", label: "删除", type: "danger", onClick: ignoreRowAction },
         { key: "detail", label: "详情", onClick: ignoreRowAction },
+        { key: "cancel", label: "取消订单", tone: "warning", onClick: ignoreRowAction },
+        { key: "remove", label: "删除", tone: "danger", onClick: ignoreRowAction },
     ]} />,
 };
 
-function OrderListExample({ scenario, initialOrders, columns, appearance, width, height, now }: {
-    scenario: ListScenario;
-    initialOrders: DemoOrder[];
-    columns: JuListColumn<DemoOrder>[];
-    appearance: "status" | "striped";
-    width: number;
-    height: number;
-    now: number;
-}) {
-    const [orders, setOrders] = useState(initialOrders);
-    const nextSequence = useRef(initialOrders.length + 1);
-
-    function addOrder() {
-        const order = createOrder(nextSequence.current++, now);
-        setOrders(current => [...current, order]);
-    }
-
-    return <ShowcaseExample title={scenario.title} description={scenario.description} wide>
-        <JuList
-            label={`${scenario.title}订单列表`}
-            rows={orders}
-            columns={scenario.hasRowActions ? [...columns, actionsColumn] : columns}
-            rowKey="orderNo"
-            appearance={appearance}
-            maxHeight={height}
-            maxWidth={width}
-            rowTone={row => row.status.tone}
-            actions={scenario.hasButtons ? [
-                { key: "add", label: "新增", type: "primary", onClick: addOrder },
-                { key: "remove", label: "移除", disabled: !orders.length, onClick: () => setOrders(current => current.slice(0, -1)) },
-            ] : undefined}
-            filter={scenario.hasSearch ? { fields: ["orderNo", "customer", "merchant"], placeholder: "搜索订单号/客户/商户" } : undefined}
-        />
-    </ShowcaseExample>;
-}
-
-export function ListDemo() {
+function useOrderDemo() {
     const time = useTimeContext();
     const now = Date.parse(time.now);
-    const [initialOrders] = useState(() => Array.from({ length: 8 }, (_, index) => createOrder(index + 1, now)));
-    const [appearance, setAppearance] = useState<"status" | "striped">("striped");
-    const [width, setWidth] = useState(1400);
-    const [height, setHeight] = useState(340);
+    const [orders, setOrders] = useState(() => Array.from({ length: 8 }, (_, index) => createOrder(index + 1, now)));
     const currency = new Intl.NumberFormat(time.locale, { style: "currency", currency: "CNY" });
     const dateTime = new Intl.DateTimeFormat(time.locale, { timeZone: time.timeZone, dateStyle: "short", timeStyle: "short" });
     const columns: JuListColumn<DemoOrder>[] = [
@@ -180,18 +90,56 @@ export function ListDemo() {
         { key: "salesperson", title: "业务员", minWidth: 96 },
     ];
 
+    return { now, orders, setOrders, columns };
+}
+
+export function ListDemo() {
+    const { orders, columns } = useOrderDemo();
+    const [appearance, setAppearance] = useState<"status" | "striped">("striped");
+    const [width, setWidth] = useState(1400);
+    const [height, setHeight] = useState(340);
+
     return <div className="showcase-list-demo">
         <div className="showcase-list-controls">
             <JuSelect label="表格风格" value={appearance}
                 options={[{ value: "striped", label: "斑马纹表格" }, { value: "status", label: "状态表格" }]}
                 onValueChange={value => setAppearance(value === "status" ? "status" : "striped")} />
-            <JuInput label={`组件最大宽度 · ${width}px`} type="range" min={340} max={1400} value={width}
-                onChange={event => setWidth(event.currentTarget.valueAsNumber)} />
-            <JuInput label={`组件最大高度 · ${height}px`} type="range" min={180} max={650} value={height}
-                onChange={event => setHeight(event.currentTarget.valueAsNumber)} />
+            <JuSlider label="表格最大宽度" min={340} max={1400} value={width}
+                formatValue={value => `${value} px`} onValueChange={setWidth} />
+            <JuSlider label="表格最大高度" min={180} max={650} value={height}
+                formatValue={value => `${value} px`} onValueChange={setHeight} />
         </div>
-        {scenarios.map(scenario => <OrderListExample key={scenario.title}
-            scenario={scenario} initialOrders={initialOrders} columns={columns}
-            appearance={appearance} width={width} height={height} now={now} />)}
+        <ShowcaseExample title="纯列表" description="直接展示订单。调整表格风格和最大尺寸，观察表头与滚动区域。" wide>
+            <JuList label="订单列表" rows={orders} columns={columns} rowKey="orderNo" appearance={appearance}
+                maxWidth={width} maxHeight={height} rowTone={row => row.status.tone} />
+        </ShowcaseExample>
     </div>;
+}
+
+export function ListPanelExamples() {
+    const { now, orders, setOrders, columns } = useOrderDemo();
+    const [search, setSearch] = useState("");
+    const nextSequence = useRef(orders.length + 1);
+    const searchLabel = "搜索订单号/客户/商户";
+    const visibleOrders = filterListRows(orders, search, ["orderNo", "customer", "merchant"]);
+
+    function addOrder() {
+        const order = createOrder(nextSequence.current++, now);
+        setOrders(current => [...current, order]);
+    }
+
+    return <ShowcaseExample title="工具栏与列表" description="在同一面板内新增或移除模拟订单，并按订单号、客户或商户筛选。表格滚动时，顶部工具栏和右侧操作列仍可使用。" wide>
+        <JuListPanel>
+            <JuListToolbar
+                actions={[
+                    { key: "add", label: "新增", variant: "primary", onClick: addOrder },
+                    { key: "remove", label: "移除末条", disabled: !orders.length,
+                        onClick: () => setOrders(current => current.slice(0, -1)) },
+                ]}
+                filters={<JuInput label={searchLabel} labelHidden type="search" placeholder={searchLabel}
+                    value={search} onChange={event => setSearch(event.currentTarget.value)} />} />
+            <JuList label="订单管理列表" rows={visibleOrders} columns={[...columns, actionsColumn]} rowKey="orderNo"
+                maxHeight={340} emptyMessage={orders.length ? "暂无匹配记录" : "暂无数据"} />
+        </JuListPanel>
+    </ShowcaseExample>;
 }

@@ -1497,16 +1497,6 @@ h1 {
     font-size: 11px;
 }
 
-.ju-search-input {
-    position: relative;
-    width: min(100%, 320px);
-}
-.ju-search-input .ju-button {
-    position: absolute;
-    right: 4px;
-    bottom: 2px;
-    min-width: auto;
-}
 .table-toolbar {
     display: flex;
     justify-content: flex-end;
@@ -1705,11 +1695,6 @@ h1 {
 .ju-field:focus-within > .ju-field-message.is-info { display: inline; }
 
 
-.ju-search-input input[type="search"]::-webkit-search-cancel-button {
-    -webkit-appearance: none;
-    appearance: none;
-}
-
 .ju-select-chevron {
     display: block;
     width: 15px;
@@ -1803,46 +1788,6 @@ h1 {
         outline-color: Highlight;
     }
     .json-filter input:focus-visible { outline: none; }
-}
-
-.ju-table-container {
-    overflow: auto;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-}
-
-.ju-table {
-    width: 100%;
-    border-collapse: collapse;
-    text-align: left;
-}
-
-.ju-table th,
-.ju-table td {
-    height: 36px;
-    padding: 0 12px;
-    border-bottom: 1px solid var(--border);
-}
-
-.ju-table th {
-    background: var(--surface);
-    color: var(--muted-foreground);
-    font-size: 11px;
-    font-weight: 600;
-}
-
-.ju-table tbody tr:last-child td {
-    border-bottom: 0;
-}
-
-.ju-table tbody tr:hover {
-    background: var(--surface-hover);
-}
-
-.ju-table-empty {
-    height: 64px !important;
-    color: var(--muted-foreground);
-    text-align: center;
 }
 
 .ju-badge {
@@ -3605,63 +3550,14 @@ h1 {
 }
 .overflow-demo-width { width: 180px; max-width: 100%; }
 
-.toto-tool-window .toto-task-list {
-    height: 100%;
-    overflow: auto;
+.toto-task-list { height: 100%; }
+.toto-task-list > .ju-list {
     border: 0;
     border-radius: 0;
-    outline: none;
 }
-.toto-task-table tbody tr[data-toto-row]:focus-visible { outline: none; }
-@media (forced-colors: active) {
-    .toto-task-table tbody tr[data-toto-row]:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
-}
-
-.toto-tool-window .ju-table tbody tr.is-selected {
-    box-shadow: inset 3px 0 var(--focus-ring);
-}
-
-.toto-tool-window .ju-table {
-    width: 100%;
-    table-layout: fixed;
-    border-collapse: separate;
-    border-spacing: 0;
-}
-.toto-tool-window .ju-table th:nth-child(1) { width: 235px; }
-.toto-tool-window .ju-table th:nth-child(2),
-.toto-tool-window .ju-table th:nth-child(3),
-.toto-tool-window .ju-table th:nth-child(5) { width: 142px; }
-.toto-tool-window .toto-task-table td:nth-child(2) { padding-right: 0; }
-.toto-tool-window .ju-table th:nth-child(4) { width: 85px; }
-
-.toto-tool-window .ju-table th {
-    position: sticky;
-    z-index: 2;
-    top: 0;
-    height: 42px;
-    background: var(--surface);
-    color: var(--muted-foreground);
-    font-weight: 600;
-    white-space: nowrap;
-}
-
-.toto-tool-window .ju-table td {
-    height: 42px;
-    border-bottom: var(--border-width-thin) var(--border-style) var(--border);
-    color: var(--foreground);
-    white-space: nowrap;
-}
-
-.toto-tool-window .ju-table tbody tr {
-    cursor: default;
-}
-
-.toto-tool-window .ju-table tbody tr:hover {
-    background: var(--surface-hover);
-}
-
-.toto-tool-window .ju-table tbody tr.is-selected {
-    background: var(--primary-soft);
+.toto-task-list tbody tr[tabindex]:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: -2px;
 }
 
 .toto-status.status-pending {
@@ -3815,45 +3711,12 @@ h1 {
     min-height: 0;
     flex: 1;
 }
-.toto-history-table > .ju-table-container {
-    height: 100%;
-    overflow: auto;
+.toto-history-table > .ju-list {
     border: 0;
     border-radius: 0;
-    outline: none;
 }
-.toto-history-table > .ju-table-container:focus-visible { outline: none; }
-
-.toto-history-window .ju-table {
-    width: 100%;
-    table-layout: fixed;
-    border-collapse: separate;
-    border-spacing: 0;
-}
-.toto-history-window .ju-table th:nth-child(1) { width: 235px; }
-.toto-history-window .ju-table th:nth-child(2),
-.toto-history-window .ju-table th:nth-child(3),
-.toto-history-window .ju-table th:nth-child(4),
-.toto-history-window .ju-table th:nth-child(5) { width: 142px; }
-.toto-history-window .ju-table th:nth-child(6) { width: 85px; }
-.toto-history-window .ju-table th,
-.toto-history-window .ju-table td { white-space: nowrap; }
-
-.toto-history-window .ju-table th {
-    position: sticky;
-    z-index: 1;
-    top: 0;
-    height: 40px;
-    background: var(--surface);
-}
-
-.toto-history-window .ju-table tbody tr {
-    cursor: pointer;
-}
-
-.toto-history-window .ju-table tbody tr.is-selected {
-    background: var(--primary-soft);
-}
+.toto-history-table .ju-list-viewport { scroll-padding-block-start: var(--ju-list-header-height); }
+.toto-history-table .ju-list-table tbody tr { cursor: pointer; }
 
 .toto-history-pagination {
     display: flex;

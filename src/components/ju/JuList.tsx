@@ -1,19 +1,7 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { JuButton } from "./JuButton";
-import { JuInput } from "./JuInput";
+import { useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type KeyboardEventHandler, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import "./JuList.css";
 
 export type JuListTone = "neutral" | "success" | "danger" | "warning";
-export interface JuListAction {
-    key: string;
-    label: string;
-    icon?: ReactNode;
-    type?: "primary" | "default" | "danger";
-    disabled?: boolean;
-    onClick: () => void;
-}
-
 export interface JuListColumn<T> {
     key: string;
     title: string;
@@ -25,14 +13,12 @@ export interface JuListColumn<T> {
     render?: (row: T) => ReactNode;
 }
 
-type Field<T> = keyof T | ((row: T) => unknown);
 interface JuListProps<T> {
     label: string;
     rows: readonly T[];
     rowKey: keyof T | ((row: T) => string | number);
     columns: readonly JuListColumn<T>[];
-    actions?: readonly JuListAction[];
-    filter?: { fields: readonly Field<T>[]; placeholder: string; width?: number };
+    emptyMessage?: string;
     appearance?: "status" | "striped";
     rowTone?: (row: T) => JuListTone;
     rowColors?: Partial<Record<JuListTone, string>>;
@@ -41,33 +27,15 @@ interface JuListProps<T> {
     rowHeight?: number;
     headerHeight?: number;
     selectedKey?: string | number | null;
+    viewportTabIndex?: 0 | -1;
+    onViewportKeyDown?: KeyboardEventHandler<HTMLDivElement>;
+    rowNavigation?: {
+        describedBy: string;
+        onKeyDown: (event: KeyboardEvent<HTMLTableRowElement>, index: number) => void;
+        onClickCapture?: (event: MouseEvent<HTMLTableRowElement>, row: T) => void;
+    };
     onRowClick?: (row: T) => void;
     onRowDoubleClick?: (row: T) => void;
-}
-
-function fieldValue<T>(row: T, field: Field<T>) {
-    return typeof field === "function" ? field(row) : row[field];
-}
-
-export function JuListRowActions({ actions, more = [], moreLabel = "更多操作", moreText = "···" }: {
-    actions: readonly JuListAction[]; more?: readonly JuListAction[]; moreLabel?: string; moreText?: string;
-}) {
-    return <div className="ju-list-row-actions" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-        {actions.map(action => <JuButton key={action.key} size="compact" variant={action.type === "danger" ? "destructive" : "ghost"}
-            disabled={action.disabled} onClick={action.onClick}>{action.icon}{action.label}</JuButton>)}
-        {more.length > 0 && <DropdownMenu.Root modal={false}>
-            <DropdownMenu.Trigger asChild>
-                <JuButton variant="ghost" size="compact" aria-label={moreLabel} disabled={more.every(action => action.disabled)}>{moreText}</JuButton>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-                <DropdownMenu.Content className="ju-list-menu" align="end" sideOffset={4}>
-                    {more.map(action => <DropdownMenu.Item className="ju-list-menu-item" key={action.key}
-                        data-danger={action.type === "danger" || undefined} disabled={action.disabled}
-                        onSelect={action.onClick}>{action.icon}{action.label}</DropdownMenu.Item>)}
-                </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-        </DropdownMenu.Root>}
-    </div>;
 }
 
 type Axis = "x" | "y";
@@ -88,7 +56,12 @@ function scrollMetrics(viewport: HTMLElement, track: HTMLElement, axis: Axis) {
     return { rect, maximum, thumb, travel: length - thumb, dimension };
 }
 
-function ListScrollArea({ label, children }: { label: string; children: ReactNode }) {
+function ListScrollArea({ label, children, tabIndex = 0, onKeyDown }: {
+    label: string;
+    children: ReactNode;
+    tabIndex?: 0 | -1;
+    onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
+}) {
     const root = useRef<HTMLDivElement>(null);
     const viewport = useRef<HTMLDivElement>(null);
     const content = useRef<HTMLDivElement>(null);
@@ -177,7 +150,8 @@ function ListScrollArea({ label, children }: { label: string; children: ReactNod
     }
 
     return <div className="ju-list-scroll" ref={root}>
-        <div className="ju-list-viewport" ref={viewport} role="region" tabIndex={0} aria-label={`${label}滚动区域`}>
+        <div className="ju-list-viewport" ref={viewport} role="region" tabIndex={tabIndex} aria-label={`${label}滚动区域`}
+            onKeyDown={onKeyDown}>
             <div ref={content} className="ju-list-scroll-content">{children}</div>
         </div>
         {([["x", horizontal], ["y", vertical]] as const).map(([axis, ref]) => <div key={axis} ref={ref}
@@ -190,14 +164,10 @@ function ListScrollArea({ label, children }: { label: string; children: ReactNod
 }
 
 export function JuList<T>({
-    label, rows, rowKey, columns, actions = [], filter, appearance = "striped", rowTone, rowColors,
-    maxHeight, maxWidth, rowHeight = 42, headerHeight = 36, selectedKey, onRowClick, onRowDoubleClick,
+    label, rows, rowKey, columns, emptyMessage = "暂无数据", appearance = "striped", rowTone, rowColors,
+    maxHeight, maxWidth, rowHeight = 42, headerHeight = 36, selectedKey, viewportTabIndex, onViewportKeyDown,
+    rowNavigation, onRowClick, onRowDoubleClick,
 }: JuListProps<T>) {
-    const [search, setSearch] = useState("");
-    const query = search.trim().toLowerCase();
-    const visible = filter && query ? rows.filter(row => filter.fields.some(field =>
-        String(fieldValue(row, field) ?? "").toLowerCase().includes(query))) : rows;
-    const hasToolbar = actions.length > 0 || filter;
     const sizes = columns.map(column => Math.max(column.width ?? 0, column.minWidth ?? 0) || (column.fixed ? 160 : 80));
     const minimum = sizes.reduce((sum, width) => sum + width, 0);
     const flexible = columns.map((column, index) => !column.fixed && column.width === undefined ? index : -1).filter(index => index !== -1);
@@ -207,17 +177,9 @@ export function JuList<T>({
     return <section className="ju-list" aria-label={label} data-appearance={appearance} style={{
         maxHeight, maxWidth, "--ju-list-row-height": `${rowHeight}px`, "--ju-list-header-height": `${headerHeight}px`,
     } as CSSProperties}>
-        {hasToolbar && <div className="ju-list-toolbar">
-            {actions.length > 0 && <div className="ju-list-buttons">{actions.map(action => <JuButton key={action.key} disabled={action.disabled}
-                variant={action.type === "primary" ? "primary" : action.type === "danger" ? "destructive" : "outline"}
-                onClick={action.onClick}>{action.icon}{action.label}</JuButton>)}</div>}
-            {filter && <div className="ju-list-filter" style={{ width: filter.width ?? 260 }}>
-                <JuInput label={filter.placeholder} labelHidden type="search" placeholder={filter.placeholder}
-                    value={search} onChange={event => setSearch(event.currentTarget.value)} />
-            </div>}
-        </div>}
-        <ListScrollArea label={label}>
-            <table className="ju-list-table" style={{ width: `max(100%, ${minimum}px)` }}>
+        <ListScrollArea label={label} tabIndex={viewportTabIndex ?? (rowNavigation ? -1 : 0)} onKeyDown={onViewportKeyDown}>
+            <table className="ju-list-table" style={{ width: `max(100%, ${minimum}px)` }}
+                role={rowNavigation ? "grid" : undefined} aria-describedby={rowNavigation?.describedBy}>
                 <caption className="sr-only">{label}</caption>
                 <colgroup>{columns.map((column, index) => <col key={column.key} style={{
                     width: flexible.includes(index)
@@ -227,13 +189,20 @@ export function JuList<T>({
                 <thead><tr>{columns.map((column, index) => <th key={column.key} scope="col" title={column.title}
                     className={fixed && index === columns.length - 1 ? "ju-list-fixed" : undefined}
                     style={{ textAlign: column.align }}>{column.title}</th>)}</tr></thead>
-                <tbody>{visible.map(row => {
-                    const key = fieldValue(row, rowKey) as string | number;
+                <tbody>{rows.map((row, rowIndex) => {
+                    const key = typeof rowKey === "function" ? rowKey(row) : row[rowKey] as string | number;
                     const tone = appearance === "status" ? rowTone?.(row) ?? "neutral" : "neutral";
                     const background = appearance === "status" ? rowColors?.[tone] : undefined;
                     return <tr key={key} data-tone={tone} data-selected={key === selectedKey || undefined}
+                        aria-selected={selectedKey !== undefined ? key === selectedKey : undefined}
                         style={background ? { "--ju-list-row": background } as CSSProperties : undefined}
-                        onClick={onRowClick ? () => onRowClick(row) : undefined}
+                        tabIndex={rowNavigation ? (key === selectedKey ? 0 : -1) : undefined}
+                        onKeyDown={rowNavigation ? event => rowNavigation.onKeyDown(event, rowIndex) : undefined}
+                        onClickCapture={rowNavigation ? event => rowNavigation.onClickCapture?.(event, row) : undefined}
+                        onClick={onRowClick || rowNavigation ? event => {
+                            onRowClick?.(row);
+                            if (rowNavigation) event.currentTarget.focus({ preventScroll: true });
+                        } : undefined}
                         onDoubleClick={onRowDoubleClick ? () => onRowDoubleClick(row) : undefined}>
                         {columns.map((column, index) => {
                             const value = column.render ? column.render(row) : String(row[column.field ?? column.key as keyof T] ?? "");
@@ -244,8 +213,8 @@ export function JuList<T>({
                             </td>;
                         })}
                     </tr>;
-                })}{!visible.length && <tr><td colSpan={columns.length} className="ju-list-empty">
-                    {rows.length ? "暂无匹配记录" : "暂无数据"}
+                })}{!rows.length && <tr><td colSpan={columns.length} className="ju-list-empty">
+                    {emptyMessage}
                 </td></tr>}</tbody>
             </table>
         </ListScrollArea>

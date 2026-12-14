@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { JuButton, JuCheckbox, JuEmptyState, JuPagination, JuSearchInput, JuSelect } from "../../components/ju";
+import { filterListRows, JuButton, JuCheckbox, JuInput, JuList, JuListPanel, JuListToolbar, JuPagination, JuSelect } from "../../components/ju";
 import type { MysqlProfile } from "../../sdk/mysql";
 import { emptyLive, listObjects, listSchemas, type LiveChoice, type Selection } from "./capture";
 import { labelKind, objectKey, type Identity } from "./model";
@@ -11,29 +11,32 @@ export function ObjectsPicker({ objects, selected, onChange, disabled }: {
     const [search, setSearch] = useState("");
     const [page, setPage] = useState(1);
     const checked = new Set(selected === "all" ? objects.map(objectKey) : selected);
-    const visible = objects.filter(object => object.name.toLowerCase().includes(search.trim().toLowerCase()));
+    const visible = filterListRows(objects, search, ["name"]);
     const pageSize = 60;
     const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
     const current = Math.min(page, pageCount);
     return <div className="mysql-object-picker">
-        <div className="mysql-actions">
-            <JuSearchInput label="搜索表或视图" value={search} onValueChange={value => { setSearch(value); setPage(1); }} />
-            <JuButton size="compact" variant="outline" disabled={disabled || !objects.length} onClick={() => onChange(objects.map(objectKey))}>全选此库</JuButton>
-            <JuButton size="compact" variant="outline" disabled={disabled || !visible.length} onClick={() =>
-                onChange([...new Set([...checked, ...visible.map(objectKey)])])}>选中筛选结果</JuButton>
-            <JuButton size="compact" variant="ghost" disabled={disabled || !checked.size} onClick={() => onChange([])}>清空</JuButton>
-        </div>
         <span aria-live="polite">已选择 {checked.size} / {objects.length}；当前显示 {visible.length}</span>
-        <div className="mysql-object-list">
-            {visible.slice((current - 1) * pageSize, current * pageSize).map(object => {
-                const key = objectKey(object);
-                return <div key={key}>
-                    <JuCheckbox label={`${object.name} · ${labelKind(object.kind)}`} checked={checked.has(key)} disabled={disabled}
-                        onCheckedChange={value => onChange(value ? [...checked, key] : [...checked].filter(item => item !== key))} />
-                </div>;
-            })}
-            {!visible.length && <JuEmptyState title={objects.length ? "没有匹配对象" : "此库没有可见表或视图"} />}
-        </div>
+        <JuListPanel>
+            <JuListToolbar actions={[
+                { key: "all", label: "全选此库", disabled: disabled || !objects.length, onClick: () => onChange(objects.map(objectKey)) },
+                { key: "filtered", label: "选中筛选结果", disabled: disabled || !visible.length,
+                    onClick: () => onChange([...new Set([...checked, ...visible.map(objectKey)])]) },
+                { key: "clear", label: "清空", variant: "ghost", disabled: disabled || !checked.size, onClick: () => onChange([]) },
+            ]} filters={<JuInput label="搜索表或视图" labelHidden type="search" placeholder="搜索表或视图"
+                value={search} onChange={event => { setSearch(event.currentTarget.value); setPage(1); }} />} />
+            <JuList label="表与视图" rows={visible.slice((current - 1) * pageSize, current * pageSize)}
+                rowKey={objectKey} maxHeight={220} rowHeight={34}
+                emptyMessage={objects.length ? "没有匹配对象" : "此库没有可见表或视图"}
+                columns={[{ key: "object", title: "对象", render: object => {
+                    const key = objectKey(object);
+                    const label = `${object.name} · ${labelKind(object.kind)}`;
+                    return <div title={label} className="mysql-object-choice">
+                        <JuCheckbox label={label} checked={checked.has(key)} disabled={disabled}
+                            onCheckedChange={value => onChange(value ? [...checked, key] : [...checked].filter(item => item !== key))} />
+                    </div>;
+                } }]} />
+        </JuListPanel>
         {pageCount > 1 && <JuPagination page={current} pageCount={pageCount} onPageChange={setPage} />}
     </div>;
 }

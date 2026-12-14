@@ -91,7 +91,7 @@ export function TotoToolWindow() {
     useEffect(() => {
         if (initialFocusDone.current || !selectedId || mode) return;
         initialFocusDone.current = true;
-        if (document.activeElement === document.body) mainRef.current?.querySelector<HTMLElement>("tr[data-toto-row][tabindex='0']")?.focus({ preventScroll: true });
+        if (document.activeElement === document.body) mainRef.current?.querySelector<HTMLElement>("tr[tabindex='0']")?.focus({ preventScroll: true });
     }, [selectedId, mode]);
 
     const refresh = useCallback(async () => {
@@ -124,7 +124,7 @@ export function TotoToolWindow() {
         void getCurrentWindow().onFocusChanged(({ payload: focused }) => {
             if (!focused) return;
             if (document.activeElement === document.body && !document.querySelector('[role="dialog"]')) {
-                mainRef.current?.querySelector<HTMLElement>("tr[data-toto-row][tabindex='0']")?.focus({ preventScroll: true });
+                mainRef.current?.querySelector<HTMLElement>("tr[tabindex='0']")?.focus({ preventScroll: true });
             }
             void refresh();
             void loadTotoSettings()

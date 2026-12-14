@@ -20,7 +20,6 @@
 .mysql-window-controls { display: flex; align-items: center; margin-inline-start: auto; }
 .mysql-shell > main { min-height: 0; overflow: auto; padding: 12px 16px; }
 .mysql-shell > .mysql-connections-main { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
-.mysql-connections-main > .ju-list { min-height: 0; flex: 0 1 auto; }
 .mysql-notice { display: inline-flex; align-items: center; }
 .mysql-connection-status { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); }
 .mysql-connection-status[data-tone="success"] { color: var(--success); }
@@ -93,11 +92,15 @@ fieldset.mysql-form { border: 0; margin: 0; padding: 0; }
 .mysql-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .mysql-difference-layout { display: grid; grid-template-columns: minmax(215px, 1fr) minmax(0, 2fr); gap: 12px; }
 .mysql-difference-detail { min-width: 0; }
+.mysql-difference-layout .ju-button-ghost { max-width: 100%; }
+.mysql-difference-name,
+.mysql-object-choice .ju-choice-label { overflow: hidden; text-overflow: ellipsis; }
+.mysql-object-choice .ju-field-heading { min-width: 0; }
 .mysql-source { display: grid; align-content: start; gap: 10px; }
 .mysql-source h2, .mysql-sources h3 { font-size: 15px; margin: 0; }
-.mysql-object-list, .mysql-plan-list { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
-.mysql-object-list > div, .mysql-plan-list > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 8px; }
-.mysql-object-list > div:not(:last-child), .mysql-plan-list > div:not(:last-child) { border-bottom: 1px solid var(--border); }
+.mysql-plan-list { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+.mysql-plan-list > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 8px; }
+.mysql-plan-list > div:not(:last-child) { border-bottom: 1px solid var(--border); }
 .mysql-sql {
     white-space: pre;
     overflow: auto;

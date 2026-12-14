@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-    focusFirstInvalidField, JuButton, JuConfirmDialog, JuDialog, JuInput, JuList, JuListRowActions, JuSelect,
+    filterListRows, focusFirstInvalidField, JuButton, JuConfirmDialog, JuDialog, JuInput, JuList, JuListPanel,
+    JuListRowActions, JuListToolbar, JuSelect,
     type JuListColumn, type JuListTone, type ValidationMessage,
 } from "../../components/ju";
 import type { MysqlProfile } from "../../sdk/mysql";
@@ -52,6 +53,7 @@ function formValues(editor: Editor) {
 export function ConnectionsPane({ profiles, onChange, canSave, work }: {
     profiles: MysqlProfile[]; onChange: (profiles: MysqlProfile[]) => Promise<void>; canSave: boolean; work: SchemaWork;
 }) {
+    const [search, setSearch] = useState("");
     const [selected, setSelected] = useState<string | null>(null);
     const [editing, setEditing] = useState<Editor | null>(null);
     const [detail, setDetail] = useState<MysqlProfile | null>(null);
@@ -185,20 +187,28 @@ export function ConnectionsPane({ profiles, onChange, canSave, work }: {
             <JuListRowActions moreLabel={`更多操作：${profile.name}`} actions={[
                 { key: "test", label: "测试", disabled: work.busy, onClick: () => test(profile) },
                 { key: "edit", label: "编辑", disabled: work.busy, onClick: () => startEdit(profile) },
-            ]} more={[
                 { key: "details", label: "详情", disabled: work.busy, onClick: () => openDetail(profile) },
-                { key: "copy", label: "复制（含密码）", disabled: work.busy, onClick: () => setConfirmation({ kind: "copy", profile }) },
-                { key: "delete", label: "删除", type: "danger", disabled: work.busy || !canSave,
+                { key: "copy", label: "复制（含密码）", tone: "warning", disabled: work.busy, onClick: () => setConfirmation({ kind: "copy", profile }) },
+                { key: "delete", label: "删除", tone: "danger", disabled: work.busy || !canSave,
                     onClick: () => setConfirmation({ kind: "delete", profile }) },
             ]} /> },
     ];
     const notice = feedback ?? (work.error ? { level: "error" as const, text: work.error } : undefined);
+    const visibleProfiles = filterListRows(profiles, search, ["name", profile => profile.config.host]);
+    const searchLabel = "搜索连接名称或主机";
+
     return <>
-        <JuList label="数据库连接" appearance="status" columns={columns} rows={profiles} maxHeight="100%"
-            rowKey={profile => profile.config.id} selectedKey={selected} rowTone={profile => currentCheck(profile)?.tone ?? "neutral"}
-            actions={[{ key: "add", label: "新增连接", type: "primary", disabled: work.busy || !canSave, onClick: () => startEdit(null) }]}
-            filter={{ placeholder: "搜索连接名称或主机", fields: ["name", profile => profile.config.host] }}
-            onRowClick={profile => setSelected(profile.config.id)} onRowDoubleClick={openDetail} />
+        <JuListPanel>
+            <JuListToolbar
+                actions={[{ key: "add", label: "新增连接", variant: "primary", disabled: work.busy || !canSave,
+                    onClick: () => startEdit(null) }]}
+                filters={<JuInput label={searchLabel} labelHidden type="search" placeholder={searchLabel}
+                    value={search} onChange={event => setSearch(event.currentTarget.value)} />} />
+            <JuList label="数据库连接" appearance="status" columns={columns} rows={visibleProfiles}
+                emptyMessage={profiles.length ? "暂无匹配记录" : "暂无数据"}
+                rowKey={profile => profile.config.id} selectedKey={selected} rowTone={profile => currentCheck(profile)?.tone ?? "neutral"}
+                onRowClick={profile => setSelected(profile.config.id)} onRowDoubleClick={openDetail} />
+        </JuListPanel>
         {confirmation && <JuConfirmDialog open onOpenChange={open => { if (!open) setConfirmation(null); }}
             title={confirmation.kind === "copy" ? "复制全部连接属性" : "删除连接"}
             description={confirmation.kind === "copy" ? "剪贴板将包含明文密码；系统剪贴板历史或同步可能保留它。"
