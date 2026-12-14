@@ -50,14 +50,9 @@ export function JuSwitch({
                 <SwitchThumb className="ju-switch-thumb" />
             </SwitchRoot>
             {(label || messages.length > 0) && (
-                <div>
-                <div className="ju-field-heading"><label
-                    className="ju-choice-label"
-                    htmlFor={id}
-                    id={`${id}-label`}
-                >
-                    {label}
-                </label><ValidationIndicator fieldId={id} messages={messages} hiddenLabel={!label} /></div>
+                <div className="ju-field-heading">
+                    {label && <label className="ju-choice-label" htmlFor={id} id={`${id}-label`}>{label}</label>}
+                    <ValidationIndicator fieldId={id} messages={messages} />
                 </div>
             )}
         </div>

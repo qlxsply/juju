@@ -1,0 +1,391 @@
+import type { ReactNode } from "react";
+import {
+    BadgeExamples, ButtonExamples, CheckboxExamples, ConfirmDialogExamples,
+    DataTableExamples, DialogExamples, EmptyStateExamples, IconButtonExamples, InputExamples,
+    LoadingExamples, OverflowTextExamples, PaginationExamples, RadioGroupExamples,
+    SearchInputExamples, SelectExamples, SeparatorExamples, StatusBarExamples, SwitchExamples,
+    TabsExamples, TextExamples, TextareaExamples, ToastExamples, ToolbarExamples,
+    TooltipExamples, ValidationIndicatorExamples,
+} from "./ComponentExamples";
+import {
+    DatePickerExamples, DateRangePickerExamples, DateTimePickerExamples,
+    PresetDateRangePickerExamples, RelativeTimeExamples, TimePickerExamples,
+} from "./DateTimeExamples";
+import { ListDemo } from "./ListDemo";
+
+interface ComponentGuide {
+    name: string;
+    source: string;
+    implementation?: string;
+    capabilities: string[];
+}
+
+export interface ShowcasePage {
+    id: string;
+    title: string;
+    content: ReactNode;
+    componentGuide?: ComponentGuide;
+}
+
+type ComponentPage = ShowcasePage & { componentGuide: ComponentGuide };
+
+export const listPage: ComponentPage = {
+    id: "list",
+    title: "通用列表",
+    content: <ListDemo />,
+    componentGuide: {
+        name: "JuList",
+        source: "src/components/ju/JuList.tsx",
+        capabilities: [
+            "自定义列宽和单元格内容，支持固定表头、固定最右列和双向覆盖式滚动。",
+            "功能按钮、搜索框和操作列可独立配置。只有搜索框时左对齐，与功能按钮同时出现时右对齐。",
+            "支持行状态样式和行选择，可用 JuListRowActions 组织行内按钮和菜单，业务回调由调用方提供。",
+        ],
+    },
+};
+
+export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = [
+    {
+        title: "基础组件",
+        pages: [
+            {
+                id: "button", title: "按钮", content: <ButtonExamples />,
+                componentGuide: {
+                    name: "JuButton", source: "src/components/ju/JuButton.tsx",
+                    capabilities: [
+                        "提供主要、次要、描边、轻量、危险等样式，以及紧凑、标准和大尺寸。",
+                        "支持文字与图标混排；加载时显示等待指示，并禁用按钮以避免重复触发。",
+                    ],
+                },
+            },
+            {
+                id: "icon-button", title: "图标按钮", content: <IconButtonExamples />,
+                componentGuide: {
+                    name: "JuIconButton", source: "src/components/ju/JuIconButton.tsx",
+                    capabilities: [
+                        "用于仅显示图标的操作，必填的 label 为按钮提供可访问名称。",
+                        "支持标准、紧凑尺寸和禁用状态，可用作菜单等弹层的触发器。",
+                    ],
+                },
+            },
+            {
+                id: "badge", title: "徽标", content: <BadgeExamples />,
+                componentGuide: {
+                    name: "JuBadge", source: "src/components/ju/JuBadge.tsx",
+                    capabilities: [
+                        "用短文字标记状态，提供中性、弱强调、成功、警告和危险样式。",
+                        "可用于表格单元格、工具栏等紧凑区域。",
+                    ],
+                },
+            },
+            {
+                id: "text", title: "文本", content: <TextExamples />,
+                componentGuide: {
+                    name: "JuText", source: "src/components/ju/JuText.tsx",
+                    capabilities: [
+                        "将内容渲染为行内 span，继承周围的字号、字重和颜色。",
+                        "支持原生 span 属性和 ref，可嵌入段落或其他组件。",
+                    ],
+                },
+            },
+            {
+                id: "separator", title: "分隔线", content: <SeparatorExamples />,
+                componentGuide: {
+                    name: "JuSeparator", source: "src/components/ju/JuSeparator.tsx",
+                    capabilities: [
+                        "在相邻内容之间绘制统一的水平分隔线。",
+                        "作为装饰元素，不增加键盘停靠点。",
+                    ],
+                },
+            },
+        ],
+    },
+    {
+        title: "表单组件",
+        pages: [
+            {
+                id: "input", title: "文本输入", content: <InputExamples />,
+                componentGuide: {
+                    name: "JuInput", source: "src/components/ju/JuInput.tsx",
+                    capabilities: [
+                        "提供带标签的单行输入，支持必填、只读、禁用和原生输入属性。",
+                        "通过 ValidationIndicator 展示提示、警告、错误和成功状态。",
+                    ],
+                },
+            },
+            {
+                id: "textarea", title: "多行输入", content: <TextareaExamples />,
+                componentGuide: {
+                    name: "JuTextarea", source: "src/components/ju/JuTextarea.tsx",
+                    capabilities: [
+                        "编辑多行文本，可用 rows 设置初始行数，也可展示只读内容。",
+                        "标签与输入区关联，字段提示和校验消息使用 ValidationIndicator。",
+                    ],
+                },
+            },
+            {
+                id: "select", title: "选择器", content: <SelectExamples />,
+                componentGuide: {
+                    name: "JuSelect", source: "src/components/ju/JuSelect.tsx",
+                    capabilities: [
+                        "从普通或分组的选项列表单选，支持键盘操作、禁用单项或禁用整个选择器。",
+                        "支持由 value 控制选中值，或通过 defaultValue 指定初始选项。",
+                    ],
+                },
+            },
+            {
+                id: "checkbox", title: "勾选框", content: <CheckboxExamples />,
+                componentGuide: {
+                    name: "JuCheckbox", source: "src/components/ju/JuCheckbox.tsx",
+                    capabilities: [
+                        "支持选中、未选中和部分选中，可用标签或键盘切换。",
+                        "可设置默认状态、由调用方控制状态，或禁用控件并提供字段提示。",
+                    ],
+                },
+            },
+            {
+                id: "radio-group", title: "单选组", content: <RadioGroupExamples />,
+                componentGuide: {
+                    name: "JuRadioGroup", source: "src/components/ju/JuRadioGroup.tsx",
+                    capabilities: [
+                        "将一组选项组织为互斥选择，支持方向键操作和禁用单个选项。",
+                        "由调用方通过 value 和 onValueChange 管理所选值。",
+                    ],
+                },
+            },
+            {
+                id: "switch", title: "开关", content: <SwitchExamples />,
+                componentGuide: {
+                    name: "JuSwitch", source: "src/components/ju/JuSwitch.tsx",
+                    capabilities: [
+                        "用于即时切换布尔设置，可由调用方控制状态或设置默认状态。",
+                        "支持禁用、键盘操作，以及通过字段提醒图标展示说明和错误。",
+                    ],
+                },
+            },
+            {
+                id: "validation-indicator", title: "字段提醒图标", content: <ValidationIndicatorExamples />,
+                componentGuide: {
+                    name: "ValidationIndicator", source: "src/components/ju/ValidationIndicator.tsx",
+                    capabilities: [
+                        "根据提示、警告、错误和成功消息选择对应图标，多条消息按优先级决定图标样式。",
+                        "点击图标查看说明，消息也可通过 aria-describedby 与表单字段关联。",
+                    ],
+                },
+            },
+        ],
+    },
+    {
+        title: "日期与时间",
+        pages: [
+            {
+                id: "date-picker", title: "日期选择器", content: <DatePickerExamples />,
+                componentGuide: {
+                    name: "JuDatePicker", source: "src/components/ju/JuDatePicker.tsx",
+                    implementation: "src/components/date-time/AirDateTimePicker.tsx",
+                    capabilities: [
+                        "通过日历选取或清空单个日期。值为 YYYY-MM-DD 或 null，不包含时间和时区。",
+                        "用 min 和 max 限制可选日期，包含边界；可让两个选择器互相限制起止日期。",
+                        "支持由调用方控制选中值（value / onChange），或仅设置初始值（defaultValue），也支持只读、禁用和必填。",
+                        "根据 now 和 timeZone 确定日历中的今天，按 locale 显示日期，也可用 format 自定义格式。",
+                    ],
+                },
+            },
+            {
+                id: "time-picker", title: "时间选择器", content: <TimePickerExamples />,
+                componentGuide: {
+                    name: "JuTimePicker", source: "src/components/ju/JuTimePicker.tsx",
+                    implementation: "src/components/date-time/AirDateTimePicker.tsx",
+                    capabilities: [
+                        "选择或清空单个时分，值为 HH:mm 或 null，不包含日期和时区。",
+                        "支持 12 / 24 小时制、可选范围、分钟步长、只读和禁用。",
+                    ],
+                },
+            },
+            {
+                id: "date-time-picker", title: "日期时间选择器", content: <DateTimePickerExamples />,
+                componentGuide: {
+                    name: "JuDateTimePicker", source: "src/components/ju/JuDateTimePicker.tsx",
+                    implementation: "src/components/date-time/AirDateTimePicker.tsx",
+                    capabilities: [
+                        "选择日期和时分，以绝对时间保存，并按指定时区和语言地区展示。",
+                        "支持时间范围限制，以及夏令时重复时间的拒绝、较早或较晚策略。",
+                    ],
+                },
+            },
+            {
+                id: "date-range-picker", title: "日期范围", content: <DateRangePickerExamples />,
+                componentGuide: {
+                    name: "JuDateRangePicker", source: "src/components/ju/JuDateRangePicker.tsx",
+                    implementation: "src/components/date-time/DateRangePicker.tsx",
+                    capabilities: [
+                        "在同一个日历中选取单日或多日，返回 start 和不包含在范围内的 endExclusive。",
+                        "支持 min、max 与 disabledDates，禁止选中或跨越被禁用的日期。",
+                    ],
+                },
+            },
+            {
+                id: "preset-date-range-picker", title: "预设日期范围", content: <PresetDateRangePickerExamples />,
+                componentGuide: {
+                    name: "JuPresetDateRangePicker", source: "src/components/ju/JuPresetDateRangePicker.tsx",
+                    implementation: "src/components/date-time/DateRangePicker.tsx",
+                    capabilities: [
+                        "按参考时间和时区计算本周、上月等预设，也可在日历中手动选取。",
+                        "与日期范围选择器共用范围结构和校验，支持展示当前匹配的预设。",
+                    ],
+                },
+            },
+            {
+                id: "relative-time", title: "相对时间", content: <RelativeTimeExamples />,
+                componentGuide: {
+                    name: "JuRelativeTime", source: "src/components/ju/JuRelativeTime.tsx",
+                    capabilities: [
+                        "根据目标时间与当前时间的差值，显示剩余或逾期时间，支持切换到原始时间。",
+                        "由调用方决定状态等级，可设置何时默认显示相对时间。",
+                    ],
+                },
+            },
+        ],
+    },
+    {
+        title: "数据展示",
+        pages: [
+            {
+                id: "search-input", title: "搜索输入", content: <SearchInputExamples />,
+                componentGuide: {
+                    name: "JuSearchInput", source: "src/components/ju/JuSearchInput.tsx",
+                    capabilities: [
+                        "提供受控搜索输入和清除按钮，通过 onValueChange 返回当前关键词。",
+                        "由调用方决定如何用关键词筛选列表或执行查询。",
+                    ],
+                },
+            },
+            {
+                id: "data-table", title: "数据表格", content: <DataTableExamples />,
+                componentGuide: {
+                    name: "JuDataTable", source: "src/components/ju/JuDataTable.tsx",
+                    capabilities: [
+                        "按列渲染数据，可为单元格提供自定义内容，并在无数据时保留表头和空状态。",
+                        "支持显示选中行以及行点击、双击回调。",
+                    ],
+                },
+            },
+            listPage,
+            {
+                id: "overflow-text", title: "溢出文本", content: <OverflowTextExamples />,
+                componentGuide: {
+                    name: "JuOverflowText", source: "src/components/ju/JuOverflowText.tsx",
+                    capabilities: [
+                        "宽度不足时单行截断文本或链接，宽度足够时直接显示完整内容。",
+                        "截断后可用鼠标或键盘打开完整内容，并复制全文。",
+                    ],
+                },
+            },
+            {
+                id: "pagination", title: "分页", content: <PaginationExamples />,
+                componentGuide: {
+                    name: "JuPagination", source: "src/components/ju/JuPagination.tsx",
+                    capabilities: [
+                        "显示当前页与总页数，提供上一页、下一页，并在首尾禁用对应按钮。",
+                        "页码变化通过 onPageChange 通知调用方，数据加载由调用方处理。",
+                    ],
+                },
+            },
+            {
+                id: "empty-state", title: "空状态", content: <EmptyStateExamples />,
+                componentGuide: {
+                    name: "JuEmptyState", source: "src/components/ju/JuEmptyState.tsx",
+                    capabilities: [
+                        "在首次使用、没有数据或搜索无结果时统一显示标题和可选说明。",
+                        "可附加操作控件，例如新建、导入或重试。",
+                    ],
+                },
+            },
+        ],
+    },
+    {
+        title: "弹窗与反馈",
+        pages: [
+            {
+                id: "dialog", title: "对话框", content: <DialogExamples />,
+                componentGuide: {
+                    name: "JuDialog", source: "src/components/ju/JuDialog.tsx",
+                    capabilities: [
+                        "统一呈现弹窗标题、说明、内容、页脚和遮罩，并管理焦点。",
+                        "可由触发控件打开，也可通过 open 和 onOpenChange 控制显示状态。",
+                    ],
+                },
+            },
+            {
+                id: "confirm-dialog", title: "确认对话框", content: <ConfirmDialogExamples />,
+                componentGuide: {
+                    name: "JuConfirmDialog", source: "src/components/ju/JuConfirmDialog.tsx",
+                    capabilities: [
+                        "为需要确认的操作提供固定的确认和取消按钮，支持自定义按钮文字。",
+                        "支持危险操作样式；只有确认时才调用 onConfirm。",
+                    ],
+                },
+            },
+            {
+                id: "tooltip", title: "文字提示", content: <TooltipExamples />,
+                componentGuide: {
+                    name: "JuTooltip", source: "src/components/ju/JuTooltip.tsx",
+                    capabilities: [
+                        "在鼠标悬停或键盘聚焦时，为触发控件展示补充说明。",
+                        "可配置提示方向、距离和出现延迟，使用浮层展示，不占用页面布局空间。",
+                    ],
+                },
+            },
+            {
+                id: "toast", title: "通知", content: <ToastExamples />,
+                componentGuide: {
+                    name: "JuToast", source: "src/components/ju/JuToast.tsx",
+                    capabilities: [
+                        "在窗口内展示操作结果，通过礼貌级实时区域播报消息。",
+                        "通知内容、显示时机和关闭策略由调用方控制。",
+                    ],
+                },
+            },
+            {
+                id: "loading", title: "加载指示", content: <LoadingExamples />,
+                componentGuide: {
+                    name: "JuLoading", source: "src/components/ju/JuLoading.tsx",
+                    capabilities: [
+                        "使用统一的加载指示展示进行中的任务。",
+                        "可通过 label 提供面向辅助技术的等待说明。",
+                    ],
+                },
+            },
+            {
+                id: "tabs", title: "标签页", content: <TabsExamples />,
+                componentGuide: {
+                    name: "JuTabs", source: "src/components/ju/JuTabs.tsx",
+                    capabilities: [
+                        "用一组标签切换对应的内容面板，支持鼠标和键盘操作。",
+                        "默认选中第一项，也可由调用方控制当前标签和切换行为。",
+                    ],
+                },
+            },
+            {
+                id: "toolbar", title: "工具栏", content: <ToolbarExamples />,
+                componentGuide: {
+                    name: "JuToolbar", source: "src/components/ju/JuToolbar.tsx",
+                    capabilities: [
+                        "把按钮、筛选控件、标题和状态整理到同一操作区域。",
+                        "子控件由调用方组合，可用弹性空白分隔不同用途的操作。",
+                    ],
+                },
+            },
+            {
+                id: "status-bar", title: "状态栏", content: <StatusBarExamples />,
+                componentGuide: {
+                    name: "JuStatusBar", source: "src/components/ju/JuStatusBar.tsx",
+                    capabilities: [
+                        "以统一的状态栏样式呈现当前状态、记录数量等辅助信息。",
+                        "由调用方组合和更新内容，可用弹性空白组织左右区域。",
+                    ],
+                },
+            },
+        ],
+    },
+];

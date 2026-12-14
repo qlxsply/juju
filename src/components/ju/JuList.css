@@ -35,7 +35,8 @@
     white-space: nowrap;
 }
 .ju-list-buttons .ju-button { flex: none; height: 32px; }
-.ju-list-filter { flex-shrink: 1; min-width: min(110px, 40%); margin-inline-start: auto; }
+.ju-list-filter { flex-shrink: 1; min-width: min(110px, 40%); }
+.ju-list-buttons + .ju-list-filter { margin-inline-start: auto; }
 .ju-list-filter .ju-field-heading { display: none; }
 .ju-list-filter .ju-input { height: 32px; }
 

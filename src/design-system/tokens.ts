@@ -16,7 +16,7 @@ export interface DesignToken {
     sample: string;
 }
 
-export type ColorExample = "button" | "primary-text" | "danger-text" | "background" | "text" | "border" | "focus" | "overlay" | "tool";
+export type ColorExample = "button" | "primary-text" | "danger-text" | "background" | "text" | "border" | "focus" | "overlay";
 
 export const colorTokenDetails: Record<string, { usage: string; example: ColorExample; label: string }> = {
     "--primary": { usage: "主要操作按钮、选中状态", example: "button", label: "主要操作" },
@@ -40,12 +40,6 @@ export const colorTokenDetails: Record<string, { usage: string; example: ColorEx
     "--disabled-background": { usage: "禁用控件的背景", example: "background", label: "禁用控件" },
     "--disabled-foreground": { usage: "禁用控件的文字和图标", example: "text", label: "不可用的操作" },
     "--overlay": { usage: "对话框打开时的半透明遮罩", example: "overlay", label: "对话框遮罩" },
-    "--tool-json": { usage: "JSON 工具的识别图标", example: "tool", label: "JSON" },
-    "--tool-toto": { usage: "Toto 工具的识别图标", example: "tool", label: "Toto" },
-    "--tool-echo": { usage: "EchoHttp 工具的识别图标", example: "tool", label: "EchoHttp" },
-    "--tool-kairos": { usage: "Kairos 工具的识别图标", example: "tool", label: "Kairos" },
-    "--tool-mysql": { usage: "MySQL 工具的识别图标", example: "tool", label: "MySQL" },
-    "--tool-design": { usage: "设计系统工作台的识别图标", example: "tool", label: "设计系统" },
 };
 
 export const layoutTokenDetails: Record<string, { usage: string; example: string; label: string }> = {
@@ -125,12 +119,6 @@ export const designTokens: DesignToken[] = [
     { category: "颜色", name: "禁用背景", variable: "--disabled-background", sample: "color" },
     { category: "颜色", name: "禁用文字", variable: "--disabled-foreground", sample: "color" },
     { category: "颜色", name: "遮罩", variable: "--overlay", sample: "color" },
-    { category: "颜色", name: "JSON 工具", variable: "--tool-json", sample: "color" },
-    { category: "颜色", name: "Toto 工具", variable: "--tool-toto", sample: "color" },
-    { category: "颜色", name: "EchoHttp 工具", variable: "--tool-echo", sample: "color" },
-    { category: "颜色", name: "Kairos 工具", variable: "--tool-kairos", sample: "color" },
-    { category: "颜色", name: "MySQL 工具", variable: "--tool-mysql", sample: "color" },
-    { category: "颜色", name: "设计系统工具", variable: "--tool-design", sample: "color" },
 
     { category: "圆角", name: "无圆角", variable: "--radius-none", sample: "shape" },
     { category: "圆角", name: "小圆角", variable: "--radius-sm", sample: "shape" },

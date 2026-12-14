@@ -31,19 +31,21 @@ export function JuInput({
     const inputId = id ?? generatedId;
     const messages = validationMessages({ error, warning, info: hint, success });
     const describedBy = [props["aria-describedby"], messages.length ? `${inputId}-validation` : null].filter(Boolean).join(" ") || undefined;
+    const isReadOnly = props.readOnly && !props.disabled;
 
     return (
         <div className="ju-field">
             <div className="ju-field-heading">
                 <label htmlFor={inputId} className={`ju-field-label${labelHidden ? " sr-only" : ""}`}>{label}</label>
                 {!externalValidationIndicator && <ValidationIndicator fieldId={inputId} messages={messages} hiddenLabel={labelHidden} />}
+                {isReadOnly && !labelHidden && <span className="ju-field-readonly-label" aria-hidden="true">只读</span>}
             </div>
             <InputPrimitive
                 {...props}
                 aria-label={label}
                 aria-describedby={describedBy}
                 aria-invalid={error ? true : props["aria-invalid"]}
-                className="ju-input"
+                className={isReadOnly ? "ju-input ju-field-readonly-control" : "ju-input"}
                 id={inputId}
             />
         </div>

@@ -533,6 +533,13 @@ export function AirDateTimePicker(props: AirPickerProps) {
     const actualValue = value ?? "";
     const currentError = validationMessage || selectionState.error;
     const messages = validationMessages({ error: currentError, info: props.hint });
+    const isReadOnly = props.readOnly && !props.disabled;
+    const inputClass = [
+        "ju-input",
+        "ju-air-picker-input",
+        currentError ? "ju-air-picker-error-input" : null,
+        isReadOnly ? "ju-field-readonly-control" : null,
+    ].filter(Boolean).join(" ");
     const nativeFormat = props.mode === "date"
         ? formats.dateFormat
         : props.mode === "time"
@@ -544,6 +551,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
             {(props.label || messages.length > 0) && <div className="ju-field-heading">
                 {props.label && <label htmlFor={inputId} className={`ju-field-label${props.labelHidden ? " sr-only" : ""}`}>{props.label}</label>}
                 <ValidationIndicator fieldId={inputId} messages={messages} hiddenLabel={props.labelHidden || !props.label} />
+                {isReadOnly && props.label && !props.labelHidden && <span className="ju-field-readonly-label" aria-hidden="true">只读</span>}
             </div>}
             <span className="ju-air-picker-control">
                 <input
@@ -551,7 +559,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
                     aria-invalid={currentError ? "true" : undefined}
                     aria-label={props.label}
                     autoComplete="off"
-                    className={`ju-input ju-air-picker-input${currentError ? " ju-air-picker-error-input" : ""}`}
+                    className={inputClass}
                     defaultValue={selectionState.error ? actualValue : ""}
                     disabled={props.disabled}
                     id={inputId}

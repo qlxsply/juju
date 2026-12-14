@@ -24,7 +24,7 @@ export function ValidationIndicator({ fieldId, messages, hiddenLabel = false }: 
         <PopoverRoot open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
                 <button type="button" className={`ju-validation-indicator is-${level}${hiddenLabel ? " is-hidden-label" : ""}`} aria-label={`查看${label}信息`} aria-describedby={`${fieldId}-validation`}>
-                    <Icon size={15} aria-hidden="true" />
+                    <Icon size="1em" aria-hidden="true" />
                 </button>
             </PopoverTrigger>
             <PopoverPortal>

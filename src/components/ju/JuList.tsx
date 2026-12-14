@@ -49,15 +49,15 @@ function fieldValue<T>(row: T, field: Field<T>) {
     return typeof field === "function" ? field(row) : row[field];
 }
 
-export function JuListRowActions({ actions, more = [], moreLabel = "更多操作" }: {
-    actions: readonly JuListAction[]; more?: readonly JuListAction[]; moreLabel?: string;
+export function JuListRowActions({ actions, more = [], moreLabel = "更多操作", moreText = "···" }: {
+    actions: readonly JuListAction[]; more?: readonly JuListAction[]; moreLabel?: string; moreText?: string;
 }) {
     return <div className="ju-list-row-actions" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
         {actions.map(action => <JuButton key={action.key} size="compact" variant={action.type === "danger" ? "destructive" : "ghost"}
             disabled={action.disabled} onClick={action.onClick}>{action.icon}{action.label}</JuButton>)}
         {more.length > 0 && <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger asChild>
-                <JuButton variant="ghost" size="compact" aria-label={moreLabel} disabled={more.every(action => action.disabled)}>···</JuButton>
+                <JuButton variant="ghost" size="compact" aria-label={moreLabel} disabled={more.every(action => action.disabled)}>{moreText}</JuButton>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.Content className="ju-list-menu" align="end" sideOffset={4}>
@@ -208,9 +208,9 @@ export function JuList<T>({
         maxHeight, maxWidth, "--ju-list-row-height": `${rowHeight}px`, "--ju-list-header-height": `${headerHeight}px`,
     } as CSSProperties}>
         {hasToolbar && <div className="ju-list-toolbar">
-            <div className="ju-list-buttons">{actions.map(action => <JuButton key={action.key} disabled={action.disabled}
+            {actions.length > 0 && <div className="ju-list-buttons">{actions.map(action => <JuButton key={action.key} disabled={action.disabled}
                 variant={action.type === "primary" ? "primary" : action.type === "danger" ? "destructive" : "outline"}
-                onClick={action.onClick}>{action.icon}{action.label}</JuButton>)}</div>
+                onClick={action.onClick}>{action.icon}{action.label}</JuButton>)}</div>}
             {filter && <div className="ju-list-filter" style={{ width: filter.width ?? 260 }}>
                 <JuInput label={filter.placeholder} labelHidden type="search" placeholder={filter.placeholder}
                     value={search} onChange={event => setSearch(event.currentTarget.value)} />

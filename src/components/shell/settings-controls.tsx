@@ -39,7 +39,10 @@ export function SettingRow({
     return (
         <div className={`setting-row setting-row--${kind}`}>
             <div className="setting-label">
-                <span className="ju-field-heading">{label}{(info || error) && <ValidationIndicator fieldId={fieldId} messages={error ? [{ level: "error", text: error }] : [{ level: "info", text: info! }]} />}</span>
+                <span className="ju-field-heading">
+                    <span className="setting-name">{label}</span>
+                    {(info || error) && <ValidationIndicator fieldId={fieldId} messages={error ? [{ level: "error", text: error }] : [{ level: "info", text: info! }]} />}
+                </span>
                 {description && (
                     <div className="setting-description">{description}</div>
                 )}
@@ -87,8 +90,10 @@ export function PathRow({
         <>
         <div className="setting-row setting-row--path">
             <div className="setting-label path-label">
-                <span className="path-name">{label ?? (editable ? "根目录" : "数据目录")}</span>
-                {info && <ValidationIndicator fieldId={fieldId} messages={[{ level: "info", text: info }]} />}
+                <span className="ju-field-heading">
+                    <span className="path-name">{label ?? (editable ? "根目录" : "数据目录")}</span>
+                    {info && <ValidationIndicator fieldId={fieldId} messages={[{ level: "info", text: info }]} />}
+                </span>
                 <span className="path-value" title={path}>{path}</span>
             </div>
             <div className="setting-control">
