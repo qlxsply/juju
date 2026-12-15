@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FileText, Folder, FolderOpen, Pencil, Star, Trash2 } from "lucide-react";
+import { Ellipsis, FileText, Folder, FolderOpen, Pencil, Star, Trash2 } from "lucide-react";
 import { JuButton, JuContextMenu, JuDescriptions, JuSplitter, JuTree, type JuMenuAction } from "../../components/ju";
 import { ShowcaseExample } from "./ShowcaseExample";
 
@@ -28,11 +28,21 @@ export function TreeExamples() {
 }
 
 export function ContextMenuExamples() {
-    const [message, setMessage] = useState("尚未执行操作");
-    const actions = demoActions(action => setMessage(`已选择：${action}`));
-    return <ShowcaseExample title="两种打开方式" description="在状态区域点击右键，或直接点击更多。两个入口使用相同的菜单。">
-        <JuContextMenu actions={actions}><div className="showcase-menu-target" role="status" tabIndex={0}>{message}</div></JuContextMenu>
-        <JuContextMenu actions={actions} trigger="click"><JuButton variant="outline">更多</JuButton></JuContextMenu>
+    const [message, setMessage] = useState("");
+    const actions = demoActions(action => setMessage(`已选择「${action}」· 仅作演示，不会修改文件。`));
+    return <ShowcaseExample title="文件操作菜单" description="右键单击左侧文件，或点击右侧「更多」，都能打开同一组操作：收藏、重命名和删除。">
+        <div className="showcase-menu-row">
+            <JuContextMenu actions={actions}>
+                <div className="showcase-menu-target" tabIndex={0} aria-haspopup="menu">
+                    <FileText size={20} aria-hidden />
+                    <span>月度汇总.xlsx<small>在此处点击右键打开菜单</small></span>
+                </div>
+            </JuContextMenu>
+            <JuContextMenu actions={actions} trigger="click">
+                <JuButton variant="outline"><Ellipsis size={16} aria-hidden />更多</JuButton>
+            </JuContextMenu>
+        </div>
+        <span role="status">{message || "打开菜单后，选择一项操作试试。按 Esc 可关闭菜单。"}</span>
     </ShowcaseExample>;
 }
 

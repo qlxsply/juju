@@ -1275,7 +1275,40 @@ h1 {
 }
 .showcase-scroll-example { height: 160px; max-width: 600px; border: 1px solid var(--border); border-radius: 6px; }
 .showcase-menu-target, .showcase-splitter { border: 1px solid var(--border); border-radius: var(--radius-control); }
-.showcase-menu-target { padding: 18px; cursor: context-menu; }
+.showcase-accordion {
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--background);
+}
+.showcase-accordion .ju-accordion + .ju-accordion { border-top: 1px solid var(--border); }
+.showcase-accordion .ju-accordion-heading { padding: 3px var(--space-2); gap: var(--space-1); }
+.showcase-accordion .ju-accordion-trigger { min-height: 38px; }
+.showcase-accordion .ju-accordion-trigger[aria-expanded="true"],
+.showcase-accordion .ju-accordion-trigger[aria-expanded="true"] > svg { color: var(--primary); }
+.showcase-accordion p {
+    margin: 0;
+    padding: 0 var(--space-4) var(--space-4);
+    color: var(--muted-foreground);
+    line-height: 1.65;
+}
+.showcase-menu-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; }
+.showcase-menu-row > .ju-button { flex: none; }
+.showcase-menu-target {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-3);
+    border-style: dashed;
+    background: var(--surface);
+    cursor: context-menu;
+}
+.showcase-menu-target:is(:hover, :focus-visible, [data-state="open"]) { border-color: var(--primary); background: var(--selection); }
+.showcase-menu-target svg { flex: none; color: var(--primary); }
+.showcase-menu-target small { display: block; margin-top: var(--space-1); color: var(--muted-foreground); }
+.showcase-menu-row + [role="status"] { font-size: var(--font-size-sm); color: var(--muted-foreground); }
 .showcase-splitter { height: 140px; }
 .showcase-splitter .ju-split-pane { display: grid; place-items: center; }
 .showcase-scroll-example .ju-scroll-content { width: max-content; }

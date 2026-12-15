@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Ellipsis, Plus, Save } from "lucide-react";
 import {
-    JuBadge, JuButton, JuCheckbox, JuConfirmDialog,
+    JuAccordion, JuBadge, JuButton, JuCheckbox, JuConfirmDialog,
     JuDialog, JuDialogClose, JuEmptyState, JuIconButton, JuInput, JuList, JuLoading,
     JuOverflowText, JuPagination, JuRadioGroup, JuRevealText, JuSelect,
     JuSeparator, JuSlider, JuStatusBar, JuSwitch, JuTabs, JuText, JuTextarea, JuToast,
@@ -10,6 +10,39 @@ import {
 } from "../../components/ju";
 import { messageIconDefinitions } from "../../components/ju/message-icon-definitions";
 import { ShowcaseExample } from "./ShowcaseExample";
+
+const accordionQuestions = [
+    ["手风琴适合展示什么？", "当内容较多时，先列出各组标题，让读者只展开感兴趣的部分。常见问题、设置项和文件清单都适合这样展示。"],
+    ["可以同时展开多项吗？", "可以。这里一次只展开一个答案，下方的配送说明可以同时展开多项。"],
+    ["如何用键盘操作？", "按 Tab 将焦点移到问题标题，再按 Enter 或空格键展开。再次按下即可收起。"],
+];
+
+export function AccordionExamples() {
+    const [active, setActive] = useState<number | null>(0);
+    const [shipping, setShipping] = useState(true);
+    const [delivery, setDelivery] = useState(true);
+    return <>
+        <ShowcaseExample title="常见问题 · 单项展开" description="点击另一个问题，当前答案会自动收起。再次点击已展开的标题，可以收起全部答案。">
+            <div className="showcase-accordion">
+                {accordionQuestions.map(([question, answer], index) =>
+                    <JuAccordion key={question} heading={question} open={active === index}
+                        onOpenChange={open => setActive(open ? index : null)}>
+                        <p>{answer}</p>
+                    </JuAccordion>)}
+            </div>
+        </ShowcaseExample>
+        <ShowcaseExample title="配送说明 · 多项展开" description="两项可以同时展开。点击「发货时间」将它收起，「送达时间」仍保持展开。">
+            <div className="showcase-accordion">
+                <JuAccordion heading="发货时间" open={shipping} onOpenChange={setShipping}>
+                    <p>工作日 16:00 前付款的订单当天发货，其他订单在下一个工作日发货。</p>
+                </JuAccordion>
+                <JuAccordion heading="送达时间" open={delivery} onOpenChange={setDelivery}>
+                    <p>发货后，同城通常次日送达，跨省配送预计需要 2～4 天。</p>
+                </JuAccordion>
+            </div>
+        </ShowcaseExample>
+    </>;
+}
 
 export function RevealTextExamples() {
     return <ShowcaseExample title="点击查看原文" description="点击星号或按 Enter、空格显示原文。显示后可以选中复制。">

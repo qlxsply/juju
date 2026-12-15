@@ -1,0 +1,136 @@
+import { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Database, Eye, Table2 } from "lucide-react";
+import {
+    filterListRows, JuAccordion, JuBadge, JuButton, JuCheckbox, JuEmptyState, JuIconButton, JuInput, JuList,
+    JuOverflowText, JuScrollArea, JuSelect, JuSplitter, JuTree, type JuTreeNode,
+} from "../../components/ju";
+import { ObjectDetail } from "./BackupPane";
+import type { Result } from "./ComparePane";
+import { statuses, type Difference } from "./compare";
+import { objectProperties, sections, type Property, type Section } from "./structure";
+
+const kinds = { database: "数据库属性", table: "表", view: "视图" };
+const icons = { database: Database, table: Table2, view: Eye };
+const groups = Object.keys(sections) as Section[];
+const changes = (row: Difference) => row.properties?.filter(item => item.before !== item.after).length ?? 0;
+
+function PropertyList({ rows, title }: { rows: Property[]; title: string }) {
+    const [expanded, setExpanded] = useState<string[]>([]);
+    const value = (side: "before" | "after", item: Property) => <span
+        data-diff={item.before !== item.after && item[side] !== undefined ? side : undefined}>
+        <JuOverflowText text={item[side] ?? "不存在"} />
+    </span>;
+    return <JuList label={title} rowHeight={34} headerHeight={32} appearance="status"
+        rows={rows.flatMap(item => item.details && expanded.includes(item.member!) ? [item, ...item.details] : [item])}
+        rowKey={item => JSON.stringify([item.member, item.name])}
+        columns={[
+            ...(rows.some(item => item.member) ? [{ key: "member", title: "名称", minWidth: 110,
+                render: (item: Property) => <JuOverflowText text={item.member ?? "—"} /> }] : []),
+            { key: "name", title: "属性", width: 110, render: item => item.details
+                ? <JuButton size="compact" variant="ghost" aria-expanded={expanded.includes(item.member!)} onClick={() =>
+                    setExpanded(current => current.includes(item.member!) ? current.filter(id => id !== item.member) : [...current, item.member!])}>
+                    {item.name} {expanded.includes(item.member!) ? "−" : "+"}
+                </JuButton> : item.name },
+            { key: "before", title: "A · 当前结构", minWidth: 135, render: item => value("before", item) },
+            { key: "after", title: "B · 目标结构", minWidth: 135, render: item => value("after", item) },
+        ]} />;
+}
+
+function Detail({ row, result, previous, next }: {
+    row: Difference; result: Result; previous?: () => void; next?: () => void;
+}) {
+    const [onlyChanges, setOnlyChanges] = useState(row.status !== "same");
+    const [closed, setClosed] = useState<Section[]>([]);
+    const Icon = icons[row.kind ?? "database"];
+    const find = (item: Result["a"]["objects"][number]) => item.name === row.objectName && item.kind === row.kind;
+    const left = result.a.objects.find(find);
+    const right = result.b.objects.find(find);
+    const single = !left ? right : !right ? left : undefined;
+    const fields = useMemo(() => {
+        if (onlyChanges) return row.properties?.filter(item => item.before !== item.after) ?? [];
+        if (!left || !right || (row.incomplete && row.kind === "view")) return row.properties ?? [];
+        return objectProperties(left, right, result.a.schema, result.b.schema, row.incomplete ? null : undefined);
+    }, [left, right, onlyChanges, row, result]);
+    const count = changes(row);
+    return <section className="mysql-detail">
+        <header><Icon size={21} /><h2 title={row.label}>{row.objectName ?? row.label}</h2>
+            <span data-status={row.status}>{row.incomplete ? "需检查" : statuses[row.status]}{count ? ` · ${count} 处` : ""}</span>
+            <JuIconButton label="上一个对象" title="上一个对象" disabled={!previous} onClick={previous}><ChevronLeft size={16} /></JuIconButton>
+            <JuIconButton label="下一个对象" title="下一个对象" disabled={!next} onClick={next}><ChevronRight size={16} /></JuIconButton>
+        </header>
+        {!single && <div className="mysql-detail-tools">
+            <JuCheckbox label="仅显示差异" checked={onlyChanges} onCheckedChange={setOnlyChanges} />
+            <JuButton variant="ghost" size="compact" onClick={() => setClosed([])}>全部展开</JuButton>
+            <JuButton variant="ghost" size="compact" onClick={() => setClosed(groups)}>全部折叠</JuButton>
+        </div>}
+        <JuScrollArea label="结构属性差异">
+            {row.notes.map(note => <p key={note} className="mysql-diff-note">{note}</p>)}
+            {single ? <><p>{left ? "仅 A 选区存在，纳入 SQL 后将删除此对象。" : "仅 B 选区存在，纳入 SQL 后将创建此对象。"}</p>
+                <ObjectDetail object={single} stacked /></> : groups.map(group => {
+                const rows = fields.filter(field => field.group === group);
+                if (!rows.length) return null;
+                const title = group === "column" && row.kind === "view" ? "输出字段" : sections[group];
+                const total = rows.filter(item => item.before !== item.after).length;
+                return <JuAccordion key={group} heading={<>{title}{total > 0 && <JuBadge variant="warning">{total} 处</JuBadge>}</>}
+                    open={!closed.includes(group)} onOpenChange={open => setClosed(open ? closed.filter(id => id !== group) : [...closed, group])}>
+                    {group === "query" ? <div className="mysql-query">
+                        <div>A · 当前结构<pre>{rows[0].before}</pre></div><div>B · 目标结构<pre>{rows[0].after}</pre></div>
+                    </div> : <PropertyList rows={rows} title={title} />}
+                </JuAccordion>;
+            })}
+            {!single && !fields.length && !row.notes.length && <JuEmptyState title="结构相同" />}
+        </JuScrollArea>
+    </section>;
+}
+
+export function CompareResults({ result, filter, setFilter }: {
+    result: Result; filter: string; setFilter: (filter: string) => void;
+}) {
+    const [selected, setSelected] = useState<string>();
+    const [search, setSearch] = useState("");
+    const [kind, setKind] = useState("all");
+    const rows = result.comparison.differences;
+    const visible = filterListRows(rows, search, ["label"]).filter(row =>
+        filter === "all" || (filter === "different" ? row.status !== "same" : filter === row.status));
+    const nodes: JuTreeNode[] = [];
+    const ordered: Difference[] = [];
+    for (const key of Object.keys(kinds) as (keyof typeof kinds)[]) {
+        if (kind !== "all" && kind !== key) continue;
+        const items = visible.filter(row => (row.kind ?? "database") === key);
+        if (!items.length) continue;
+        ordered.push(...items);
+        const Icon = icons[key];
+        nodes.push({ id: `group:${key}`, label: kinds[key], icon: null, suffix: <small>{items.length}</small>,
+            onSelect: () => setSelected(items[0].id),
+            children: items.map(row => ({
+                id: row.id, label: row.objectName ?? "默认属性", icon: <Icon />,
+                suffix: <small data-status={row.status} title={statuses[row.status]}>
+                    {row.incomplete ? "需检查" : row.status === "changed" ? changes(row) || "需检查" : statuses[row.status]}
+                </small>,
+                onSelect: () => setSelected(row.id),
+            })) });
+    }
+    const index = Math.max(0, ordered.findIndex(row => row.id === selected));
+    const current = ordered[index];
+    const navigate = (offset: number) => ordered[index + offset] ? () => setSelected(ordered[index + offset].id) : undefined;
+    const sidebar = <aside className="mysql-tree mysql-diff-tree">
+        <div className="mysql-filters">
+            <JuInput label="搜索对象" labelHidden type="search" placeholder="搜索表或视图" value={search}
+                onChange={event => setSearch(event.currentTarget.value)} />
+            <JuSelect ariaLabel="状态" value={filter} options={[
+                { value: "different", label: "仅差异" }, { value: "all", label: "全部状态" },
+                ...Object.entries(statuses).map(([value, label]) => ({ value, label })),
+            ]} onValueChange={setFilter} />
+            <JuSelect ariaLabel="对象类型" value={kind} options={[
+                { value: "all", label: "全部类型" }, ...Object.entries(kinds).map(([value, label]) => ({ value, label })),
+            ]} onValueChange={setKind} />
+        </div>
+        <JuScrollArea label="对比对象">
+            <JuTree label="对比对象" nodes={nodes} selected={current?.id} selectOnNavigate />
+        </JuScrollArea>
+    </aside>;
+    return <JuSplitter label="对比对象宽度" initial={260} min={210} minSecond={455} first={sidebar}
+        second={current ? <Detail key={current.id} row={current} result={result} previous={navigate(-1)} next={navigate(1)} />
+            : <JuEmptyState title={rows.every(row => row.status === "same") ? "所选范围内结构一致" : "当前筛选范围没有匹配对象"}
+                action={<JuButton variant="outline" onClick={() => { setSearch(""); setFilter("all"); setKind("all"); }}>查看全部对象</JuButton>} />} />;
+}

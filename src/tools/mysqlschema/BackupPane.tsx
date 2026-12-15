@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, Database, DatabaseBackup, Download, Eye, Folder as FolderIcon, FolderOpen, Pencil, Plus, Table2, Tag, Trash2, X } from "lucide-react";
 import {
-    JuBadge, JuButton, JuConfirmDialog, JuContextMenu, JuDescriptions, JuDialog, JuEmptyState,
+    JuAccordion, JuBadge, JuButton, JuConfirmDialog, JuContextMenu, JuDescriptions, JuDialog, JuEmptyState,
     JuIconButton, JuInput, JuList, JuOverflowText, JuScrollArea, JuSplitter, JuTabs, JuTree,
     type JuMenuAction, type JuTreeNode,
 } from "../../components/ju";
@@ -12,7 +12,7 @@ import {
     type BackupCatalog, type BackupDatabase, type BackupVersion, type Folder,
 } from "./backups";
 import { BackupWizard } from "./BackupWizard";
-import { ident } from "./ddl";
+import { ident, viewDefinition } from "./ddl";
 import { labelKind, objectKey, type IndexDefinition, type ObjectDefinition, type Snapshot } from "./model";
 import { useClipboardCopy } from "./useClipboardCopy";
 import { SchemaNotice } from "./SchemaNotice";
@@ -71,7 +71,8 @@ function IndexList({ indexes, primary }: { indexes?: IndexDefinition[]; primary:
         ]} />;
 }
 
-function ObjectDetail({ object }: { object: ObjectDefinition }) {
+export function ObjectDetail({ object, stacked = false }: { object: ObjectDefinition; stacked?: boolean }) {
+    const [closed, setClosed] = useState<string[]>([]);
     const view = object.kind === "view";
     const columns = <JuList label="字段" maxHeight="50vh" rowKey="name" rows={object.columns ?? []} columns={[
         { key: "name", title: "名称", minWidth: 150, render: row => <JuOverflowText text={row.name} /> },
@@ -92,11 +93,20 @@ function ObjectDetail({ object }: { object: ObjectDefinition }) {
         ...(!view ? [{ label: "存储引擎", value: object.engine }, { label: "行格式", value: object.rowFormat }] : []),
         { label: "注释", value: view && object.comment === "VIEW" ? "—" : object.comment ?? "未采集", wide: true },
     ]} /> };
-    if (object.kind === "view") return <JuTabs label="视图详情" tabs={[
-        overview, { id: "columns", label: "字段", content: columns }, raw,
-    ]} />;
-    return <JuTabs label="表详情" tabs={[
-        overview, { id: "columns", label: "字段", content: columns },
+    const tabs = [overview, { id: "columns", label: "字段", content: columns }];
+    if (stacked && view) {
+        let definition;
+        try {
+            definition = viewDefinition(object.ddl, object.server.sqlMode);
+        } catch {
+            definition = null;
+        }
+        tabs.push({ id: "query", label: "视图定义", content: definition ? <>
+            <JuDescriptions title="定义属性" items={Object.entries(definition.fields).map(([label, value]) => ({ label, value }))} />
+            <JuScrollArea className="mysql-sql"><pre>{definition.query}</pre></JuScrollArea>
+        </> : <p>无法解析视图定义。</p> });
+    }
+    if (!view) tabs.push(
         { id: "primary", label: "主键", content: <IndexList indexes={object.indexes} primary /> },
         { id: "index", label: "索引", content: <IndexList indexes={object.indexes} primary={false} /> },
         { id: "foreign", label: "外键", content: <JuList label="外键" rowKey="name" maxHeight="50vh"
@@ -112,8 +122,11 @@ function ObjectDetail({ object }: { object: ObjectDefinition }) {
                 { key: "name", title: "名称", minWidth: 130, render: row => <JuOverflowText text={row.name} /> },
                 { key: "clause", title: "表达式", minWidth: 240, render: row => <JuOverflowText text={row.clause} /> },
                 { key: "enforced", title: "启用", width: 80, render: row => row.enforced ? "是" : "否" },
-            ]} /> }, raw,
-    ]} />;
+        ]} /> },
+    );
+    if (stacked) return tabs.map(tab => <JuAccordion key={tab.id} heading={tab.label} open={!closed.includes(tab.id)}
+        onOpenChange={open => setClosed(open ? closed.filter(id => id !== tab.id) : [...closed, tab.id])}>{tab.content}</JuAccordion>);
+    return <JuTabs label={view ? "视图详情" : "表详情"} tabs={[...tabs, raw]} />;
 }
 
 type NameDialog = { parent: string[]; name: string; note: string; siblings: Folder[]; item?: Folder | BackupDatabase };

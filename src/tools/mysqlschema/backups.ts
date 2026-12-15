@@ -152,7 +152,10 @@ export async function backupSnapshot(database: BackupDatabase, selection: Select
         const data = jsonObject(file, `${database.path.join("/")}/${item.name}`);
         if (data.name !== item.name || data.kind !== item.kind || typeof data.ddl !== "string" || !data.ddl.trim()
             || typeof (data.server as Snapshot["server"] | undefined)?.sqlMode !== "string"
-            || typeof data.capturedAt !== "string" || !Array.isArray(data.columns)) {
+            || typeof data.capturedAt !== "string" || !Array.isArray(data.columns) || !data.columns.length
+            || typeof data.charset !== "string" || typeof data.collation !== "string"
+            || (item.kind === "table" && (!Array.isArray(data.indexes) || !Array.isArray(data.foreignKeys)
+                || !Array.isArray(data.checks) || typeof data.engine !== "string" || typeof data.rowFormat !== "string"))) {
             throw new Error(`无法读取备份对象「${item.name}」。`);
         }
         return data as unknown as ObjectDefinition;

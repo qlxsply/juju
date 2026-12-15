@@ -9,6 +9,7 @@ export interface JuTreeNode {
     label: string;
     icon: ReactNode;
     expandedIcon?: ReactNode;
+    suffix?: ReactNode;
     children?: JuTreeNode[];
     actions?: JuMenuAction[];
     onSelect: () => void;
@@ -23,8 +24,9 @@ function expandParents(nodes: JuTreeNode[], selected: string, collapsed: Set<str
     });
 }
 
-export function JuTree({ label, nodes, selected, disabled }: {
+export function JuTree({ label, nodes, selected, disabled, selectOnNavigate }: {
     label: string; nodes: JuTreeNode[]; selected?: string; disabled?: boolean;
+    selectOnNavigate?: boolean;
 }) {
     const [collapsed, setCollapsed] = useState(new Set<string>());
     const [focused, setFocused] = useState<string>();
@@ -100,11 +102,13 @@ export function JuTree({ label, nodes, selected, disabled }: {
                         if (next !== index && rows[next]) {
                             const tree = event.currentTarget.parentElement!;
                             tree.querySelectorAll<HTMLElement>('[role="treeitem"]')[next]?.focus();
+                            if (selectOnNavigate && !disabled && !rows[next].node.children) rows[next].node.onSelect();
                         }
                     }}>
                     <span className="ju-tree-arrow">{expanded ? <ChevronDown /> : expanded === false && <ChevronRight />}</span>
                     {expanded && node.expandedIcon ? node.expandedIcon : node.icon}
                     <span className="ju-tree-name" title={node.label}>{node.label}</span>
+                    {node.suffix}
                     {quick && <span className="ju-tree-actions">
                         {quick.icon && <JuIconButton size="compact" tabIndex={-1} label={quick.label} title={quick.label}
                             disabled={disabled || quick.disabled} onClick={quick.onClick}>{quick.icon}</JuIconButton>}

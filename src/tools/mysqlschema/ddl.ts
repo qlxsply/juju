@@ -123,7 +123,19 @@ export function parseTable(ddl: string, mode: string) {
     const afterCounter = counter < 0 ? [] : remainder.slice(counter + 3);
     const options = [...beforeCounter, ...afterCounter];
     const span = (parts: Token[]) => parts.length ? ddl.slice(parts[0].start, parts.at(-1)!.end) : "";
-    return { parts: result, options: [span(beforeCounter), span(afterCounter)].filter(Boolean).join(" "), fingerprint: normalized(options) };
+    // SHOW CREATE also includes options not exposed by the table metadata query.
+    const extra = new Map<string, string>();
+    for (let i = 0; i < options.length;) {
+        if (word(options[i]) === "DEFAULT" && word(options[i + 1]) === "CHARSET") i++;
+        const key = word(options[i]);
+        if (!key || options[i + 1]?.raw !== "=" || !options[i + 2]) {
+            extra.set("分区或其他选项", span(options.slice(i)));
+            break;
+        }
+        if (!["ENGINE", "CHARSET", "COLLATE", "ROW_FORMAT", "COMMENT"].includes(key)) extra.set(key, options[i + 2].raw);
+        i += 3;
+    }
+    return { parts: result, options: [span(beforeCounter), span(afterCounter)].filter(Boolean).join(" "), fingerprint: normalized(options), extra };
 }
 
 export function stableDefinition(ddl: string, kind: ObjectDefinition["kind"], sqlMode: string) {
@@ -169,8 +181,24 @@ export function viewDefinition(ddl: string, mode: string) {
     if (!isName(end)) throw new Error("视图名称无效。");
     const attrs = ddl.slice(lex[0].end, start.start);
     const body = ddl.slice(end.end).trimEnd().replace(/;$/, "");
-    if (!tokens(body, mode).some(token => word(token) === "AS")) throw new Error("视图缺少查询体。");
-    return { attrs, body, fingerprint: normalized(tokens(`${attrs} ${body}`, mode)) };
+    const query = tokens(body, mode);
+    const as = query.findIndex(token => word(token) === "AS");
+    if (as < 0) throw new Error("视图缺少查询体。");
+    const check = word(query.at(-2)) === "CHECK" && word(query.at(-1)) === "OPTION"
+        ? query.map(word).lastIndexOf("WITH") : -1;
+    const prefix = lex.slice(1, view);
+    const algorithm = prefix.findIndex(token => word(token) === "ALGORITHM");
+    const definer = prefix.findIndex((token, i) => word(token) === "DEFINER" && prefix[i + 1]?.raw === "=");
+    const security = prefix.findIndex(token => word(token) === "SECURITY");
+    const fields = {
+        ALGORITHM: algorithm < 0 ? "UNDEFINED" : prefix[algorithm + 2]?.raw,
+        DEFINER: definer < 0 ? undefined : prefix.slice(definer + 2, security < 0 ? undefined : security - 1).map(t => t.raw).join(""),
+        "SQL SECURITY": security < 0 ? "DEFINER" : prefix[security + 1]?.raw,
+        "CHECK OPTION": check < 0 ? "无" : check === query.length - 3 ? "CASCADED" : word(query[check + 1]),
+    };
+    const select = query.slice(as + 1, check < 0 ? undefined : check);
+    if (!select.length) throw new Error("视图缺少查询体。");
+    return { attrs, body, fields, query: body.slice(select[0].start, select.at(-1)!.end), fingerprint: normalized(select) };
 }
 
 function verifySingleStatement(lex: Token[]) {

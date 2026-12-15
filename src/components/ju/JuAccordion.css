@@ -1,0 +1,27 @@
+.ju-accordion { min-width: 0; }
+.ju-accordion-heading { position: relative; display: flex; align-items: center; }
+.ju-accordion-trigger {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 1;
+    min-width: 0;
+    min-height: var(--control-height);
+    padding: var(--space-2);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    font-weight: var(--font-weight-medium);
+    text-align: start;
+    cursor: pointer;
+}
+.ju-accordion-trigger:hover { background: var(--surface-hover); }
+.ju-accordion-trigger > svg:last-child { flex: none; margin-left: auto; color: var(--muted-foreground); }
+.ju-accordion-trigger[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+    .ju-accordion-trigger > svg:last-child { transition: transform 160ms; }
+    .ju-accordion-heading + div:not([hidden]) { animation: ju-accordion-open 160ms ease-out; }
+    @keyframes ju-accordion-open { from { opacity: 0; } }
+}

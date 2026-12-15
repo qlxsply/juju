@@ -2,6 +2,7 @@ export { JuBadge } from "./JuBadge";
 export { JuContextMenu, type JuMenuAction } from "./JuContextMenu";
 export { JuDescriptions } from "./JuDescriptions";
 export { JuSplitter } from "./JuSplitter";
+export { JuAccordion } from "./JuAccordion";
 export { JuTree, type JuTreeNode } from "./JuTree";
 export { JuButton } from "./JuButton";
 export { JuCheckbox } from "./JuCheckbox";

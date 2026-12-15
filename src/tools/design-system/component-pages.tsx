@@ -3,7 +3,7 @@ import {
     BadgeExamples, ButtonExamples, CheckboxExamples, ConfirmDialogExamples,
     DialogExamples, EmptyStateExamples, IconButtonExamples, InputExamples,
     LoadingExamples, OverflowTextExamples, PaginationExamples, RadioGroupExamples,
-    SelectExamples, SeparatorExamples, SliderExamples, StatusBarExamples, SwitchExamples,
+    AccordionExamples, SelectExamples, SeparatorExamples, SliderExamples, StatusBarExamples, SwitchExamples,
     TabsExamples, TextExamples, TextareaExamples, ToastExamples, ToolbarExamples,
     TooltipExamples, MessageIconExamples, RevealTextExamples, ScrollAreaExamples,
 } from "./ComponentExamples";
@@ -274,6 +274,13 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
         title: "数据展示",
         pages: [
             listPage,
+            {
+                id: "accordion", title: "手风琴", content: <AccordionExamples />,
+                componentGuide: {
+                    name: "JuAccordion", source: "src/components/ju/JuAccordion.tsx",
+                    capabilities: ["点击标题或按 Enter、空格键展开和收起内容。", "由页面控制各组的 open 状态，可实现单项展开或多项同时展开。"],
+                },
+            },
             {
                 id: "tree", title: "树形导航", content: <TreeExamples />,
                 componentGuide: {

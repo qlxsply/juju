@@ -131,8 +131,74 @@ test("empty selections compare database defaults and wait for confirming ALTER D
 test("ordinary added columns are ready while removed columns require confirmation", () => {
     const a = snapshot("stage", [table("t", "`id` int")]);
     const b = snapshot("target", [table("t", "`id` int, `notes` varchar(30) DEFAULT NULL")]);
+    a.objects[0].columns = [{ name: "id", type: "int" }];
+    b.objects[0].columns = [...a.objects[0].columns, { name: "notes", type: "varchar(30)", defaultValue: null }];
     const add = compareSnapshots(a, b, options).steps[0];
     assert.equal(add.risk, "ready");
     assert.match(add.sql, /ADD COLUMN `notes` varchar\(30\) DEFAULT NULL AFTER `id`/);
     assert.equal(compareSnapshots(b, a, options).steps[0].risk, "review");
+});
+
+test("uses individual snapshot attributes even when identical SQL cannot express the difference", () => {
+    const item = { ...table("t", "`price` decimal(10,2)"), columns: [{ name: "price", type: "decimal(10,2)", defaultValue: "0.00" }] };
+    const target = { ...item, columns: [{ name: "price", type: "decimal(12,2)", defaultValue: "1.00" }] };
+    const result = compareSnapshots(snapshot("a", [item]), snapshot("b", [target]), options);
+    assert.deepEqual(result.differences[1].properties.map(p => [p.group, p.member, p.name]),
+        [["column", "price", "类型"], ["column", "price", "默认值"]]);
+    assert.equal(result.steps[0].risk, "blocked");
+});
+
+test("orders shared columns independently of additions and normalizes local foreign keys", () => {
+    const item = schema => ({ ...table("t", "`a` int, `b` int"), columns: [{ name: "a" }, { name: "b" }],
+        foreignKeys: [{ name: "fk", columns: ["a"], referencedSchema: schema, referencedTable: "p", referencedColumns: ["id"] }] });
+    const a = snapshot("a", [item("a")]);
+    const b = snapshot("b", [item("b")]);
+    assert.equal(compareSnapshots(a, b, options).differences[1].status, "same");
+    b.objects[0].columns.splice(1, 0, { name: "c", type: "int" });
+    assert.deepEqual(compareSnapshots(a, b, options).differences[1].properties.map(p => p.name), ["新增"]);
+    b.objects[0].columns.reverse();
+    b.objects[0].foreignKeys[0].referencedSchema = "external";
+    assert.deepEqual(compareSnapshots(a, b, options).differences[1].properties.map(p => p.name), ["新增", "字段顺序", "引用库"]);
+});
+
+test("view attributes, output fields and body have separate differences", () => {
+    const a = snapshot("a", [view("v", "CREATE SQL SECURITY INVOKER VIEW `v` AS SELECT 1 AS `id`")]);
+    const b = snapshot("b", [view("v", "CREATE SQL SECURITY DEFINER VIEW `v` AS SELECT 2 AS `id` WITH LOCAL CHECK OPTION")]);
+    b.objects[0].columns = [{ name: "id", type: "int" }];
+    const result = compareSnapshots(a, b, options);
+    assert.deepEqual(result.differences[1].properties.map(p => p.name), ["SQL SECURITY", "CHECK OPTION", "新增", "查询正文"]);
+    assert.equal(result.differences[1].properties.at(-1).after, "SELECT 2 AS `id`");
+    assert.equal(renderPlan(result, new Set(), "stage", "", new Set([result.steps[0].id])).executable, 0);
+});
+
+test("primary keys, secondary indexes and check constraints have independent property groups", () => {
+    const make = (order, visible, enforced) => ({
+        ...table("t", "`id` int, PRIMARY KEY (`id` " + order + "), KEY `ix` (`id`)" + (visible ? "" : " INVISIBLE") +
+            ", CONSTRAINT `positive` CHECK ((`id` > 0))" + (enforced ? "" : " NOT ENFORCED")),
+        indexes: [
+            { name: "PRIMARY", parts: [{ column: "id", order }] },
+            { name: "ix", parts: [{ column: "id" }], visible },
+        ],
+        checks: [{ name: "positive", clause: "(`id` > 0)", enforced }],
+    });
+    const a = snapshot("a", [make("ASC", true, true)]);
+    const b = snapshot("b", [make("DESC", false, false)]);
+    const comparison = compareSnapshots(a, b, options);
+    assert.deepEqual(comparison.differences[1].properties.map(row => [row.group, row.name]),
+        [["primary", "排序方向"], ["index", "可见"], ["check", "启用"]]);
+    assert.equal(comparison.steps[0].risk, "review");
+    assert.match(comparison.steps[0].sql, /DROP PRIMARY KEY.*DROP INDEX `ix`.*DROP CHECK `positive`/s);
+});
+
+test("unrepresentable options and unsupported SQL never hide metadata changes or produce partial ALTERs", () => {
+    const a = snapshot("a", [{ ...table("t", "`id` int"), comment: "a" }]);
+    const b = snapshot("b", [{ ...table("t", "`id` int", "ENGINE=InnoDB PARTITION BY HASH (`id`) PARTITIONS 2"), comment: "b" }]);
+    const result = compareSnapshots(a, b, options);
+    assert.deepEqual(result.differences[1].properties.map(row => row.name), ["注释", "分区或其他选项"]);
+    assert.equal(result.steps[0].risk, "blocked");
+    b.objects[0].ddl = "CREATE TABLE `t` (";
+    const partial = compareSnapshots(a, b, options);
+    assert.equal(partial.differences[1].incomplete, true);
+    assert.equal(partial.differences[1].properties[0].name, "注释");
+    assert.equal(partial.steps[0].sql, "");
 });

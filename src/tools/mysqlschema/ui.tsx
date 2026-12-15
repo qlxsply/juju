@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Maximize2, Minus, Minimize2, X } from "lucide-react";
-import { JuButton, JuEmptyState, JuIconButton, JuScrollArea, JuSelect, JuStatusBar } from "../../components/ju";
+import { JuButton, JuEmptyState, JuIconButton, JuSelect } from "../../components/ju";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
 import { commitMysqlConnections, type MysqlCertificates, type MysqlProfile } from "../../sdk/mysql";
 import { ToolServiceError } from "../../sdk/errors";
@@ -136,15 +136,8 @@ export default function MysqlSchemaWindow() {
                                     onClick={() => void run("读取备份目录", ({ signal }) => refresh(signal))}>重试</JuButton>
                             </> : undefined} />}
                 </>}
-                {active === "compare" && <JuScrollArea className="mysql-page-scroll">
-                    <ComparePane catalog={catalog} catalogError={catalogError} profiles={profiles} work={work} />
-                </JuScrollArea>}
+                {active === "compare" && <ComparePane catalog={catalog} catalogError={catalogError} profiles={profiles} work={work} />}
             </main>
-            {active === "compare" && (work.busy || work.error) && <JuStatusBar>
-                <span aria-live="polite">{work.error ? "操作失败" : work.status}</span>
-                {work.error && <SchemaNotice text={work.error} level="error" />}
-                {work.busy && !work.committing && <JuButton size="compact" variant="ghost" onClick={work.cancel}>取消任务</JuButton>}
-            </JuStatusBar>}
         </>}
     </div>;
 }
