@@ -19,7 +19,7 @@ import { parsePickerInput } from "./direct-input";
 import { localeText } from "./locale";
 import { resolvePickerFormat } from "./picker-format";
 import { createPopupPositionController } from "./popup-animation";
-import { ValidationIndicator } from "../ju/ValidationIndicator";
+import { JuMessageIcon } from "../ju/JuMessageIcon";
 import { validationMessages } from "../ju/validation";
 import type {
     DatePickerProps,
@@ -550,7 +550,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
         <div className={`ju-field ju-air-picker-field${props.className ? ` ${props.className}` : ""}`}>
             {(props.label || messages.length > 0) && <div className="ju-field-heading">
                 {props.label && <label htmlFor={inputId} className={`ju-field-label${props.labelHidden ? " sr-only" : ""}`}>{props.label}</label>}
-                <ValidationIndicator fieldId={inputId} messages={messages} hiddenLabel={props.labelHidden || !props.label} />
+                <JuMessageIcon fieldId={inputId} messages={messages} hiddenLabel={props.labelHidden || !props.label} />
                 {isReadOnly && props.label && !props.labelHidden && <span className="ju-field-readonly-label" aria-hidden="true">只读</span>}
             </div>}
             <span className="ju-air-picker-control">

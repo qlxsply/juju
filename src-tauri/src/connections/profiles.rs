@@ -379,12 +379,12 @@ pub async fn test_mysql_profile(
             .await
             .map_err(|e| e.to_string())??
     };
-    let test = async {
-        let mut connection = config
+    let mut connection = tokio::time::timeout(Duration::from_secs(config.connect_timeout_sec), config
             .options(&secret)
-            .connect()
-            .await
+            .connect())
+            .await.map_err(|_| ServiceError::new(ErrorCode::Timeout, "连接 MySQL 超时。"))?
             .map_err(|error| mysql_read_error(error, "MySQL 连接测试失败。"))?;
+    let test = async {
         let version: String = sqlx::query_scalar("SELECT VERSION()")
             .fetch_one(&mut connection)
             .await
@@ -392,7 +392,7 @@ pub async fn test_mysql_profile(
         let _ = connection.close().await;
         Ok(version)
     };
-    tokio::time::timeout(Duration::from_millis(config.timeout_ms), test)
+    tokio::time::timeout(Duration::from_secs(config.read_timeout_sec), test)
         .await
         .map_err(|_| ServiceError::new(ErrorCode::Timeout, "MySQL 连接测试超时。"))?
 }

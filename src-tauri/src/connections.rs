@@ -19,7 +19,7 @@ pub(crate) mod metadata;
 pub use metadata::MysqlReaders;
 
 const LIMIT: usize = 16;
-const QUERY_TIMEOUT: Duration = Duration::from_secs(8);
+pub(crate) mod certificates;
 const MAX_ROWS: usize = 500;
 const MAX_RESULT_BYTES: usize = 2 * 1024 * 1024;
 
@@ -27,8 +27,10 @@ const MAX_RESULT_BYTES: usize = 2 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub enum Transport {
     VerifyIdentity,
+    VerifyCa,
     Required,
-    LocalOnly,
+    Preferred,
+    Disabled,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -41,7 +43,8 @@ pub struct ConnectionConfig {
     database: Option<String>,
     transport: Transport,
     interval_ms: u64,
-    timeout_ms: u64,
+    connect_timeout_sec: u64,
+    read_timeout_sec: u64,
     consecutive_failures: u8,
 }
 
@@ -58,18 +61,11 @@ impl ConnectionConfig {
                 .as_ref()
                 .is_some_and(|value| value.is_empty() || value.len() > 128)
             || !(1_000..=3_600_000).contains(&self.interval_ms)
-            || !(200..=8_000).contains(&self.timeout_ms)
+            || !(1..=300).contains(&self.connect_timeout_sec)
+            || !(1..=3600).contains(&self.read_timeout_sec)
             || !(1..=10).contains(&self.consecutive_failures)
         {
             return Err("MySQL 连接参数无效。".into());
-        }
-        if matches!(self.transport, Transport::LocalOnly)
-            && !self
-                .host
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback())
-        {
-            return Err("未加密的连接只允许使用环回 IP 地址。".into());
         }
         Ok(())
     }
@@ -77,8 +73,10 @@ impl ConnectionConfig {
     fn options(&self, password: &str) -> MySqlConnectOptions {
         let ssl = match self.transport {
             Transport::VerifyIdentity => MySqlSslMode::VerifyIdentity,
+            Transport::VerifyCa => MySqlSslMode::VerifyCa,
             Transport::Required => MySqlSslMode::Required,
-            Transport::LocalOnly => MySqlSslMode::Disabled,
+            Transport::Preferred => MySqlSslMode::Preferred,
+            Transport::Disabled => MySqlSslMode::Disabled,
         };
         let options = MySqlConnectOptions::new()
             .host(&self.host)
@@ -112,12 +110,17 @@ pub struct Connection {
 
 impl Connection {
     fn new(config: ConnectionConfig, password: &str) -> Self {
+        let options = config.options(password);
+        Self::with_options(config, options)
+    }
+
+    fn with_options(config: ConnectionConfig, options: MySqlConnectOptions) -> Self {
         let pool = MySqlPoolOptions::new()
             .max_connections(2)
             .min_connections(0)
-            .acquire_timeout(Duration::from_millis(config.timeout_ms))
+            .acquire_timeout(Duration::from_secs(config.connect_timeout_sec))
             .idle_timeout(Duration::from_secs(30))
-            .connect_lazy_with(config.options(password));
+            .connect_lazy_with(options);
         let (status, _) = watch::channel(ConnectionState::Unknown);
         Self {
             pool,
@@ -140,7 +143,7 @@ impl Connection {
                     };
                     let pool = connection.pool.clone();
                     let status = connection.status.clone();
-                    let timeout = Duration::from_millis(connection.config.timeout_ms);
+                    let timeout = Duration::from_secs(3);
                     let interval = Duration::from_millis(connection.config.interval_ms);
                     let threshold = connection.config.consecutive_failures;
                     drop(connection);
@@ -187,8 +190,10 @@ impl Connection {
         if sql.trim().is_empty() || sql.len() > 128 * 1024 || parameters.len() > 256 {
             return Err(ServiceError::new(ErrorCode::InvalidInput, "SQL 或参数超出限制。"));
         }
+        let mut session = self.pool.acquire().await
+            .map_err(|error| mysql_read_error(error, "数据库连接失败。"))?;
         let request = async {
-            let mut statement = sqlx::query(&sql).persistent(false);
+            let mut statement = sqlx::query(sqlx::AssertSqlSafe(sql)).persistent(false);
             for parameter in parameters {
                 statement = match parameter {
                     Value::Null => statement.bind(Option::<String>::None),
@@ -204,14 +209,14 @@ impl Connection {
             }
             if execute {
                 let status = statement
-                    .execute(&self.pool)
+                    .execute(&mut *session)
                     .await
                     .map_err(|_| ServiceError::new(ErrorCode::OutcomeUnknown, "数据库执行失败，写入结果可能未知。"))?;
                 return Ok(
                     json!({"rowsAffected": status.rows_affected().to_string(), "lastInsertId": status.last_insert_id().to_string()}),
                 );
             }
-            let mut rows = statement.fetch(&self.pool);
+            let mut rows = statement.fetch(&mut *session);
             let mut result = Vec::new();
             let mut size = 0;
             let mut columns = Vec::new();
@@ -241,9 +246,10 @@ impl Connection {
             }
             Ok(json!({ "columns": columns, "rows": result }))
         };
-        tokio::time::timeout(QUERY_TIMEOUT, request)
+        tokio::time::timeout(Duration::from_secs(self.config.read_timeout_sec), request)
             .await
             .map_err(|_| {
+                session.close_on_drop();
                 if execute {
                     ServiceError::new(ErrorCode::OutcomeUnknown, "数据库执行超时，写入结果未知。")
                 } else {
@@ -288,20 +294,58 @@ mod tests {
             database: Some("juju_test".into()),
             transport,
             interval_ms: 1_000,
-            timeout_ms: 1_000,
+            connect_timeout_sec: 3,
+            read_timeout_sec: 2,
             consecutive_failures: 2,
         }
     }
 
     #[test]
-    fn unencrypted_transport_requires_a_numeric_loopback_address() {
-        let mut options = config(3306, Transport::LocalOnly);
+    #[ignore = "requires MySQL with an auto-generated server certificate and JUJU_TEST_MYSQL_PEM"]
+    fn mysql_fixture_tls_modes_and_client_certificate() {
+        let root = PathBuf::from(std::env::var("JUJU_TEST_MYSQL_PEM").unwrap());
+        let port = std::env::var("JUJU_TEST_MYSQL_PORT").unwrap().parse().unwrap();
+        let password = std::env::var("JUJU_TEST_MYSQL_PASSWORD").unwrap();
+        tauri::async_runtime::block_on(async {
+            for mode in [Transport::Disabled, Transport::Preferred, Transport::Required,
+                         Transport::VerifyCa, Transport::VerifyIdentity] {
+                let mut config = config(port, mode);
+                let mut selection = certificates::Selection::default();
+                if matches!(mode, Transport::VerifyCa | Transport::VerifyIdentity) {
+                    config.user = std::env::var("JUJU_TEST_MYSQL_CERT_USER").unwrap_or(config.user);
+                    selection = serde_json::from_value(json!({
+                        "hasCaCert": true, "useClientCert": true,
+                        "ca": file_io::read_to_string(root.join("ca.pem")).unwrap(),
+                        "cert": file_io::read_to_string(root.join("client-cert.pem")).unwrap(),
+                        "key": file_io::read_to_string(root.join("client-key.pem")).unwrap(),
+                    })).unwrap();
+                }
+                let options = selection.options(&root, &config, &password).unwrap();
+                let db = Connection::with_options(config, options);
+                let result = db.request("SHOW SESSION STATUS LIKE 'Ssl_version'".into(), vec![], false).await;
+                if matches!(mode, Transport::VerifyIdentity) {
+                    // The fixture certificate lacks a SAN for 127.0.0.1.
+                    assert!(result.unwrap_err().to_string().contains("TLS"));
+                } else {
+                    let result = result.unwrap();
+                    let version = result["rows"][0][1].as_str().unwrap();
+                    assert_eq!(version.is_empty(), matches!(mode, Transport::Disabled));
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn remote_transport_and_timeout_bounds() {
+        let mut options = config(3306, Transport::Disabled);
+        options.host = "192.168.0.5".into();
         assert!(options.validate().is_ok());
-        for host in ["localhost", "192.168.0.5"] {
-            options.host = host.into();
-            assert!(options.validate().is_err());
-        }
-        options.transport = Transport::VerifyIdentity;
+        options.connect_timeout_sec = 301;
+        assert!(options.validate().is_err());
+        options.connect_timeout_sec = 10;
+        options.read_timeout_sec = 0;
+        assert!(options.validate().is_err());
+        options.read_timeout_sec = 30;
         assert!(options.validate().is_ok());
     }
 

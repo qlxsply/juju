@@ -4,12 +4,18 @@ import { Ellipsis, Plus, Save } from "lucide-react";
 import {
     JuBadge, JuButton, JuCheckbox, JuConfirmDialog,
     JuDialog, JuDialogClose, JuEmptyState, JuIconButton, JuInput, JuList, JuLoading,
-    JuOverflowText, JuPagination, JuRadioGroup, JuSelect,
+    JuOverflowText, JuPagination, JuRadioGroup, JuRevealText, JuSelect,
     JuSeparator, JuSlider, JuStatusBar, JuSwitch, JuTabs, JuText, JuTextarea, JuToast,
-    JuToolbar, JuTooltip, ValidationIndicator, type ValidationLevel,
+    JuToolbar, JuTooltip, JuMessageIcon, JuScrollArea, type ValidationLevel,
 } from "../../components/ju";
-import { validationIndicatorDefinitions } from "../../components/ju/validation-indicator-definitions";
+import { messageIconDefinitions } from "../../components/ju/message-icon-definitions";
 import { ShowcaseExample } from "./ShowcaseExample";
+
+export function RevealTextExamples() {
+    return <ShowcaseExample title="点击查看原文" description="点击星号或按 Enter、空格显示原文。显示后可以选中复制。">
+        <JuRevealText label="示例密码" value="demo-password" />
+    </ShowcaseExample>;
+}
 
 export function SliderExamples() {
     const [volume, setVolume] = useState(60);
@@ -128,13 +134,23 @@ export function InputExamples() {
     </>;
 }
 
-export function ValidationIndicatorExamples() {
-    return (Object.keys(validationIndicatorDefinitions) as ValidationLevel[]).map((level) => {
-        const { label, description } = validationIndicatorDefinitions[level];
+export function MessageIconExamples() {
+    return (Object.keys(messageIconDefinitions) as ValidationLevel[]).map((level) => {
+        const { label, description } = messageIconDefinitions[level];
         return <ShowcaseExample key={level} title={label} code={level} description={description}>
-            <ValidationIndicator fieldId={`showcase-indicator-${level}`} messages={[{ level, text: description }]} />
+            <JuMessageIcon fieldId={`showcase-message-${level}`} messages={[{ level, text: description }]} />
         </ShowcaseExample>;
     });
+}
+
+export function ScrollAreaExamples() {
+    return <ShowcaseExample title="双向滚动" description="悬停显示滚动条，拖动滑块或点击轨道浏览内容。" wide>
+        <JuScrollArea className="showcase-scroll-example" label="滚动示例" tabIndex={0}>
+            {Array.from({ length: 12 }, (_, row) => <div key={row}>
+                {Array.from({ length: 10 }, (_, column) => <span key={column}>第 {row + 1} 行 · 第 {column + 1} 列</span>)}
+            </div>)}
+        </JuScrollArea>
+    </ShowcaseExample>;
 }
 
 export function SelectExamples() {
@@ -264,13 +280,23 @@ export function EmptyStateExamples() {
 }
 
 export function DialogExamples() {
-    return <ShowcaseExample title="对话框与焦点" description="打开后试用键盘或关闭按钮；焦点会回到触发控件。">
-        <JuDialog title="示例弹窗" description="弹窗尺寸、遮罩和焦点行为由公共组件统一管理。"
-            trigger={<JuButton variant="outline">打开弹窗</JuButton>}
-            footer={<JuDialogClose><JuButton>完成</JuButton></JuDialogClose>}>
-            <p className="dialog-copy">这是 JuDialog 的真实工作示例。</p>
-        </JuDialog>
-    </ShowcaseExample>;
+    return <>
+        <ShowcaseExample title="对话框与焦点" description="打开后试用键盘或关闭按钮；焦点会回到触发控件。">
+            <JuDialog title="示例弹窗" description="弹窗尺寸、遮罩和焦点行为由公共组件统一管理。"
+                trigger={<JuButton variant="outline">打开弹窗</JuButton>}
+                footer={<JuDialogClose><JuButton>完成</JuButton></JuDialogClose>}>
+                <p className="dialog-copy">这是 JuDialog 的真实工作示例。</p>
+            </JuDialog>
+        </ShowcaseExample>
+        <ShowcaseExample title="长内容弹窗" description="缩小窗口或用 Tab 切换字段，观察标题和底部按钮的位置。">
+            <JuDialog title="编辑列表列名" trigger={<JuButton variant="outline">打开长内容弹窗</JuButton>}
+                footer={<JuDialogClose><JuButton>完成</JuButton></JuDialogClose>}>
+                <div className="showcase-dialog-fields">
+                    {Array.from({ length: 24 }, (_, i) => <JuInput key={i} label={`第 ${i + 1} 列`} defaultValue={`字段 ${i + 1}`} />)}
+                </div>
+            </JuDialog>
+        </ShowcaseExample>
+    </>;
 }
 
 export function ConfirmDialogExamples() {

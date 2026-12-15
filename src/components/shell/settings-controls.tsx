@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Folder, Pencil } from "lucide-react";
-import { JuButton, JuDialog, JuDialogClose, JuIconButton, JuInput, JuSwitch, ValidationIndicator } from "../ju";
+import { JuButton, JuDialog, JuDialogClose, JuIconButton, JuInput, JuSwitch, JuMessageIcon } from "../ju";
 import { chooseDataRoot, isTauri, openDataDirectory } from "../../services/desktop";
 import { invoke } from "../../services/invoke";
 import { listen } from "@tauri-apps/api/event";
@@ -41,7 +41,7 @@ export function SettingRow({
             <div className="setting-label">
                 <span className="ju-field-heading">
                     <span className="setting-name">{label}</span>
-                    {(info || error) && <ValidationIndicator fieldId={fieldId} messages={error ? [{ level: "error", text: error }] : [{ level: "info", text: info! }]} />}
+                    {(info || error) && <JuMessageIcon fieldId={fieldId} messages={error ? [{ level: "error", text: error }] : [{ level: "info", text: info! }]} />}
                 </span>
                 {description && (
                     <div className="setting-description">{description}</div>
@@ -92,7 +92,7 @@ export function PathRow({
             <div className="setting-label path-label">
                 <span className="ju-field-heading">
                     <span className="path-name">{label ?? (editable ? "根目录" : "数据目录")}</span>
-                    {info && <ValidationIndicator fieldId={fieldId} messages={[{ level: "info", text: info }]} />}
+                    {info && <JuMessageIcon fieldId={fieldId} messages={[{ level: "info", text: info }]} />}
                 </span>
                 <span className="path-value" title={path}>{path}</span>
             </div>
@@ -274,7 +274,7 @@ export function ShortcutRow({
                 ))}
                 {onSave && <JuDialog
                     title="设置快捷键"
-                    titleAccessory={<ValidationIndicator fieldId={shortcutInputId} messages={error ? [{ level: "error", text: error }] : []} />}
+                    titleAccessory={<JuMessageIcon fieldId={shortcutInputId} messages={error ? [{ level: "error", text: error }] : []} />}
                     description="点击输入框后按下需要使用的快捷键组合。"
                     trigger={
                         <JuIconButton
@@ -319,7 +319,7 @@ export function ShortcutRow({
                         value={draft}
                         readOnly
                         error={error}
-                        externalValidationIndicator
+                        externalMessageIcon
                         onKeyDown={capture}
                         placeholder="按下快捷键"
                     />

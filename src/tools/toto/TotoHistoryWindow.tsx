@@ -179,14 +179,14 @@ export function TotoHistoryWindow() {
             {error && <p className="settings-error toto-history-error" role="alert">{error}</p>}
             <div className="toto-history-table" onClick={(event) => {
                 if (event.target instanceof Element && !event.target.closest(".ju-overflow-text[role='button']")) {
-                    event.currentTarget.querySelector<HTMLElement>(".ju-list-viewport")?.focus({ preventScroll: true });
+                    event.currentTarget.querySelector<HTMLElement>(".ju-scroll-viewport")?.focus({ preventScroll: true });
                 }
             }}>
                 <JuList label="ToTo 历史事项" columns={columns} rows={rows} rowKey="id"
                     appearance="striped" headerHeight={40} rowHeight={36} maxHeight="100%"
                     emptyMessage="暂无符合条件的历史事项" selectedKey={selectedRow?.id ?? null}
                     onRowClick={setSelected} onRowDoubleClick={setDetailItem}
-                    onViewportKeyDown={handleHistoryKeys} viewportTabIndex={-1} />
+                    onViewportKeyDown={handleHistoryKeys} />
             </div>
             <footer className="toto-history-pagination">
                     <span>共 {filtered.length} 条，第 {currentPage}/{pageCount} 页</span>

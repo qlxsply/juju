@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "../ui/popover";
 import { JuButton } from "./JuButton";
+import { JuScrollArea } from "./JuScrollArea";
 import { JuText } from "./JuText";
 
 /** Single-line text that exposes its full value only when it is truncated. */
@@ -95,7 +96,7 @@ export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?
                     onDoubleClick={(event) => event.stopPropagation()}
                     onKeyDown={(event) => event.stopPropagation()}
                 >
-                    <div className="ju-overflow-full-text">{text}</div>
+                    <JuScrollArea className="ju-overflow-full-text" label="完整文本">{text}</JuScrollArea>
                     <div className="ju-overflow-actions">
                         <JuButton size="compact" variant="outline" onClick={() => void copy()}>复制</JuButton>
                         <span role="status">{message}</span>

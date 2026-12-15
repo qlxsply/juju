@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "juju desktop toolbox"
 authors = ["juju contributors"]
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -37,7 +37,8 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 rquickjs = "0.11"
 sha2 = "0.10"
 notify = "8"
-sqlx = { version = "0.8.6", default-features = false, features = ["mysql", "runtime-tokio", "tls-rustls-ring-native-roots", "chrono", "json"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["mysql", "mysql-rsa", "runtime-tokio", "tls-rustls-ring-native-roots", "chrono", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 futures-util = "0.3"
 
 [dev-dependencies]
@@ -46,6 +47,8 @@ minisign-verify = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 dirs = "7"
+webview2-com = "0.39.1"
+windows-core = "0.62.2"
 windows-sys = { version = "0.61.2", features = [
   "Win32_Foundation",
   "Win32_Security_Credentials",

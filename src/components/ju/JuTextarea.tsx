@@ -1,5 +1,5 @@
 import { useId, type TextareaHTMLAttributes } from "react";
-import { ValidationIndicator } from "./ValidationIndicator";
+import { JuMessageIcon } from "./JuMessageIcon";
 import { validationMessages } from "./validation";
 
 interface JuTextareaProps extends Omit<
@@ -32,7 +32,7 @@ export function JuTextarea({
         <div className="ju-field">
             <div className="ju-field-heading">
                 <label className="ju-field-label" htmlFor={fieldId}>{label}</label>
-                <ValidationIndicator fieldId={fieldId} messages={messages} />
+                <JuMessageIcon fieldId={fieldId} messages={messages} />
                 {isReadOnly && <span className="ju-field-readonly-label" aria-hidden="true">只读</span>}
             </div>
             <textarea

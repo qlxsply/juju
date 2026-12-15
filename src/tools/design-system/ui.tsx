@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Temporal } from "@js-temporal/polyfill";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { JuDateTimePicker, JuSelect } from "../../components/ju";
+import { JuDateTimePicker, JuScrollArea, JuSelect } from "../../components/ju";
 import { TimeContextStore, useTimeContext } from "../../components/date-time/time-context";
 import { useThemeStore } from "../../design-system/theme-store";
 import { tokenCategories } from "../../design-system/tokens";
@@ -84,7 +84,7 @@ export default function DesignSystemShowcase() {
     return (
         <div className="design-system-workbench">
             <div className="showcase-body">
-                <aside className="showcase-sidebar">
+                <JuScrollArea as="aside" className="showcase-sidebar">
                     <nav aria-label="设计系统导航">
                         {pageGroups.map((group) => (
                             <details key={group.title} open={group.pages.includes(page)}>
@@ -100,9 +100,9 @@ export default function DesignSystemShowcase() {
                             </details>
                         ))}
                     </nav>
-                </aside>
+                </JuScrollArea>
                 <main className="showcase-main">
-                    <section key={page.id} className="showcase-page-scroll" aria-label={page.title}>
+                    <JuScrollArea key={page.id} className="showcase-page-scroll" label={page.title}>
                         <div className="showcase-content">
                             {componentGuide && <section className="showcase-environment" aria-labelledby="showcase-environment-title">
                                 <h2 className="showcase-region-title" id="showcase-environment-title">演示环境</h2>
@@ -155,7 +155,7 @@ export default function DesignSystemShowcase() {
                                 </div>
                             </TimeContextStore.Provider>
                         </div>
-                    </section>
+                    </JuScrollArea>
                 </main>
             </div>
         </div>

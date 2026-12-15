@@ -32,7 +32,7 @@ import "monaco-editor/language/json/monaco.contribution.js";
 import "./monaco";
 import jsonIcon from "../../assets/icons/json/64x64.png";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
-import { JuButton, JuIconButton, JuTooltip } from "../../components/ju";
+import { JuButton, JuIconButton, JuScrollArea, JuTooltip } from "../../components/ju";
 import { toolCloseCoordinator } from "../../services/tool-close";
 import { matchesShortcut, shortcutIsEnabled } from "../../sdk/shortcuts";
 import { useThemeStore } from "../../design-system/theme-store";
@@ -877,6 +877,7 @@ export function JsonToolWindow() {
                 <aside className="json-document-sidebar">
                     <div className="json-file-heading"><div className="json-file-heading-title"><strong>文件列表</strong>{compareMode && <span className="json-compare-mode-label">对比模式</span>}</div><span>{documents.length} 个</span></div>
                     <label className="json-filter"><Search size={15} /><input aria-label="搜索文件" value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="搜索文件" /></label>
+                    <JuScrollArea className="json-documents-scroll" tabIndex={-1}>
                     <div ref={listRef} className="json-document-list" tabIndex={-1} onKeyDown={onDocumentListKeyDown} onClickCapture={(event) => { if (suppressDragClick.current) { event.preventDefault(); event.stopPropagation(); suppressDragClick.current = false; } }}>
                         {visibleDocuments.map((document) => {
                             const slot = compareMode ? document.id === compareA ? "A" : document.id === compareB ? "B" : null : null;
@@ -893,6 +894,7 @@ export function JsonToolWindow() {
                             </div>
                         })}
                     </div>
+                    </JuScrollArea>
                     <div className="json-sidebar-actions">
                         {tooltip(<JuIconButton label="新建文档" disabled={compareMode} onClick={() => void create()}><FilePlus2 size={15} /></JuIconButton>, "新建文档", "New")}
                         {tooltip(<JuIconButton label="导入文件" disabled={compareMode} onClick={() => void importNativeFiles()}><FolderInput size={15} /></JuIconButton>, "导入文件")}

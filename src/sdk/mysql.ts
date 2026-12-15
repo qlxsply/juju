@@ -4,21 +4,31 @@ import type { MysqlConnectionConfig } from "./ui";
 import type { SqlResult } from "./background";
 
 export type MysqlObjectKind = "table" | "view";
+export interface MysqlCertificates {
+    hasCaCert: boolean;
+    useClientCert: boolean;
+    ca?: string;
+    cert?: string;
+    key?: string;
+}
 export interface MysqlProfile {
-    config: MysqlConnectionConfig;
+    config: MysqlConnectionConfig & Pick<MysqlCertificates, "hasCaCert" | "useClientCert">;
     name: string;
     revision: string;
     password: string;
 }
 
 export type MysqlMetadataRequest =
+    | { kind: "version" }
     | { kind: "server" }
+    | { kind: "tlsVersion" }
     | { kind: "schemas"; after?: string }
     | { kind: "objects"; schema: string; after?: string }
     | { kind: "database"; schema: string }
     | { kind: "databaseDefaults"; schema: string }
     | { kind: "object"; schema: string; name: string; object: MysqlObjectKind }
-    | { kind: "columns"; schema: string; name: string; after?: string };
+    | { kind: "objectProperties"; schema: string; name: string }
+    | { kind: "columns" | "indexes" | "foreignKeys" | "checks"; schema: string; name: string; after?: string };
 
 // Responses and parameters may include credentials or database definitions.
 function call<T>(command: string, args: Record<string, unknown> = {}) {
@@ -26,11 +36,19 @@ function call<T>(command: string, args: Record<string, unknown> = {}) {
     return invoke<T>(command, { ...args, instance }).catch((error: unknown) => { throw decodeServiceError(error); });
 }
 
+export function commitMysqlConnections(text: string, revision: string | null, id: string,
+    mode: MysqlConnectionConfig["transport"], certificates: MysqlCertificates) {
+    return call<string>("commit_mysql_connections", { text, revision, id, mode, certificates });
+}
+
+export type MysqlReaderOptions = Pick<MysqlProfile, "config" | "password"> & { certificates?: MysqlCertificates };
+
 export async function openMysqlReader(
-    { config, password }: Pick<MysqlProfile, "config" | "password">, signal: AbortSignal,
+    { config, password, certificates }: MysqlReaderOptions, signal: AbortSignal,
 ) {
     signal.throwIfAborted();
-    const reader = await call<string>("open_mysql_reader", { config, password });
+    const { hasCaCert, useClientCert } = config;
+    const reader = await call<string>("open_mysql_reader", { config, password, certificates: certificates ?? { hasCaCert, useClientCert } });
     const cancel = () => { void close().catch(() => undefined); };
     let closing: Promise<void> | undefined;
     const close = () => {

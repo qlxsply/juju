@@ -96,7 +96,7 @@ cd juju
 | --- | --- | --- |
 | Node.js | 运行 TypeScript、Vite 和前端构建工具 | 从 [Node.js 官网](https://nodejs.org/)安装 Windows LTS。项目要求 Node.js 20.19+ 或 22.12+，建议使用 Node.js 22。新开终端执行 `node --version` 和 `npm --version`。 |
 | pnpm 12.3.4 | 按锁文件安装前端依赖并运行项目脚本 | 使用 Node 安装环境中的 Corepack：`corepack enable`，再执行 `corepack prepare pnpm@12.3.4 --activate`；新开终端运行 `pnpm --version`。如当前 Node 不含 Corepack，请按 [pnpm 安装文档](https://pnpm.io/installation)安装指定版本。 |
-| Rust stable 和 Cargo | 编译 Tauri 后端与 Windows 应用 | 从 [rustup](https://rustup.rs/) 安装 Rust，选择 MSVC 工具链。重新打开终端执行 `rustc --version`、`cargo --version`。项目声明最低 Rust 1.90；若锁定依赖要求更高版本，请使用当前 stable。 |
+| Rust stable 和 Cargo | 编译 Tauri 后端与 Windows 应用 | 从 [rustup](https://rustup.rs/) 安装 Rust，选择 MSVC 工具链。重新打开终端执行 `rustc --version`、`cargo --version`。项目声明最低 Rust 1.94；若锁定依赖要求更高版本，请使用当前 stable。 |
 | MSVC C++ Build Tools 和 Windows SDK | 为 Rust/Tauri 链接 Windows 原生程序 | 在 [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) 安装器中选择“使用 C++ 的桌面开发”，并安装 Windows SDK。安装完成后可使用 Visual Studio Installer 检查工作负载；在开发者 PowerShell 中运行 `where.exe link` 验证链接器。 |
 | WebView2 Runtime | Tauri Windows 应用的界面运行时 | 从 [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) 安装 Evergreen Runtime。可在 Windows“已安装的应用”中检查，或运行下方注册表命令；实际启动应用是进一步验证。 |
 | NSIS | 生成 Windows 安装向导 | Tauri 打包 NSIS 时会按需下载和验证其打包工具；首次打包需要网络。通常无需单独安装。 |

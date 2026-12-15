@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Temporal } from "@js-temporal/polyfill";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
-import { JuButton, JuDialog, JuIconButton, JuInput } from "../ju";
+import { JuButton, JuDialog, JuIconButton, JuInput, JuScrollArea } from "../ju";
 import { fetchHolidayAnnouncement, getHolidayRange, setHolidayOverrides, toggleHolidayOverrides, type DayInfo, type HolidaySnapshot } from "../../services/holidays";
 import "./holiday-settings.css";
 
@@ -130,11 +130,11 @@ export function HolidaySettingsPage({ onMessage }: { onMessage: (message: string
     const busy = fetchingYears.has(year) || snapshot?.fetching || yearSnapshot?.fetching;
 
     return <section className="holiday-page">
-        <div className="holiday-alerts">
+        <JuScrollArea className="holiday-alerts">
             {(snapshot?.manualError || yearSnapshot?.manualError) && <p role="alert" className="holiday-error">{snapshot?.manualError ?? yearSnapshot?.manualError}；请修复文件后再调整。</p>}
             {loadError && <p role="alert" className="holiday-error">{loadError}</p>}
             {annualError && <p role="alert" className="holiday-error">{annualError}</p>}
-        </div>
+        </JuScrollArea>
         <div className="holiday-toolbar">
             <div className="holiday-controls">
                 <JuIconButton label="上一年" size="compact" disabled={year <= 2} onClick={() => move(-12)}><ChevronsLeft size={16} /></JuIconButton>
@@ -195,7 +195,7 @@ export function HolidaySettingsPage({ onMessage }: { onMessage: (message: string
         </div>
         <JuDialog title={`日期调整记录 ${year} 年`} open={annualOpen} onOpenChange={setAnnualOpen} footer={<JuButton variant="secondary" onClick={() => setAnnualOpen(false)}>关闭</JuButton>}>
         <section className="holiday-annual" aria-label={`${year} 年日期调整`}>
-            <div className="holiday-annual-content" tabIndex={0} aria-label={`${year} 年日期调整列表`}>
+            <JuScrollArea className="holiday-annual-content" tabIndex={0} label={`${year} 年日期调整列表`}>
             {annualError ? <p role="alert" className="holiday-error">{annualError}</p> : !yearSnapshot ? <p className="holiday-description">正在读取年度调整…</p> : <>
                 {yearSnapshot.manualError && <p className="holiday-error">手动设置读取失败，列表可能不完整。</p>}
                 {!yearSnapshot.hasAnnouncement && <p className="holiday-description">尚未获取该年度节假日数据，列表可能不完整。</p>}
@@ -203,7 +203,7 @@ export function HolidaySettingsPage({ onMessage }: { onMessage: (message: string
                     {adjustments.map((day) => <tr key={day.date}><td>{day.date}</td><td>{day.isOffDay ? "休息日" : "工作日"}</td><td>{(day.source === "official" && !day.isOffDay ? day.label.replace(/补班$/, "") : day.label) || "—"}</td><td>{day.isManual && <button type="button" className="holiday-restore" aria-label={`恢复 ${day.date}`} disabled={saving || !!yearSnapshot.manualError} onClick={() => void restore(day.date)}>恢复</button>}</td></tr>)}
                 </tbody></table></div> : <p className="holiday-description">{yearSnapshot.hasAnnouncement && !yearSnapshot.manualError ? "本年度暂无调整日期。" : "当前没有已知的调整日期。"}</p>}
             </>}
-            </div>
+            </JuScrollArea>
         </section>
         </JuDialog>
     </section>;

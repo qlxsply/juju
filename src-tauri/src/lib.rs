@@ -1188,6 +1188,34 @@ mod tool_activation_tests {
 
 }
 
+#[cfg(windows)]
+fn disable_form_history(webview: tauri::Webview) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
+    use windows_core::Interface;
+
+    if let Err(error) = webview.with_webview(|view| {
+        // SAFETY: Tauri runs this callback on the WebView2 controller's UI thread.
+        let settings = unsafe {
+            view.controller().CoreWebView2()
+                .and_then(|core| core.Settings())
+                .and_then(|settings| settings.cast::<ICoreWebView2Settings4>())
+        };
+        match settings {
+            Ok(settings) => unsafe {
+                if let Err(error) = settings.SetIsGeneralAutofillEnabled(false) {
+                    log::warn!("关闭 WebView2 表单自动填充失败：{error}");
+                }
+                if let Err(error) = settings.SetIsPasswordAutosaveEnabled(false) {
+                    log::warn!("关闭 WebView2 密码自动保存失败：{error}");
+                }
+            },
+            Err(error) => log::warn!("获取 WebView2 表单设置失败：{error}"),
+        }
+    }) {
+        log::warn!("无法配置 WebView2 表单设置：{error}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1276,6 +1304,12 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main(app);
         }))
+        .plugin(tauri::plugin::Builder::<tauri::Wry>::new("form-history")
+            .on_webview_ready(|_webview| {
+                #[cfg(windows)]
+                disable_form_history(_webview);
+            })
+            .build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().pubkey(update_check::public_key()).build())
@@ -1344,6 +1378,7 @@ pub fn run() {
             connections::profiles::reveal_mysql_password,
             connections::profiles::test_mysql_profile,
             connections::metadata::open_mysql_reader,
+            connections::certificates::commit_mysql_connections,
             tool_directories::choose_tool_directory,
             tool_directories::tool_directory_operation,
             connections::metadata::read_mysql_metadata,

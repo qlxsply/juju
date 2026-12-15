@@ -7,7 +7,7 @@
 .holiday-page .ju-button[data-holiday-pending]:disabled { background: var(--surface); color: var(--foreground); }
 .holiday-controls { flex-wrap: nowrap; gap: var(--space-1); }
 .holiday-month { min-width: 92px; text-align: center; font-size: var(--font-size-md); white-space: nowrap; }
-.holiday-alerts { position: absolute; inset: -32px 0 auto; height: 32px; overflow: auto; }
+.holiday-alerts { position: absolute; inset: -32px 0 auto; height: 32px; }
 .holiday-alerts p { margin: 0; font-size: var(--font-size-sm); }
 .holiday-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); user-select: none; }
 .holiday-weekday { text-align: center; color: var(--muted-foreground); font-size: var(--font-size-sm); padding-block: var(--space-1); }
@@ -26,7 +26,7 @@
 .holiday-day.today { color: var(--primary); font-weight: var(--font-weight-semibold); }
 .holiday-day.manual::after, .holiday-manual-sample { content: ""; width: 4px; height: 4px; border-radius: var(--radius-pill); background: var(--primary); }
 .holiday-day.manual::after { position: absolute; bottom: 3px; }
-.holiday-day.selected { outline: var(--border-width-strong) solid var(--primary); outline-offset: -2px; font-weight: var(--font-weight-semibold); }
+.holiday-day.selected { outline: var(--border-width-strong) solid var(--primary); outline-offset: var(--focus-outline-offset); font-weight: var(--font-weight-semibold); }
 .holiday-day-mark { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: var(--radius-sm); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); line-height: 1; }
 .holiday-day .holiday-day-mark { position: absolute; top: 2px; right: 2px; }
 .holiday-day-mark.off { color: var(--success); background: var(--success-soft); }
@@ -49,9 +49,7 @@
 .holiday-edit-heading h3 { margin: 0; }
 .holiday-description { margin: 0 0 var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .holiday-edit .ju-field { flex: 1 1 140px; }
-.holiday-annual-content { height: 220px; overflow: auto; scrollbar-gutter: stable; }
-.holiday-annual-content:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-outline-offset); }
-.holiday-table-wrap { overflow: auto; }
+.holiday-annual-content { height: 220px; }
 .holiday-annual-table { width: 100%; border-collapse: collapse; text-align: left; }
 .holiday-annual-table td, .holiday-annual-table th { padding: var(--space-2); border-bottom: var(--border-width) solid var(--border); overflow-wrap: anywhere; }
 .holiday-annual-table th { color: var(--muted-foreground); font-weight: var(--font-weight-medium); }

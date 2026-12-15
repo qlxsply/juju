@@ -2,16 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Maximize2, Minus, Minimize2, X } from "lucide-react";
-import { JuButton, JuEmptyState, JuIconButton, JuSelect, JuStatusBar, JuToolbar } from "../../components/ju";
+import { JuButton, JuEmptyState, JuIconButton, JuScrollArea, JuSelect, JuStatusBar } from "../../components/ju";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
-import type { MysqlProfile } from "../../sdk/mysql";
+import { commitMysqlConnections, type MysqlCertificates, type MysqlProfile } from "../../sdk/mysql";
 import { ToolServiceError } from "../../sdk/errors";
 import { toolClient } from "../../sdk/ui";
 import { closeCurrentToolWindow } from "../../services/desktop";
 import { BackupPane } from "./BackupPane";
 import { ComparePane } from "./ComparePane";
 import { ConnectionsPane } from "./ConnectionsPane";
-import { chooseBackupDirectory, loadCatalog, revealBackupDirectory, type BackupCatalog } from "./backups";
+import { loadCatalog, type BackupCatalog } from "./backups";
 import { formatConnections, parseConnections } from "./connections";
 import { SchemaNotice } from "./SchemaNotice";
 import { useSchemaWork } from "./work";
@@ -74,10 +74,11 @@ export default function MysqlSchemaWindow() {
         const cleanup = current.onResized(updateSize);
         return () => { void cleanup.then(remove => remove()).catch(() => undefined); };
     }, [readConnections, refresh, run]);
-    const saveConnections = async (next: MysqlProfile[]) => {
+    const saveConnections = async (next: MysqlProfile[], id: string, certificates: MysqlCertificates) => {
         if (csvRevision === undefined) throw new Error("请先重新读取连接文档。");
         try {
-            const revision = await files.writeDocument(connectionFile, formatConnections(next), csvRevision);
+            const mode = next.find(profile => profile.config.id === id)?.config.transport ?? "disabled";
+            const revision = await commitMysqlConnections(formatConnections(next), csvRevision, id, mode, certificates);
             setCsvRevision(revision);
             setProfiles(next);
         } catch (error) {
@@ -122,30 +123,28 @@ export default function MysqlSchemaWindow() {
                         <JuButton size="compact" variant="ghost" disabled={work.busy}
                             onClick={() => void run("重新读取连接文档", ({ signal }) => readConnections(signal))}>重新读取连接文档</JuButton>
                     </div>}
+                    {!connectionError && work.error && <SchemaNotice text={work.error} level="error" />}
                     <ConnectionsPane profiles={profiles} onChange={saveConnections} canSave={csvRevision !== undefined} work={work} />
                 </>}
                 {active === "backup" && <>
-                    <JuToolbar>
-                        <JuButton variant="outline" disabled={work.busy} onClick={() => void run("选择备份目录", async ({ committing }) => {
-                            committing();
-                            if (await chooseBackupDirectory()) await refresh();
-                        })}>选择目录</JuButton>
-                        <JuButton variant="outline" disabled={work.busy} onClick={() => void run("打开备份目录", revealBackupDirectory)}>打开目录</JuButton>
-                        <JuButton variant="ghost" disabled={work.busy} onClick={() => void run("读取备份目录", ({ signal }) => refresh(signal))}>刷新目录</JuButton>
-                        {catalog && <span className="mysql-root" title={catalog.root}>{catalog.root}</span>}
-                    </JuToolbar>
                     {catalog
                         ? <BackupPane key={catalog.root} catalog={catalog} profiles={profiles} refresh={refresh} work={work} />
                         : <JuEmptyState title={catalogError ? "无法读取备份目录" : "还没有可用的备份目录"}
-                            action={catalogError ? <SchemaNotice text={catalogError} level="error" /> : undefined} />}
+                            action={catalogError ? <>
+                                <SchemaNotice text={catalogError} level="error" />
+                                <JuButton variant="outline" disabled={work.busy}
+                                    onClick={() => void run("读取备份目录", ({ signal }) => refresh(signal))}>重试</JuButton>
+                            </> : undefined} />}
                 </>}
-                {active === "compare" && <ComparePane catalog={catalog} catalogError={catalogError} profiles={profiles} work={work} />}
+                {active === "compare" && <JuScrollArea className="mysql-page-scroll">
+                    <ComparePane catalog={catalog} catalogError={catalogError} profiles={profiles} work={work} />
+                </JuScrollArea>}
             </main>
-            <JuStatusBar>
-                <span aria-live="polite">{work.status}</span>
+            {active === "compare" && (work.busy || work.error) && <JuStatusBar>
+                <span aria-live="polite">{work.error ? "操作失败" : work.status}</span>
                 {work.error && <SchemaNotice text={work.error} level="error" />}
                 {work.busy && !work.committing && <JuButton size="compact" variant="ghost" onClick={work.cancel}>取消任务</JuButton>}
-            </JuStatusBar>
+            </JuStatusBar>}
         </>}
     </div>;
 }

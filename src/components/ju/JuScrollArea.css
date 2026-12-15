@@ -1,0 +1,52 @@
+:where(.ju-scroll-area) {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+.ju-scroll-viewport {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    scrollbar-width: none;
+}
+.ju-scroll-viewport::-webkit-scrollbar { display: none; }
+.ju-scroll-viewport:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-outline-offset); }
+.ju-scroll-content { display: flow-root; min-width: 100%; }
+.ju-scroll-track {
+    position: absolute;
+    z-index: 6;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    touch-action: none;
+    user-select: none;
+    transition: opacity 150ms ease 600ms, visibility 0s 750ms;
+}
+.ju-scroll-track-x { left: 2px; right: 2px; bottom: 2px; height: 10px; }
+.ju-scroll-track-y { top: 2px; bottom: 2px; right: 2px; width: 10px; }
+.ju-scroll-area[data-overflow-y="true"] > .ju-scroll-track-x { right: 14px; }
+.ju-scroll-area[data-overflow-x="true"] > .ju-scroll-track-y { bottom: 14px; }
+.ju-scroll-area[data-overflow-x="true"]:is(:hover, :has(:focus-visible), [data-scrolling], [data-dragging="x"]) > .ju-scroll-track-x,
+.ju-scroll-area[data-overflow-y="true"]:is(:hover, :has(:focus-visible), [data-scrolling], [data-dragging="y"]) > .ju-scroll-track-y {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity 150ms ease;
+}
+.ju-scroll-area[data-overflow-x="false"] > .ju-scroll-track-x,
+.ju-scroll-area[data-overflow-y="false"] > .ju-scroll-track-y { transition: none; }
+.ju-scroll-thumb {
+    position: absolute;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--foreground) 27%, transparent);
+}
+.ju-scroll-track-x .ju-scroll-thumb { left: var(--ju-thumb-offset); top: 2px; width: var(--ju-thumb-size); height: 6px; }
+.ju-scroll-track-y .ju-scroll-thumb { top: var(--ju-thumb-offset); left: 2px; height: var(--ju-thumb-size); width: 6px; }
+.ju-scroll-track:is(:hover, :active) .ju-scroll-thumb { background: color-mix(in srgb, var(--foreground) 49%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+    .ju-scroll-track { transition: none; }
+}

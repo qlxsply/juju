@@ -7,7 +7,7 @@ import { dateToCarrier, carrierToWallFields, fieldsToValue, normalizeValue, vali
 import { resolvePickerFormat } from "./picker-format";
 import { createPopupPositionController } from "./popup-animation";
 import type { PickerCommonProps } from "./types";
-import { ValidationIndicator } from "../ju/ValidationIndicator";
+import { JuMessageIcon } from "../ju/JuMessageIcon";
 import { validationMessages } from "../ju/validation";
 import { dateRangePresets, matchingDateRangePreset, presetDateRange } from "./date-range-presets";
 
@@ -227,7 +227,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
     return <div className="ju-field ju-air-picker-field">
         {(props.label || messages.length > 0) && <div className="ju-field-heading">
             {props.label && <label htmlFor={id} className={`ju-field-label${props.labelHidden ? " sr-only" : ""}`}>{props.label}</label>}
-            <ValidationIndicator fieldId={id} messages={messages} hiddenLabel={props.labelHidden || !props.label} />
+            <JuMessageIcon fieldId={id} messages={messages} hiddenLabel={props.labelHidden || !props.label} />
         </div>}
         <span className="ju-air-picker-control">
             <input ref={inputRef} id={id} type="text" className={`ju-input ju-air-picker-input${displayDates.length === 2 ? " ju-date-range-input-with-display" : ""}`} aria-label={props.label}

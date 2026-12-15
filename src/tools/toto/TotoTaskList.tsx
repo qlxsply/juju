@@ -44,7 +44,7 @@ export function TotoTaskList({ items, selectedId, onSelect, onOpen }: {
         } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             const next = (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-            const container = event.currentTarget.closest<HTMLElement>(".ju-list-viewport");
+            const container = event.currentTarget.closest<HTMLElement>(".ju-scroll-viewport");
             const row = container?.querySelector<HTMLTableSectionElement>("tbody")?.rows[next];
             onSelect(items[next]);
             row?.focus({ preventScroll: true });

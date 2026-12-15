@@ -4,7 +4,7 @@ import { totoFixedClose } from "./model";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { JuButton, JuText } from "../../components/ju";
+import { JuButton, JuScrollArea, JuText } from "../../components/ju";
 import { closeCurrentToolWindow } from "../../services/desktop";
 import { loadTotoItems, resolveTotoReminder, type TotoItem } from "./client";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
@@ -108,14 +108,14 @@ export function TotoReminderWindow() {
             <header className="ju-dialog-heading toto-reminder-heading draggable-titlebar" onMouseDown={startWindowDrag}>
                 <div className="ju-dialog-title">提醒</div>
             </header>
-            <main className="ju-dialog-body toto-reminder-body">
+            <JuScrollArea as="main" className="toto-reminder-body">
                 {item ? <dl className="toto-item-detail">{[
                     ["事项内容", item.content],
                     ["计划时间", item.planned_at ?? "无"],
                     ["备注", item.notes || "无"],
                 ].map(([label, value]) => <div key={label}><dt><JuText>{label}</JuText></dt><dd><JuText>{value}</JuText></dd></div>)}</dl> : <p>{error || "正在加载提醒…"}</p>}
                 {error && <p role="alert">{error}</p>}
-            </main>
+            </JuScrollArea>
             <footer className="ju-dialog-footer toto-reminder-actions">
                 <JuButton variant="outline" disabled={busy || !item} onClick={() => void resolve(true)}>稍等</JuButton>
                 <JuButton disabled={busy || !item} onClick={() => void resolve(false)}>收到</JuButton>

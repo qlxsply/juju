@@ -24,9 +24,10 @@ export interface MysqlConnectionConfig {
     port: number;
     user: string;
     database?: string;
-    transport: "verifyIdentity" | "required" | "localOnly";
+    transport: "verifyIdentity" | "verifyCa" | "required" | "preferred" | "disabled";
     intervalMs: number;
-    timeoutMs: number;
+    connectTimeoutSec: number;
+    readTimeoutSec: number;
     consecutiveFailures: number;
 }
 

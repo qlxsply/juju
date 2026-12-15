@@ -1,10 +1,11 @@
 import { useState } from "react";
 import {
     filterListRows, JuBadge, JuButton, JuCheckbox, JuConfirmDialog, JuEmptyState, JuInput,
-    JuList, JuOverflowText, JuSelect, JuTabs, JuToolbar,
+    JuList, JuOverflowText, JuScrollArea, JuSelect, JuTabs, JuToast, JuToolbar,
 } from "../../components/ju";
 import type { MysqlProfile } from "../../sdk/mysql";
 import { toolClient } from "../../sdk/ui";
+import { useClipboardCopy } from "./useClipboardCopy";
 import { backupSnapshot, type BackupCatalog } from "./backups";
 import { capture, emptyLive, type LiveChoice, type Selection } from "./capture";
 import { renderPlan, type CompareOptions, type Comparison, type DifferenceStatus } from "./compare";
@@ -152,14 +153,15 @@ export function ComparePane({ catalog, catalogError, profiles, work }: {
     const visibleRows = filterListRows(rows, search, ["label"]).filter(row =>
         (filter === "all" || (filter === "different" ? row.status !== "same" : filter === row.status))
         && (kindFilter === "all" || kindFilter === (row.kind ?? "database")));
-    const beginExport = (copy: boolean) => {
+    const { copyText, copyError } = useClipboardCopy();
+    const beginExport = () => {
         if (!plan || !steps.length) return;
-        void work.run(copy ? "复制 SQL" : "导出 SQL", async () => {
-            if (copy) await navigator.clipboard.writeText(plan.text);
-            else await files.exportText("mysql-schema-a-to-b.sql", "sql", plan.text);
+        void work.run("导出 SQL", async () => {
+            await files.exportText("mysql-schema-a-to-b.sql", "sql", plan.text);
         });
     };
     return <div className="mysql-compare">
+        {copyError && <JuToast>{copyError}</JuToast>}
         <div className="mysql-sources">
             <SourceCard label="A · 当前结构" profiles={profiles} catalog={catalog} catalogError={catalogError} work={work} value={a} setValue={setSource(setA)} />
             <SourceCard label="B · 目标结构" profiles={profiles} catalog={catalog} catalogError={catalogError} work={work} value={b} setValue={setSource(setB)} />
@@ -204,29 +206,29 @@ export function ComparePane({ catalog, catalogError, profiles, work }: {
                         { key: "after", title: "B", render: value => <code><JuOverflowText text={value.after ?? "—"} /></code> },
                     ]} rows={row.properties ?? []} rowKey={value => JSON.stringify(value)} />}
                     <div className="mysql-sources">
-                        <div><h3>A：{row.label}</h3><pre className="mysql-sql">{row.before ?? "未提供定义"}</pre></div>
-                        <div><h3>B：{row.label}</h3><pre className="mysql-sql">{row.after ?? "未提供定义"}</pre></div>
+                        <div><h3>A：{row.label}</h3><JuScrollArea className="mysql-sql"><pre>{row.before ?? "未提供定义"}</pre></JuScrollArea></div>
+                        <div><h3>B：{row.label}</h3><JuScrollArea className="mysql-sql"><pre>{row.after ?? "未提供定义"}</pre></JuScrollArea></div>
                     </div>
                 </section>)}</div>
             </> },
             ...(generated && plan ? [{ id: "ddl", label: "A → B DDL", content: <>
                 <p>执行库：{generated.schema} · {plan.executable} 个可执行步骤 · {plan.omitted} 个未纳入步骤</p>
-                <div className="mysql-plan-list">{steps.map(step => <div key={step.id}>
+                <JuScrollArea className="mysql-plan-list">{steps.map(step => <div key={step.id}>
                     <JuBadge variant={step.risk === "review" ? "warning" : step.risk === "blocked" ? "destructive" : "success"}>{risks[step.risk]}</JuBadge>
                     {step.risk === "review" ? <JuCheckbox label={step.label} checked={riskIds.includes(step.id)} onCheckedChange={value => {
                         setRiskIds(ids => value ? [...ids, step.id] : ids.filter(id => id !== step.id));
                         setConfirmed([]);
                     }} /> : <span>{step.label}</span>}
                     {step.reason && <SchemaNotice text={step.reason} level={step.risk === "blocked" ? "error" : "warning"} />}
-                </div>)}</div>
+                </div>)}</JuScrollArea>
                 <JuToolbar>
                     <JuConfirmDialog title="确认加入风险 SQL" description={`执行库：${generated.schema}。确认纳入：${steps.filter(step => riskIds.includes(step.id)).map(step => step.label).join("、")}。`}
                         trigger={<JuButton variant="outline" disabled={work.busy || !riskIds.length}>确认所选风险项</JuButton>}
                         onConfirm={() => setConfirmed([...riskIds])} />
-                    <JuButton variant="outline" disabled={!steps.length || work.busy} onClick={() => beginExport(true)}>复制 SQL</JuButton>
-                    <JuButton disabled={!steps.length || work.busy} onClick={() => beginExport(false)}>导出 SQL</JuButton>
+                    <JuButton variant="outline" disabled={!steps.length || work.busy} onClick={() => void copyText(plan.text)}>复制 SQL</JuButton>
+                    <JuButton disabled={!steps.length || work.busy} onClick={beginExport}>导出 SQL</JuButton>
                 </JuToolbar>
-                {steps.length || plan.omitted ? <pre className="mysql-sql">{plan.text}</pre> : <JuEmptyState title="没有需要导出的 SQL" />}
+                {steps.length || plan.omitted ? <JuScrollArea className="mysql-sql"><pre>{plan.text}</pre></JuScrollArea> : <JuEmptyState title="没有需要导出的 SQL" />}
             </> }] : []),
         ]} />}
     </div>;

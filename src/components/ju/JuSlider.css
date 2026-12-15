@@ -77,7 +77,8 @@
 .ju-slider-input:active + .ju-slider-track .ju-slider-thumb { background: var(--primary-hover); }
 .ju-slider-input:focus-visible + .ju-slider-track .ju-slider-thumb {
     outline: var(--focus-outline);
-    outline-offset: 3px;
+    outline-offset: var(--focus-outline-offset);
+    outline-color: var(--primary-foreground);
 }
 .ju-slider[data-readonly] {
     --ju-slider-fill-color: var(--muted-foreground);

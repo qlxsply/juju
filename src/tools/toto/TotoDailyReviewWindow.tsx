@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { JuOverflowText } from "../../components/ju";
+import { JuOverflowText, JuScrollArea } from "../../components/ju";
 import { windowReadiness } from "../../services/window-readiness";
 import { loadTotoDailyReview } from "./client";
 import type { TotoDailyReview } from "./model";
@@ -20,14 +20,14 @@ export function TotoDailyReviewWindow() {
     useEffect(() => {
         if (review) return windowReadiness.mark("daily-review-data");
     }, [review]);
-    return <main className="toto-review-window" tabIndex={0} aria-label="每日盘点事项">
+    return <JuScrollArea as="main" className="toto-review-window" tabIndex={0} label="每日盘点事项">
         {error ? <p role="alert">{error}</p> : !review ? <p role="status">正在读取盘点事项…</p> : <>
             <TotoReviewList title={review.kind === "work_end" ? "未完成事项" : "进行中事项"} tone={review.kind === "work_end" ? "destructive" : "success"} timeLabel="计划时间"
                 items={review.activeItems.map((item) => ({ id: item.id, content: item.content, time: item.planned_at }))} />
             {review.kind === "work_end" && <TotoReviewList title="已完成事项" tone="success" timeLabel="完成时间"
                 items={review.finishedItems.map((item) => ({ id: item.id, content: item.content, time: item.ended_at }))} />}
         </>}
-    </main>;
+    </JuScrollArea>;
 }
 
 function TotoReviewList({ title, tone, timeLabel, items }: {

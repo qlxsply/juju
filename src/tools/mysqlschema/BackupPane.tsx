@@ -1,21 +1,24 @@
-import { useState, type ReactNode } from "react";
-import { Database, Eye, Folder as FolderIcon, Table2 } from "lucide-react";
-import { JuBadge, JuButton, JuCheckbox, JuConfirmDialog, JuDialog, JuEmptyState, JuInput, JuList, JuOverflowText, JuTabs, JuToolbar } from "../../components/ju";
+import { useEffect, useState } from "react";
+import { Check, Copy, Database, DatabaseBackup, Download, Eye, Folder as FolderIcon, FolderOpen, Pencil, Plus, Table2, Tag, Trash2, X } from "lucide-react";
+import {
+    JuBadge, JuButton, JuConfirmDialog, JuContextMenu, JuDescriptions, JuDialog, JuEmptyState,
+    JuIconButton, JuInput, JuList, JuOverflowText, JuScrollArea, JuSplitter, JuTabs, JuTree,
+    type JuMenuAction, type JuTreeNode,
+} from "../../components/ju";
 import type { MysqlProfile } from "../../sdk/mysql";
 import { toolClient } from "../../sdk/ui";
 import {
-    backupSnapshot, checkedName, createFolder, deleteFolder, editFolder, saveBackup,
-    type BackupCatalog, type BackupDatabase, type Folder,
+    backupSnapshot, checkedName, createFolder, deleteFolder, editFolder, revealBackup,
+    type BackupCatalog, type BackupDatabase, type BackupVersion, type Folder,
 } from "./backups";
-import { capture, emptyLive, type LiveChoice } from "./capture";
-import { ident, parseTable } from "./ddl";
-import { labelKind, objectKey, type ObjectDefinition, type Snapshot } from "./model";
-import { LivePicker } from "./SourcePicker";
+import { BackupWizard } from "./BackupWizard";
+import { ident } from "./ddl";
+import { labelKind, objectKey, type IndexDefinition, type ObjectDefinition, type Snapshot } from "./model";
+import { useClipboardCopy } from "./useClipboardCopy";
 import { SchemaNotice } from "./SchemaNotice";
 import type { SchemaWork } from "./work";
 
 const files = toolClient("mysqlschema");
-const matches = (a: string[], b: string[]) => a.length === b.length && a.every((part, index) => part === b[index]);
 const filename = (name: string) => `schema-${name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "_").slice(0, 100) || "structure"}.sql`;
 const statement = (sql: string) => sql.trimEnd().replace(/;$/, "") + ";";
 
@@ -25,58 +28,102 @@ function exportDatabase(snapshot: Snapshot) {
         `USE ${ident(snapshot.schema)};`, ...snapshot.objects.map(item => statement(item.ddl))].join("\n\n") + "\n";
 }
 
-function TreeNode({ label, active, select, children, icon }: {
-    label: string; active: boolean; select: () => void; children?: ReactNode; icon: ReactNode;
-}) {
-    const [expanded, setExpanded] = useState(true);
-    return <li>
-        <div className="mysql-tree-row">
-            {children && <button type="button" className="mysql-tree-toggle" aria-expanded={expanded}
-                aria-label={`${expanded ? "折叠" : "展开"} ${label}`} onClick={() => setExpanded(!expanded)}>{expanded ? "⌄" : "›"}</button>}
-            <button type="button" className="mysql-tree-label" title={label} aria-current={active ? "true" : undefined}
-                onClick={select}>{icon}<span>{label}</span></button>
-        </div>
-        {children && expanded && <ul>{children}</ul>}
-    </li>;
+function BackupObject({ database, object }: { database: BackupDatabase; object: BackupDatabase["objects"][number] }) {
+    // Commit the breadcrumb, title and definition together, never a new title above stale fields.
+    const [result, setResult] = useState<{ path: string[]; detail: ObjectDefinition } | { error: string }>();
+    useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
+        void backupSnapshot(database, [objectKey(object)], signal).then(snapshot => {
+            if (!signal.aborted) setResult({ path: database.path, detail: snapshot.objects[0] });
+        }).catch(error => {
+            if (!signal.aborted) setResult({ error: String(error) });
+        });
+        return () => controller.abort();
+    }, [database, object]);
+    const loaded = result && "detail" in result ? result : undefined;
+    const displayed = loaded?.detail ?? object;
+    return <>
+        <header>
+            <div className="mysql-crumb">{(loaded?.path ?? database.path).join("  /  ")}</div>
+            <h2>{displayed.kind === "table" ? <Table2 /> : <Eye />}
+                <span title={displayed.name}>{displayed.name}</span>
+            </h2>
+        </header>
+        {loaded ? <ObjectDetail object={loaded.detail} />
+            : result && "error" in result ? <SchemaNotice level="error" text={result.error} /> : null}
+    </>;
+}
+
+function IndexList({ indexes, primary }: { indexes?: IndexDefinition[]; primary: boolean }) {
+    const label = primary ? "主键" : "索引";
+    return <JuList label={label} maxHeight="50vh" rowKey="name"
+        emptyMessage={indexes ? `暂无${label}` : "此备份未采集索引属性，请重新备份。"}
+        rows={indexes?.filter(index => (index.name === "PRIMARY") === primary) ?? []} columns={[
+            { key: "name", title: "名称", minWidth: 140, render: row => <JuOverflowText text={row.name} /> },
+            { key: "type", title: "索引类型", width: 110 },
+            { key: "unique", title: "唯一", width: 70, render: row => row.unique ? "是" : "否" },
+            { key: "parts", title: "组成列", minWidth: 180, render: row => <JuOverflowText text={row.parts.map(part =>
+                `${part.column ?? part.expression}${part.prefix == null ? "" : `(${part.prefix})`}`).join(", ")} /> },
+            { key: "order", title: "排序规则", minWidth: 120, render: row => <JuOverflowText text={row.parts.map(part => part.order ?? "—").join(", ")} /> },
+            { key: "visible", title: "可见", width: 70, render: row => row.visible ? "是" : "否" },
+            { key: "comment", title: "注释", minWidth: 130, render: row => <JuOverflowText text={row.comment || "—"} /> },
+        ]} />;
 }
 
 function ObjectDetail({ object }: { object: ObjectDefinition }) {
+    const view = object.kind === "view";
     const columns = <JuList label="字段" maxHeight="50vh" rowKey="name" rows={object.columns ?? []} columns={[
-        { key: "name", title: "名称", minWidth: 110 },
-        { key: "type", title: "类型", minWidth: 110 },
+        { key: "name", title: "名称", minWidth: 150, render: row => <JuOverflowText text={row.name} /> },
+        { key: "type", title: "类型", minWidth: 125, render: row => <JuOverflowText text={row.type} /> },
         { key: "nullable", title: "允许空值", width: 90, render: row => row.nullable ? "是" : "否" },
-        { key: "defaultValue", title: "默认值", render: row => row.defaultValue ?? "—" },
-        { key: "extra", title: "附加属性" },
-        { key: "comment", title: "注释", minWidth: 110, render: row => <JuOverflowText text={row.comment} /> },
+        { key: "defaultValue", title: "默认值", minWidth: 110, render: row => <JuOverflowText text={row.defaultValue ?? "—"} /> },
+        { key: "charset", title: "字符集", minWidth: 105, render: row => row.charset === null ? "不适用" : row.charset ?? "未采集" },
+        { key: "collation", title: "排序规则", minWidth: 175, render: row => <JuOverflowText text={row.collation === null ? "不适用" : row.collation ?? "未采集"} /> },
+        { key: "extra", title: "附加属性", minWidth: 120, render: row => <JuOverflowText text={[row.extra, row.generationExpression].filter(Boolean).join(" ") || "—"} /> },
+        { key: "comment", title: "注释", minWidth: 130, render: row => <JuOverflowText text={row.comment || "—"} /> },
     ]} />;
-    const raw = { id: "sql", label: "原始 SQL", content: <pre className="mysql-sql">{object.ddl}</pre> };
+    const raw = { id: "sql", label: "原始 SQL", content: <JuScrollArea className="mysql-sql"><pre>{object.ddl}</pre></JuScrollArea> };
+    const overview = { id: "overview", label: "基本信息", content: <JuDescriptions title="对象信息" items={[
+        { label: "对象类型", value: labelKind(object.kind) }, { label: "字段数量", value: object.columns?.length },
+        { label: "MySQL 版本", value: object.server.version }, { label: "采集时间", value: new Date(object.capturedAt).toLocaleString() },
+        { label: view ? "创建字符集" : "字符集", value: object.charset ?? "未采集" },
+        { label: view ? "创建排序规则" : "排序规则", value: object.collation ?? "未采集" },
+        ...(!view ? [{ label: "存储引擎", value: object.engine }, { label: "行格式", value: object.rowFormat }] : []),
+        { label: "注释", value: view && object.comment === "VIEW" ? "—" : object.comment ?? "未采集", wide: true },
+    ]} /> };
     if (object.kind === "view") return <JuTabs label="视图详情" tabs={[
-        { id: "columns", label: "字段", content: columns },
-        { id: "context", label: "创建上下文", content: <p>{object.charset ?? "未知"} / {object.collation ?? "未知"}</p> }, raw,
+        overview, { id: "columns", label: "字段", content: columns }, raw,
     ]} />;
-    let table: ReturnType<typeof parseTable>;
-    try { table = parseTable(object.ddl, object.server.sqlMode); }
-    catch (error) { return <><SchemaNotice text={String(error)} level="error" />{raw.content}</>; }
     return <JuTabs label="表详情" tabs={[
-            { id: "columns", label: "字段", content: columns },
-            ...([["primary", "主键"], ["index", "索引"], ["foreign", "外键"], ["check", "检查约束"]] as const).map(([kind, label]) => ({
-                id: kind, label, content: <JuList label={label} maxHeight="50vh" rowKey="name"
-                    rows={table.parts.filter(part => part.kind === kind)} columns={[
-                        { key: "name", title: "名称", width: 130 },
-                        { key: "sql", title: "定义", minWidth: 180, render: row => <code><JuOverflowText text={row.sql} /></code> },
-                    ]} />,
-            })), raw,
+        overview, { id: "columns", label: "字段", content: columns },
+        { id: "primary", label: "主键", content: <IndexList indexes={object.indexes} primary /> },
+        { id: "index", label: "索引", content: <IndexList indexes={object.indexes} primary={false} /> },
+        { id: "foreign", label: "外键", content: <JuList label="外键" rowKey="name" maxHeight="50vh"
+            rows={object.foreignKeys ?? []} emptyMessage={object.foreignKeys ? "暂无外键" : "此备份未采集外键属性，请重新备份。"} columns={[
+                { key: "name", title: "名称", minWidth: 120, render: row => <JuOverflowText text={row.name} /> },
+                { key: "columns", title: "组成列", minWidth: 120, render: row => <JuOverflowText text={row.columns.join(", ")} /> },
+                { key: "target", title: "引用表", minWidth: 150, render: row => <JuOverflowText text={`${row.referencedSchema}.${row.referencedTable}`} /> },
+                { key: "referencedColumns", title: "引用列", minWidth: 120, render: row => <JuOverflowText text={row.referencedColumns.join(", ")} /> },
+                { key: "onUpdate", title: "更新规则", minWidth: 110 }, { key: "onDelete", title: "删除规则", minWidth: 110 },
+            ]} /> },
+        { id: "check", label: "检查约束", content: <JuList label="检查约束" rowKey="name" maxHeight="50vh"
+            rows={object.checks ?? []} emptyMessage={object.checks ? "暂无检查约束" : "此备份未采集检查约束，请重新备份。"} columns={[
+                { key: "name", title: "名称", minWidth: 130, render: row => <JuOverflowText text={row.name} /> },
+                { key: "clause", title: "表达式", minWidth: 240, render: row => <JuOverflowText text={row.clause} /> },
+                { key: "enforced", title: "启用", width: 80, render: row => row.enforced ? "是" : "否" },
+            ]} /> }, raw,
     ]} />;
 }
 
 type NameDialog = { parent: string[]; name: string; note: string; siblings: Folder[]; item?: Folder | BackupDatabase };
-type BackupDialog = { parent: string[]; alias: string; previous?: BackupDatabase; live: LiveChoice; confirmed: boolean };
+type BackupDialog = { version: BackupVersion; previous?: BackupDatabase };
 
 export function BackupPane({ catalog, profiles, refresh, work }: {
     catalog: BackupCatalog; profiles: MysqlProfile[]; refresh: () => Promise<void>; work: SchemaWork;
 }) {
-    const [path, setPath] = useState<string[]>([]);
-    const [detail, setDetail] = useState<ObjectDefinition>();
+    const [path, setPath] = useState<string[]>(() => catalog.environments[0]?.path ?? []);
+    const [deleting, setDeleting] = useState<Folder | BackupDatabase>();
     const [nameDialog, setNameDialog] = useState<NameDialog | null>(null);
     const [dialog, setDialog] = useState<BackupDialog | null>(null);
     const environments = catalog.environments;
@@ -85,17 +132,6 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
     const database = version?.databases.find(item => item.name === path[2]);
     const object = database?.objects.find(item => objectKey(item) === path[3]);
     const item = database ?? version ?? environment;
-    const label = object?.name ?? item?.name;
-    const siblings = database ? version!.databases : version ? environment!.versions : environments;
-    const select = (next: string[], db?: BackupDatabase) => {
-        if (work.busy) return;
-        setPath(next);
-        setDetail(undefined);
-        if (db && next[3]) void work.run("读取备份对象", async ({ signal }) => {
-            const snapshot = await backupSnapshot(db, [next[3]], signal);
-            setDetail(snapshot.objects[0]);
-        });
-    };
     const edit = () => {
         if (!nameDialog) return;
         void work.run("保存目录信息", async ({ committing }) => {
@@ -104,100 +140,150 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
             committing();
             if (item) await editFolder(item, name, note);
             else await createFolder([...parent, name], note);
+            await refresh();
             setPath([...parent, name]);
             setNameDialog(null);
-            await refresh();
         });
     };
-    const openBackup = (previous?: BackupDatabase) => {
-        if (!version) return;
-        setDialog({ parent: version.path, alias: previous?.name ?? "", previous, live: emptyLive(), confirmed: false });
+    const openBackup = (version: BackupVersion, previous?: BackupDatabase) => {
+        work.setError("");
+        setDialog({ version, previous });
     };
-    const chosen = dialog?.live.objects?.filter(item => dialog.live.selected === "all" || dialog.live.selected.includes(objectKey(item))) ?? [];
-    const tableCount = chosen.filter(item => item.kind === "table").length;
-    const profile = profiles.find(item => item.config.id === dialog?.live.profile);
-    const runBackup = () => {
-        if (!dialog || !profile || !chosen.length) return;
-        void work.run("采集数据库结构", async task => {
-            const alias = dialog.previous?.name ?? checkedName(dialog.alias, version?.databases ?? []);
-            const snapshot = await capture(profile, dialog.live.schema, chosen.map(objectKey), task.signal,
-                (done, total) => task.progress(`采集与复核 ${done} / ${total}`), true);
-            const path = [...dialog.parent, alias];
-            task.committing();
-            await saveBackup(path, snapshot, dialog.previous?.note ?? "", dialog.previous?.revision ?? null);
-            setPath(path);
-            setDetail(undefined);
-            setDialog(null);
-            await refresh();
-        });
-    };
-    const exportCurrent = () => {
-        if (!database) return;
-        void work.run("导出结构定义", async ({ signal }) => {
+    const { copyText, copyFeedback } = useClipboardCopy();
+    const sqlActions = (database: BackupDatabase, object?: BackupDatabase["objects"][number]): JuMenuAction[] => {
+        const key = JSON.stringify(object ? [...database.path, objectKey(object)] : database.path);
+        const feedback = copyFeedback?.key === key ? copyFeedback : undefined;
+        const icon = !feedback ? <Copy /> : feedback.success
+            ? <Check className="mysql-copy-success" /> : <X className="mysql-copy-failure" />;
+        const readSql = async (signal: AbortSignal) => {
             const snapshot = await backupSnapshot(database, object ? [objectKey(object)] : "all", signal);
-            await files.exportText(filename(object?.name ?? database.name), "sql", object ? snapshot.objects[0].ddl : exportDatabase(snapshot));
-        });
+            return object ? snapshot.objects[0].ddl : exportDatabase(snapshot);
+        };
+        return [
+            { label: "复制 SQL", icon, onClick: () => void copyText(readSql, key) },
+            { label: "导出 SQL", icon: <Download />, onClick: () => void work.run("导出结构定义", async ({ signal }) => {
+                await files.exportText(filename(object?.name ?? database.name), "sql", await readSql(signal));
+            }) },
+        ];
     };
-    const canDelete = item && !object && (database || (version ? !version.databases.length : !environment?.versions.length));
-    return <div className="mysql-backup-layout">
+    const openName = (parent: string[], siblings: Folder[], item?: Folder | BackupDatabase) => {
+        work.setError("");
+        setNameDialog({ parent, siblings, item, name: item?.name ?? "", note: item?.note ?? "" });
+    };
+    const addEnvironment = () => openName([], environments);
+    const reveal = (path: string[], file?: string): JuMenuAction => ({
+        label: "在资源管理器中打开", icon: <FolderOpen />, separator: true,
+        onClick: () => void revealBackup(path, file).catch(error => work.setError(String(error))),
+    });
+    const folderActions = (folder: Folder | BackupDatabase, siblings: Folder[], empty: boolean): JuMenuAction[] => [
+        { label: "编辑", icon: <Pencil />, onClick: () => openName(folder.path.slice(0, -1), siblings, folder) },
+        reveal(folder.path),
+        { label: "删除", icon: <Trash2 />, danger: true, separator: true, disabled: !empty, onClick: () => setDeleting(folder) },
+    ];
+    const node = (path: string[], label: string) => ({ id: JSON.stringify(path), label, onSelect: () => setPath(path) });
+    const nodes: JuTreeNode[] = environments.map(env => ({
+        ...node(env.path, env.name), icon: <FolderIcon />, expandedIcon: <FolderOpen />,
+        actions: [
+            { label: "新增版本", icon: <Plus />, onClick: () => openName(env.path, env.versions) },
+            ...folderActions(env, environments, !env.versions.length),
+        ],
+        children: env.versions.map(ver => ({
+            ...node(ver.path, ver.name), icon: <Tag />,
+            actions: [
+                { label: "备份", icon: <DatabaseBackup />, onClick: () => openBackup(ver) },
+                ...folderActions(ver, env.versions, !ver.databases.length),
+            ],
+            children: ver.databases.map(db => ({
+                ...node(db.path, db.name), icon: <Database />,
+                actions: [
+                    ...sqlActions(db),
+                    { label: "重新备份", icon: <DatabaseBackup />, onClick: () => openBackup(ver, db) },
+                    ...folderActions(db, ver.databases, true),
+                ],
+                children: db.objects.map(obj => ({
+                    ...node([...db.path, objectKey(obj)], obj.name), icon: obj.kind === "table" ? <Table2 /> : <Eye />,
+                    actions: [...sqlActions(db, obj), reveal(db.path, obj.file)],
+                })),
+            })),
+        })),
+    }));
+    const selected = JSON.stringify(path);
+    const tree = <JuContextMenu disabled={work.busy} actions={[
+        { label: "新增环境", icon: <Plus />, onClick: addEnvironment }, reveal([]),
+    ]}>
         <nav className="mysql-tree" aria-label="备份目录树">
-            <JuToolbar>
-                <JuButton size="compact" disabled={work.busy}
-                    onClick={() => setNameDialog({ parent: [], name: "", note: "", siblings: environments })}>新增环境</JuButton>
-                <JuButton size="compact" variant="outline" disabled={!environment || work.busy}
-                    onClick={() => environment && setNameDialog({ parent: environment.path, name: "", note: "", siblings: environment.versions })}>新增版本</JuButton>
-            </JuToolbar>
-            {!environments.length && <JuEmptyState title="尚无备份环境" action={<SchemaNotice text="先新建环境和版本，再备份数据库结构。" />} />}
-            <ul>{environments.map(env => <TreeNode key={env.name} label={env.name} active={matches(path, env.path)}
-                icon={<FolderIcon size={15} />} select={() => select(env.path)}>
-                {env.versions.map(ver => <TreeNode key={ver.name} label={ver.name} active={matches(path, ver.path)}
-                    icon={<FolderIcon size={15} />} select={() => select(ver.path)}>
-                    {ver.databases.map(db => <TreeNode key={db.name} label={db.name} active={matches(path, db.path)}
-                        icon={<Database size={15} />} select={() => select(db.path)}>
-                        {db.objects.map(obj => <TreeNode key={objectKey(obj)} label={`${obj.name} · ${labelKind(obj.kind)}`}
-                            icon={obj.kind === "table" ? <Table2 size={15} /> : <Eye size={15} />}
-                            active={matches(path, [...db.path, objectKey(obj)])}
-                            select={() => select([...db.path, objectKey(obj)], db)} />)}
-                    </TreeNode>)}
-                </TreeNode>)}
-            </TreeNode>)}</ul>
+            <header><strong>备份环境</strong>
+                {!dialog && !nameDialog && work.error && <SchemaNotice text={work.error} level="error" />}
+                <JuIconButton label="新增环境" title="新增环境" disabled={work.busy} onClick={addEnvironment}><Plus size={17} /></JuIconButton>
+            </header>
+            <JuScrollArea tabIndex={-1}>
+                {nodes.length ? <JuTree label="备份环境" nodes={nodes} selected={selected} disabled={work.busy} />
+                    : <JuEmptyState title="尚无备份环境" action={<JuButton size="compact" disabled={work.busy} onClick={addEnvironment}>新增环境</JuButton>} />}
+            </JuScrollArea>
         </nav>
-        <section className="mysql-backup-detail">
-            <JuToolbar>
-                <strong>{label ?? "结构备份"}</strong>
-                {version && !database && <JuButton disabled={work.busy} onClick={() => openBackup()}>新建备份</JuButton>}
-                {database && !object && <JuButton disabled={work.busy} onClick={() => openBackup(database)}>重新备份</JuButton>}
-                {database && <JuButton variant="outline" disabled={work.busy} onClick={exportCurrent}>导出 SQL</JuButton>}
-                {item && !object && <JuButton variant="outline" disabled={work.busy} onClick={() => setNameDialog({
-                    parent: item.path.slice(0, -1), name: item.name, note: item.note, siblings, item,
-                })}>编辑名称和备注</JuButton>}
-                {canDelete && <JuConfirmDialog title="删除本地备份目录" description={`确认删除「${item.name}」？此操作不修改源数据库。`}
-                    trigger={<JuButton variant="outline" disabled={work.busy}>删除</JuButton>} destructive
-                    onConfirm={() => void work.run("删除本地备份目录", async ({ committing }) => {
-                        committing();
-                        await deleteFolder(item);
-                        setPath(item.path.slice(0, -1));
-                        await refresh();
-                    })} />}
-            </JuToolbar>
-            {item && <p className="mysql-crumb">{[...item.path, object?.name].filter(Boolean).join(" / ")}</p>}
-            {item?.note && !object && <p>{item.note}</p>}
-            {database && !object && <>
-                <JuBadge>{database.complete ? "完整可见范围" : "部分备份"}</JuBadge>
-                <dl className="mysql-meta">
-                    {[
-                        ["真实库名", database.schema], ["采集连接", database.source], ["服务器版本", database.server.version],
-                        ["采集时间", new Date(database.completedAt).toLocaleString()], ["备份对象", String(database.objects.length)],
-                        ["默认字符集", database.charset], ["默认排序规则", database.collation ?? "默认"],
-                    ].map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
-                </dl>
-                <details><summary>数据库原始 SQL</summary><pre className="mysql-sql">{database.databaseDdl}</pre></details>
+    </JuContextMenu>;
+    const tables = database?.objects.filter(obj => obj.kind === "table").length ?? 0;
+    const detail = <JuScrollArea key={object ? "object" : selected} className="mysql-backup-detail" label="备份详情">
+        {!item ? <JuEmptyState title={nodes.length ? "选择左侧节点查看详情" : "新建环境和版本后，即可备份数据库结构"} />
+            : database && object ? <BackupObject database={database} object={object} /> : <>
+            <header>
+                {path.length > 1 && <div className="mysql-crumb">{path.slice(0, -1).join("  /  ")}</div>}
+                <h2>{database ? <Database /> : version ? <Tag /> : <FolderOpen />}
+                    <span title={item.name}>{item.name}</span>
+                    {database && <JuBadge>{database.complete ? "完整可见范围" : "部分备份"}</JuBadge>}
+                </h2>
+            </header>
+            {environment && !version && <>
+                <JuDescriptions title="环境信息" items={[
+                    { label: "版本数量", value: environment.versions.length },
+                    { label: "数据库数量", value: environment.versions.reduce((sum, ver) => sum + ver.databases.length, 0) },
+                    { label: "备注", value: environment.note, wide: true },
+                ]} />
+                <JuList label="版本列表" rows={environment.versions} rowKey="name" emptyMessage="此环境还没有版本"
+                    onRowClick={ver => setPath(ver.path)} columns={[
+                        { key: "name", title: "版本", minWidth: 120 },
+                        { key: "count", title: "数据库数量", width: 110, render: ver => ver.databases.length },
+                        { key: "note", title: "备注", render: ver => ver.note || "—" },
+                    ]} />
             </>}
-            {object && detail && <ObjectDetail object={detail} />}
-            {!item && <JuEmptyState title="选择一个目录或备份对象查看详情" />}
-            {version && !database && !version.databases.length && <JuEmptyState title="此版本还没有库备份" />}
-        </section>
-        <JuDialog open={Boolean(nameDialog)} title={nameDialog?.item ? "编辑目录" : "新增目录"}
+            {version && !database && <>
+                <JuDescriptions title="版本信息" items={[
+                    { label: "所属环境", value: path[0] }, { label: "数据库数量", value: version.databases.length },
+                    { label: "备注", value: version.note, wide: true },
+                ]} />
+                <JuList label="数据库列表" rows={version.databases} rowKey="name" emptyMessage="此版本还没有库备份"
+                    onRowClick={db => setPath(db.path)} columns={[
+                        { key: "name", title: "库别名", minWidth: 110 }, { key: "schema", title: "真实库名", minWidth: 120 },
+                        { key: "completedAt", title: "采集时间", minWidth: 170, render: db => new Date(db.completedAt).toLocaleString() },
+                        { key: "complete", title: "备份范围", minWidth: 116, render: db => db.complete ? "完整可见范围" : "部分备份" },
+                    ]} />
+            </>}
+            {database && <>
+                <JuDescriptions title="基本信息" items={[
+                    { label: "真实库名", value: database.schema }, { label: "默认字符集", value: database.charset },
+                    { label: "排序规则", value: database.collation }, { label: "备注", value: database.note },
+                ]} />
+                <JuDescriptions title="备份信息" items={[
+                    { label: "采集连接", value: database.source }, { label: "MySQL 版本", value: database.server.version },
+                    { label: "采集时间", value: new Date(database.completedAt).toLocaleString() },
+                    { label: "备份对象", value: `${tables} 张表 · ${database.objects.length - tables} 个视图` },
+                ]} />
+                <section><h3>数据库原始 SQL</h3><JuScrollArea className="mysql-sql"><pre>{database.databaseDdl}</pre></JuScrollArea></section>
+            </>}
+        </>}
+    </JuScrollArea>;
+    return <div className="mysql-backup-layout">
+        <JuSplitter label="备份环境宽度" first={tree} second={detail} />
+        {deleting && <JuConfirmDialog open title="删除本地备份目录" confirmLabel="删除" destructive
+            description={`确认删除「${deleting.path.join(" / ")}」？此操作不修改源数据库。`}
+            onOpenChange={open => { if (!open) setDeleting(undefined); }}
+            onConfirm={() => void work.run("删除本地备份目录", async ({ committing }) => {
+                committing();
+                await deleteFolder(deleting);
+                if (deleting.path.every((part, i) => path[i] === part)) setPath(deleting.path.slice(0, -1));
+                await refresh();
+            })} />}
+        <JuDialog open={Boolean(nameDialog)} title={`${nameDialog?.item ? "编辑" : "新增"}${["环境", "版本", "数据库"][nameDialog?.parent.length ?? 0]}`}
             titleAccessory={work.error && <SchemaNotice text={work.error} level="error" />}
             onOpenChange={open => { if (!open && !work.busy) setNameDialog(null); }}
             footer={<><JuButton variant="outline" disabled={work.busy} onClick={() => setNameDialog(null)}>取消</JuButton>
@@ -207,23 +293,7 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
                 <JuInput label="备注" value={nameDialog.note} onChange={event => setNameDialog({ ...nameDialog, note: event.target.value })} />
             </div>}
         </JuDialog>
-        <JuDialog title={dialog?.previous ? "重新备份" : "新建备份"} open={Boolean(dialog)} className="mysql-dialog"
-            titleAccessory={work.error ? <SchemaNotice text={work.error} level="error" />
-                : work.busy ? <SchemaNotice text={work.status} /> : undefined}
-            onOpenChange={open => { if (!open && !work.busy) setDialog(null); }}
-            footer={<><JuButton variant="outline" disabled={work.committing} onClick={() => { if (work.busy) work.cancel(); else setDialog(null); }}>取消</JuButton>
-                <JuButton disabled={work.busy || !profile || !chosen.length || !dialog?.alias || Boolean(dialog.previous && !dialog.confirmed)}
-                    onClick={runBackup}>开始备份</JuButton></>}>
-            {dialog && <div className="mysql-form">
-                <p>{dialog.parent.join(" / ")}</p>
-                <LivePicker profiles={profiles} choice={dialog.live} work={work}
-                    onChange={live => setDialog({ ...dialog, live, confirmed: false })} />
-                <JuInput label="库别名" value={dialog.alias} maxLength={100} disabled={work.busy || Boolean(dialog.previous)}
-                    onChange={event => setDialog({ ...dialog, alias: event.target.value })} />
-                {dialog.live.schema && <p>真实库：{dialog.live.schema} · 表 {tableCount} 个 · 视图 {chosen.length - tableCount} 个</p>}
-                {dialog.previous && <JuCheckbox label={`确认整库替换「${dialog.previous.name}」中的 ${dialog.previous.objects.length} 个旧对象`}
-                    disabled={work.busy} checked={dialog.confirmed} onCheckedChange={confirmed => setDialog({ ...dialog, confirmed })} />}
-            </div>}
-        </JuDialog>
+        {dialog && <BackupWizard {...dialog} profiles={profiles} work={work} refresh={refresh}
+            onClose={path => { if (path) setPath(path); setDialog(null); }} />}
     </div>;
 }

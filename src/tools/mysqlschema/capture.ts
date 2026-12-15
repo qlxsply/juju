@@ -1,5 +1,6 @@
-import { openMysqlReader, type MysqlMetadataRequest, type MysqlProfile } from "../../sdk/mysql";
-import { objectKey, supportedVersion, type ColumnDefinition, type Identity, type ObjectDefinition, type Server, type Snapshot } from "./model";
+import { openMysqlReader, type MysqlMetadataRequest, type MysqlProfile, type MysqlReaderOptions } from "../../sdk/mysql";
+import { objectKey, type Identity, type ObjectDefinition, type Server, type Snapshot } from "./model";
+import { columnDefinitions, foreignKeyDefinitions, indexDefinitions, text } from "./metadata";
 import { stableDefinition } from "./ddl";
 
 type Reader = Awaited<ReturnType<typeof openMysqlReader>>;
@@ -15,12 +16,7 @@ export function emptyLive(): LiveChoice {
     return { profile: "", schema: "", schemas: [], objects: null, selected: [] };
 }
 
-function text(value: unknown) {
-    if (typeof value !== "string") throw new Error("MySQL 返回的元数据不完整。");
-    return value;
-}
-
-async function withReader<T>(profile: Pick<MysqlProfile, "config" | "password">, signal: AbortSignal, run: (reader: Reader) => Promise<T>) {
+async function withReader<T>(profile: MysqlReaderOptions, signal: AbortSignal, run: (reader: Reader) => Promise<T>) {
     const reader = await openMysqlReader(profile, signal);
     try {
         return await run(reader);
@@ -29,7 +25,7 @@ async function withReader<T>(profile: Pick<MysqlProfile, "config" | "password">,
     }
 }
 
-async function pages(reader: Reader, request: Extract<MysqlMetadataRequest, { kind: "schemas" | "objects" | "columns" }>) {
+async function pages(reader: Reader, request: Extract<MysqlMetadataRequest, { after?: string }>) {
     const rows: unknown[][] = [];
     let after: string | undefined;
     do {
@@ -43,35 +39,32 @@ async function pages(reader: Reader, request: Extract<MysqlMetadataRequest, { ki
     return rows;
 }
 
-async function columns(reader: Reader, schema: string, name: string): Promise<ColumnDefinition[]> {
-    return (await pages(reader, { kind: "columns", schema, name })).map(row => ({
-        name: text(row[1]), type: text(row[2]), nullable: row[3] === "YES",
-        defaultValue: row[4] === null ? null : String(row[4]), extra: text(row[5]), comment: text(row[6]),
-    }));
-}
-
 async function objects(reader: Reader, schema: string): Promise<Identity[]> {
     return (await pages(reader, { kind: "objects", schema })).map(row => ({
         name: text(row[0]), kind: row[1] === "VIEW" ? "view" : "table",
+        comment: row[1] === "VIEW" && row[2] === "VIEW" ? "" : text(row[2] ?? ""),
     }));
 }
 
 async function readServer(reader: Reader): Promise<Server> {
     const settings = (await reader.read({ kind: "server" })).rows[0] ?? [];
     const server = { version: text(settings[0]), caseMode: Number(settings[1]), sqlMode: text(settings[2]), id: text(settings[3]) };
-    if (!supportedVersion(server.version) || ![0, 1, 2].includes(server.caseMode)) {
-        throw new Error(`不支持此 MySQL 版本：${server.version}`);
+    if (![0, 1, 2].includes(server.caseMode)) {
+        throw new Error(`数据库表名大小写设置无效：lower_case_table_names=${server.caseMode}`);
     }
     return server;
 }
 
-export function testConnection(profile: Pick<MysqlProfile, "config" | "password">, signal: AbortSignal) {
-    return withReader(profile, signal, async reader => (await readServer(reader)).version);
+export function testConnection(profile: MysqlReaderOptions, signal: AbortSignal) {
+    return withReader(profile, signal, async reader => {
+        const version = text((await reader.read({ kind: "version" })).rows[0]?.[0]);
+        const tls = text((await reader.read({ kind: "tlsVersion" })).rows[0]?.[1]);
+        return `MySQL ${version} · ${tls || "未加密"}`;
+    });
 }
 
 export function listSchemas(profile: MysqlProfile, signal: AbortSignal) {
     return withReader(profile, signal, async reader => {
-        await readServer(reader);
         return (await pages(reader, { kind: "schemas" })).map(row => text(row[0]));
     });
 }
@@ -80,16 +73,27 @@ export function listObjects(profile: MysqlProfile, schema: string, signal: Abort
     return withReader(profile, signal, reader => objects(reader, schema));
 }
 
-async function definition(reader: Reader, schema: string, object: Identity) {
+async function definition(reader: Reader, schema: string, object: Identity, defaults: Pick<Snapshot, "charset" | "collation">) {
     const result = await reader.read({ kind: "object", schema, name: object.name, object: object.kind });
     const row = result.rows[0] ?? [];
     const column = object.kind === "view" ? "create view" : "create table";
     const find = (name: string) => row[result.columns.findIndex(column => column.toLowerCase() === name)];
     const ddl = text(find(column));
     if (!ddl.trim()) throw new Error(`${object.name} 的定义为空。`);
-    const charset = find("character_set_client");
-    const collation = find("collation_connection");
-    return { ddl, charset: typeof charset === "string" ? charset : undefined, collation: typeof collation === "string" ? collation : undefined };
+    const target = { schema, name: object.name };
+    const props = (await reader.read({ kind: "objectProperties", ...target })).rows[0];
+    const view = object.kind === "view";
+    if (props?.[0] !== (view ? "VIEW" : "BASE TABLE")) throw new Error("对象已不存在或类型已变化。");
+    const charset = text((view ? props[4] : props[2]) ?? defaults.charset);
+    const collation = text((view ? props[5] : props[3]) ?? defaults.collation);
+    const columns = columnDefinitions(await pages(reader, { kind: "columns", ...target }), charset, collation);
+    const common = { ddl, charset, collation, columns, comment: text(props[1] ?? "") };
+    if (view) return common;
+    const indexes = indexDefinitions(await pages(reader, { kind: "indexes", ...target }));
+    const foreignKeys = foreignKeyDefinitions(await pages(reader, { kind: "foreignKeys", ...target }));
+    const checks = (await pages(reader, { kind: "checks", ...target })).map(([, , name, clause, enforced]) =>
+        ({ name: text(name), clause: text(clause), enforced: enforced === "YES" }));
+    return { ...common, engine: text(props[6]), rowFormat: text(props[7]), indexes, foreignKeys, checks };
 }
 
 export function capture(
@@ -116,9 +120,9 @@ export function capture(
         progress(0, total);
         for (const object of selected) {
             try {
-                const raw = await definition(reader, schema, object);
+                const attributes = await definition(reader, schema, object, database);
                 result.push({
-                    ...object, ...raw, columns: await columns(reader, schema, object.name),
+                    ...object, ...attributes,
                     capturedAt: new Date().toISOString(), server,
                 });
             } catch (error) {
@@ -128,9 +132,11 @@ export function capture(
             progress(result.length, total);
         }
         for (const [index, object] of (backup ? result : []).entries()) {
-            const latest = await definition(reader, schema, object);
-            if (stableDefinition(latest.ddl, object.kind, server.sqlMode) !== stableDefinition(object.ddl, object.kind, server.sqlMode)
-                || latest.charset !== object.charset || latest.collation !== object.collation) {
+            const latest = await definition(reader, schema, object, database);
+            const { ddl, ...attributes } = latest;
+            // Only normalize a changed snapshot for the concurrency check (AUTO_INCREMENT can advance).
+            if ((ddl !== object.ddl && stableDefinition(ddl, object.kind, server.sqlMode) !== stableDefinition(object.ddl, object.kind, server.sqlMode))
+                || Object.entries(attributes).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(object[key as keyof ObjectDefinition]))) {
                 throw new Error(`采集时对象「${object.name}」发生变化，请重试。`);
             }
             progress(selected.length + index + 1, total);
@@ -140,7 +146,7 @@ export function capture(
             throw new Error("采集时库定义或对象清单发生变化，请重试。");
         }
         return {
-            schema, ...database, server, source: profile.name, startedAt, completedAt: new Date().toISOString(),
+            schema, ...database, server, source: profile.name, sourceId: profile.config.id, startedAt, completedAt: new Date().toISOString(),
             complete: backup && selected.length === inventory.length, objects: result,
         } satisfies Snapshot;
     });

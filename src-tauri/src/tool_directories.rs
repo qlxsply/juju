@@ -28,7 +28,11 @@ pub struct Document {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum DirectoryOperation {
     Location,
-    Reveal,
+    Reveal {
+        #[serde(default)]
+        path: Vec<String>,
+        file: Option<String>,
+    },
     List {
         path: Vec<String>,
     },
@@ -256,25 +260,49 @@ fn apply(root: &Path, operation: DirectoryOperation) -> Result<Value, String> {
     let _guard = lock.lock().map_err(|_| "目录服务不可用。")?;
     match operation {
         DirectoryOperation::Location => Ok(json!(root)),
-        DirectoryOperation::Reveal => {
+        DirectoryOperation::Reveal { path, file } => {
+            let folder = folder_path(root, &path)?;
+            if !exists(&folder)? {
+                return Err("目录不存在。".into());
+            }
+            let target = if let Some(name) = &file {
+                component(name)?;
+                let target = tool_documents::document_path(&folder, name)?;
+                if !target.is_file() {
+                    return Err("文件不存在。".into());
+                }
+                target
+            } else {
+                folder.clone()
+            };
             #[cfg(windows)]
-            let program = "explorer.exe";
+            let mut command = std::process::Command::new("explorer.exe");
             #[cfg(target_os = "macos")]
-            let program = "open";
+            let mut command = std::process::Command::new("open");
             #[cfg(not(any(windows, target_os = "macos")))]
-            let program = "xdg-open";
+            let mut command = std::process::Command::new("xdg-open");
             #[cfg(windows)]
-            let root = {
-                let path = root.to_string_lossy();
-                match path.strip_prefix(r"\\?\UNC\") {
+            {
+                let path = target.to_string_lossy();
+                let path = match path.strip_prefix(r"\\?\UNC\") {
                     Some(unc) => format!(r"\\{unc}"),
                     None => path.trim_start_matches(r"\\?\").to_string(),
+                };
+                if file.is_some() {
+                    command.arg("/select,");
                 }
-            };
-            std::process::Command::new(program)
-                .arg(root)
-                .spawn()
-                .map_err(|e| e.to_string())?;
+                command.arg(path);
+            }
+            #[cfg(target_os = "macos")]
+            {
+                if file.is_some() {
+                    command.arg("-R");
+                }
+                command.arg(target);
+            }
+            #[cfg(not(any(windows, target_os = "macos")))]
+            command.arg(if file.is_some() { folder } else { target });
+            command.spawn().map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
         DirectoryOperation::List { path } => {

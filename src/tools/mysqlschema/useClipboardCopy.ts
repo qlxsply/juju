@@ -1,0 +1,47 @@
+import { useEffect, useRef, useState } from "react";
+
+export function useClipboardCopy() {
+    const [error, setError] = useState("");
+    const [feedback, setFeedback] = useState<{ key: string; success: boolean }>();
+    const request = useRef<AbortController | null>(null);
+    useEffect(() => () => request.current?.abort(), []);
+    useEffect(() => {
+        if (!error) return;
+        const timer = setTimeout(() => setError(""), 4000);
+        return () => clearTimeout(timer);
+    }, [error]);
+
+    useEffect(() => {
+        if (!feedback) return;
+        const timer = setTimeout(() => setFeedback(undefined), 1500);
+        return () => clearTimeout(timer);
+    }, [feedback]);
+
+    const copyText = async (source: string | ((signal: AbortSignal) => Promise<string>), feedbackKey?: string) => {
+        request.current?.abort();
+        request.current = new AbortController();
+        const { signal } = request.current;
+        setError("");
+        setFeedback(undefined);
+        const finish = (message?: string) => {
+            if (signal.aborted) return;
+            if (feedbackKey) setFeedback({ key: feedbackKey, success: message === undefined });
+            else if (message) setError(message);
+        };
+        let text: string;
+        try {
+            text = typeof source === "string" ? source : await source(signal);
+        } catch (error) {
+            finish(error instanceof Error ? error.message : String(error));
+            return;
+        }
+        if (signal.aborted) return;
+        try {
+            await navigator.clipboard.writeText(text);
+            finish();
+        } catch {
+            finish("复制失败，请检查剪贴板是否可用。");
+        }
+    };
+    return { copyText, copyError: error, copyFeedback: feedback };
+}

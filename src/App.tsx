@@ -10,7 +10,7 @@ import { builtinRoute, findBuiltin } from "./tools/builtins";
 import { launcherTabWrapIndex } from "./tools/launcher-focus.mjs";
 import { toolCloseCoordinator } from "./services/tool-close";
 import { windowReadiness } from "./services/window-readiness";
-import { JuButton, JuIconButton } from "./components/ju";
+import { JuButton, JuIconButton, JuScrollArea } from "./components/ju";
 import { useThemeStore } from "./design-system/theme-store";
 import { TimeContextProvider } from "./components/date-time/time-context-provider";
 import { SettingsPage as ReferenceSettingsPage } from "./components/shell/SettingsPage";
@@ -410,7 +410,7 @@ function Launcher({
                     </JuIconButton>
                 </header>
                 {settingsError && <p role="alert" className="settings-error">{settingsError}。请检查日志后重试。</p>}
-                <div
+                <JuScrollArea
                     className={`tool-list${settings.compactLauncher ? " compact" : ""}`}
                 >
                     {toolRows.map((tool) => (
@@ -435,7 +435,7 @@ function Launcher({
                             </span>
                         </JuButton>
                     ))}
-                </div>
+                </JuScrollArea>
             </main>
         </div>
     );

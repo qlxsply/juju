@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { JuScrollArea } from "./JuScrollArea";
 import {
     DialogClose,
     DialogContent,
@@ -47,10 +48,12 @@ export function JuDialog({
                             </DialogTitle>
                             {titleAccessory}
                         </div>
-                        {description && <DialogDescription className="ju-dialog-description">{description}</DialogDescription>}
                     </div>
-                    {children && (
-                        <div className="ju-dialog-body">{children}</div>
+                    {(description || children) && (
+                        <JuScrollArea label={`${title}内容`} tabIndex={-1}>
+                            {description && <DialogDescription className="ju-dialog-description">{description}</DialogDescription>}
+                            {children && <div className="ju-dialog-body">{children}</div>}
+                        </JuScrollArea>
                     )}
                     {footer && <div className="ju-dialog-footer">{footer}</div>}
                 </DialogContent>

@@ -8,7 +8,8 @@ const backupMarker = "backup.json";
 type Document = { name: string; text: string };
 type ReadDocument = { text: string | null; revision: string | null };
 type DirectoryOperation =
-    | { kind: "location" | "reveal" }
+    | { kind: "location" }
+    | { kind: "reveal"; path: string[]; file?: string }
     | { kind: "list"; path: string[] }
     | { kind: "read"; path: string[]; names: string[] }
     | { kind: "publish"; path: string[]; files: Document[]; marker: string; revision: string | null }
@@ -19,8 +20,7 @@ function directory<T>(operation: DirectoryOperation) {
     return invoke<T>("tool_directory_operation", { tool, operation });
 }
 
-export const chooseBackupDirectory = () => invoke<boolean>("choose_tool_directory", { tool });
-export const revealBackupDirectory = () => directory<void>({ kind: "reveal" });
+export const revealBackup = (path: string[], file?: string) => directory<void>({ kind: "reveal", path, file });
 
 export interface Folder {
     name: string;
@@ -98,6 +98,11 @@ export async function loadCatalog(): Promise<BackupCatalog> {
 
 export function checkedName(name: string, siblings: Folder[], current?: Folder) {
     if (!name || name !== name.trim() || name.length > 100) throw new Error("请输入 1～100 个字符的目录名称，首尾不能留空格。");
+    const device = name.split(".", 1)[0].trimEnd();
+    if (name.endsWith(".") || /^\.juju-/i.test(name) || /[\p{Cc}<>:"\\/|?*]/u.test(name)
+        || /^(?:CON|NUL|PRN|AUX|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³])$/i.test(device)) {
+        throw new Error("该名称不能用作备份目录，请避开保留名称、特殊字符和结尾的句点。");
+    }
     if (siblings.some(item => item !== current && item.name.toLowerCase() === name.toLowerCase())) {
         throw new Error(`同级目录中已存在「${name}」。`);
     }

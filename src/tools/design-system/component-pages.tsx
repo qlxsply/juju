@@ -5,7 +5,7 @@ import {
     LoadingExamples, OverflowTextExamples, PaginationExamples, RadioGroupExamples,
     SelectExamples, SeparatorExamples, SliderExamples, StatusBarExamples, SwitchExamples,
     TabsExamples, TextExamples, TextareaExamples, ToastExamples, ToolbarExamples,
-    TooltipExamples, ValidationIndicatorExamples,
+    TooltipExamples, MessageIconExamples, RevealTextExamples, ScrollAreaExamples,
 } from "./ComponentExamples";
 import {
     DatePickerExamples, DateRangePickerExamples, DateTimePickerExamples,
@@ -13,6 +13,7 @@ import {
 } from "./DateTimeExamples";
 import { ListDemo, ListPanelExamples } from "./ListDemo";
 import { ListRowActionsExamples, ListToolbarExamples } from "./ListComponentExamples";
+import { ContextMenuExamples, DescriptionsExamples, SplitterExamples, TreeExamples } from "./ExplorerExamples";
 
 interface ComponentGuide {
     name: string;
@@ -41,6 +42,7 @@ export const listPage: ComponentPage = {
             "自定义列宽和单元格内容，支持固定表头、固定最右列和双向覆盖式滚动。",
             "列表接收待显示的数据，无分页；最大高度只限制表格区域，数据较少时自然撑开。",
             "可切换斑马纹或按状态设置行的颜色。",
+            "selection 支持受控多选、表头全选与半选。筛选工具栏与列表的组合用法见 JuListPanel。",
         ],
     },
 };
@@ -90,6 +92,26 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                 },
             },
             {
+                id: "reveal-text", title: "点击显示文本", content: <RevealTextExamples />,
+                componentGuide: {
+                    name: "JuRevealText", source: "src/components/ju/JuRevealText.tsx",
+                    capabilities: [
+                        "以六个星号代替属性值，点击后显示原文，空值显示为破折号。",
+                        "显示后保留普通文本样式，再次点击不会隐藏。重新打开详情时恢复遮挡。",
+                    ],
+                },
+            },
+            {
+                id: "scroll-area", title: "滚动区域", content: <ScrollAreaExamples />,
+                componentGuide: {
+                    name: "JuScrollArea", source: "src/components/ju/JuScrollArea.tsx",
+                    capabilities: [
+                        "在可用宽度或高度不足时滚动内容，覆盖式滚动条不占用布局空间。",
+                        "支持滚轮、键盘、点击轨道和拖动滑块，内容或容器变化时自动调整。",
+                    ],
+                },
+            },
+            {
                 id: "separator", title: "分隔线", content: <SeparatorExamples />,
                 componentGuide: {
                     name: "JuSeparator", source: "src/components/ju/JuSeparator.tsx",
@@ -110,7 +132,7 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                     name: "JuInput", source: "src/components/ju/JuInput.tsx",
                     capabilities: [
                         "提供带标签的单行输入，支持必填、只读、禁用和原生输入属性。",
-                        "通过 ValidationIndicator 展示提示、警告、错误和成功状态。",
+                        "通过 JuMessageIcon 展示提示、警告、错误和成功状态。",
                     ],
                 },
             },
@@ -120,7 +142,7 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                     name: "JuTextarea", source: "src/components/ju/JuTextarea.tsx",
                     capabilities: [
                         "编辑多行文本，可用 rows 设置初始行数，也可展示只读内容。",
-                        "标签与输入区关联，字段提示和校验消息使用 ValidationIndicator。",
+                        "标签与输入区关联，字段提示和校验消息使用 JuMessageIcon。",
                     ],
                 },
             },
@@ -165,9 +187,9 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                 },
             },
             {
-                id: "validation-indicator", title: "字段提醒图标", content: <ValidationIndicatorExamples />,
+                id: "message-icon", title: "消息图标", content: <MessageIconExamples />,
                 componentGuide: {
-                    name: "ValidationIndicator", source: "src/components/ju/ValidationIndicator.tsx",
+                    name: "JuMessageIcon", source: "src/components/ju/JuMessageIcon.tsx",
                     capabilities: [
                         "根据提示、警告、错误和成功消息选择对应图标，多条消息按优先级决定图标样式。",
                         "点击图标查看说明，消息也可通过 aria-describedby 与表单字段关联。",
@@ -253,6 +275,20 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
         pages: [
             listPage,
             {
+                id: "tree", title: "树形导航", content: <TreeExamples />,
+                componentGuide: {
+                    name: "JuTree", source: "src/components/ju/JuTree.tsx",
+                    capabilities: ["支持多级折叠、整行选择和键盘导航。", "首个操作可作为快捷按钮，更多菜单与右键菜单共用操作。"],
+                },
+            },
+            {
+                id: "descriptions", title: "属性详情", content: <DescriptionsExamples />,
+                componentGuide: {
+                    name: "JuDescriptions", source: "src/components/ju/JuDescriptions.tsx",
+                    capabilities: ["按标题展示属性和值，根据容器宽度切换一列或两列。", "支持整行展示长文本和自定义属性内容。"],
+                },
+            },
+            {
                 id: "list-toolbar", title: "列表工具栏", content: <ListToolbarExamples />,
                 componentGuide: {
                     name: "JuListToolbar", source: "src/components/ju/JuListToolbar.tsx",
@@ -319,11 +355,19 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
         title: "弹窗与反馈",
         pages: [
             {
+                id: "context-menu", title: "上下文菜单", content: <ContextMenuExamples />,
+                componentGuide: {
+                    name: "JuContextMenu", source: "src/components/ju/JuContextMenu.tsx",
+                    capabilities: ["支持右键触发和按钮触发，菜单随窗口边界调整位置。", "支持图标、分隔线、禁用和危险操作。"],
+                },
+            },
+            {
                 id: "dialog", title: "对话框", content: <DialogExamples />,
                 componentGuide: {
                     name: "JuDialog", source: "src/components/ju/JuDialog.tsx",
                     capabilities: [
                         "统一呈现弹窗标题、说明、内容、页脚和遮罩，并管理焦点。",
+                        "与窗口边缘至少保留 16px，内容超高时通过 JuScrollArea 滚动，标题和页脚保持可见。",
                         "可由触发控件打开，也可通过 open 和 onOpenChange 控制显示状态。",
                     ],
                 },
@@ -403,6 +447,13 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
     {
         title: "组合组件",
         pages: [
+            {
+                id: "splitter", title: "分栏面板", content: <SplitterExamples />,
+                componentGuide: {
+                    name: "JuSplitter", source: "src/components/ju/JuSplitter.tsx",
+                    capabilities: ["支持拖动调整左右宽度，双击还原初始宽度，Tab 导航跳过分隔线。", "可设置初始宽度、两侧最小宽度，随窗口缩放。"],
+                },
+            },
             {
                 id: "list-panel", title: "列表面板", content: <ListPanelExamples />,
                 componentGuide: {

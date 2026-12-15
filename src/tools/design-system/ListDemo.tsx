@@ -95,6 +95,7 @@ function useOrderDemo() {
 
 export function ListDemo() {
     const { orders, columns } = useOrderDemo();
+    const [keys, setKeys] = useState(new Set<string | number>());
     const [appearance, setAppearance] = useState<"status" | "striped">("striped");
     const [width, setWidth] = useState(1400);
     const [height, setHeight] = useState(340);
@@ -113,11 +114,17 @@ export function ListDemo() {
             <JuList label="订单列表" rows={orders} columns={columns} rowKey="orderNo" appearance={appearance}
                 maxWidth={width} maxHeight={height} rowTone={row => row.status.tone} />
         </ShowcaseExample>
+        <ShowcaseExample title="多选列表" description="勾选表头可全选或取消全选。仅选中部分行时，表头显示半选状态。" wide>
+            <JuList label="多选订单" rowKey="orderNo" columns={columns} maxHeight={height} maxWidth={width}
+                rows={orders} appearance={appearance} rowTone={row => row.status.tone}
+                selection={{ keys, onChange: setKeys, label: row => `选择订单 ${row.orderNo}` }} />
+        </ShowcaseExample>
     </div>;
 }
 
 export function ListPanelExamples() {
     const { now, orders, setOrders, columns } = useOrderDemo();
+    const [keys, setKeys] = useState(new Set<string | number>());
     const [search, setSearch] = useState("");
     const nextSequence = useRef(orders.length + 1);
     const searchLabel = "搜索订单号/客户/商户";
@@ -128,17 +135,25 @@ export function ListPanelExamples() {
         setOrders(current => [...current, order]);
     }
 
-    return <ShowcaseExample title="工具栏与列表" description="在同一面板内新增或移除模拟订单，并按订单号、客户或商户筛选。表格滚动时，顶部工具栏和右侧操作列仍可使用。" wide>
+    return <ShowcaseExample title="工具栏与多选列表" description="通过工具栏新增、移除或筛选订单。表头仅切换当前筛选结果，隐藏的订单保留选择。" wide>
         <JuListPanel>
             <JuListToolbar
                 actions={[
                     { key: "add", label: "新增", variant: "primary", onClick: addOrder },
                     { key: "remove", label: "移除末条", disabled: !orders.length,
-                        onClick: () => setOrders(current => current.slice(0, -1)) },
+                        onClick: () => {
+                            const last = orders.at(-1);
+                            if (!last) return;
+                            const next = new Set(keys);
+                            next.delete(last.orderNo);
+                            setKeys(next);
+                            setOrders(current => current.slice(0, -1));
+                        } },
                 ]}
                 filters={<JuInput label={searchLabel} labelHidden type="search" placeholder={searchLabel}
                     value={search} onChange={event => setSearch(event.currentTarget.value)} />} />
             <JuList label="订单管理列表" rows={visibleOrders} columns={[...columns, actionsColumn]} rowKey="orderNo"
+                selection={{ keys, onChange: setKeys, label: row => `选择订单 ${row.orderNo}` }}
                 maxHeight={340} emptyMessage={orders.length ? "暂无匹配记录" : "暂无数据"} />
         </JuListPanel>
     </ShowcaseExample>;

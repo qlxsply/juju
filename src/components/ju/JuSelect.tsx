@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown } from "lucide-react";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "../ui/popover";
-import { ValidationIndicator } from "./ValidationIndicator";
+import { JuMessageIcon } from "./JuMessageIcon";
+import { JuScrollArea } from "./JuScrollArea";
 import { validationMessages } from "./validation";
 
 export interface JuSelectOption {
@@ -117,7 +118,7 @@ export function JuSelect({
     return <div className="ju-field">
         {(label || messages.length > 0) && <div className="ju-field-heading">
             {label && <label className="ju-field-label" id={`${id}-label`} htmlFor={id}>{label}</label>}
-            <ValidationIndicator fieldId={id} messages={messages} hiddenLabel={!label} />
+            <JuMessageIcon fieldId={id} messages={messages} hiddenLabel={!label} />
         </div>}
         <PopoverRoot open={open} onOpenChange={(next) => { if (next) openList(); else setOpen(false); }} modal={false}>
             <PopoverTrigger asChild>
@@ -136,14 +137,16 @@ export function JuSelect({
                     aria-label={!label ? ariaLabel : undefined} className="ju-select-content"
                     sideOffset={4} align="start" onOpenAutoFocus={(event) => event.preventDefault()}
                     onCloseAutoFocus={(event) => event.preventDefault()}>
-                    {options.map(renderOption)}
-                    {groups.map((group, groupIndex) => {
-                        const start = options.length + groups.slice(0, groupIndex).reduce((count, item) => count + item.options.length, 0);
-                        return <div role="group" aria-labelledby={`${id}-group-${groupIndex}`} key={`${group.label}-${groupIndex}`}>
-                            <div className="ju-select-group-label" id={`${id}-group-${groupIndex}`}>{group.label}</div>
-                            {group.options.map((option, index) => renderOption(option, start + index))}
-                        </div>;
-                    })}
+                    <JuScrollArea tabIndex={-1}>
+                        {options.map(renderOption)}
+                        {groups.map((group, groupIndex) => {
+                            const start = options.length + groups.slice(0, groupIndex).reduce((count, item) => count + item.options.length, 0);
+                            return <div role="group" aria-labelledby={`${id}-group-${groupIndex}`} key={`${group.label}-${groupIndex}`}>
+                                <div className="ju-select-group-label" id={`${id}-group-${groupIndex}`}>{group.label}</div>
+                                {group.options.map((option, index) => renderOption(option, start + index))}
+                            </div>;
+                        })}
+                    </JuScrollArea>
                 </PopoverContent>
             </PopoverPortal>
         </PopoverRoot>

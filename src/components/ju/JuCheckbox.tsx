@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { Check, Minus } from "lucide-react";
-import { ValidationIndicator } from "./ValidationIndicator";
+import { JuMessageIcon } from "./JuMessageIcon";
 import { validationMessages } from "./validation";
 import { CheckboxIndicator, CheckboxRoot } from "../ui/checkbox";
 
@@ -56,7 +56,7 @@ export function JuCheckbox({
             {(label || messages.length > 0) && (
                 <div className="ju-field-heading">
                     {label && <label className="ju-choice-label" htmlFor={id} id={`${id}-label`}>{label}</label>}
-                    <ValidationIndicator fieldId={id} messages={messages} />
+                    <JuMessageIcon fieldId={id} messages={messages} />
                 </div>
             )}
         </div>

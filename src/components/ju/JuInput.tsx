@@ -1,6 +1,6 @@
 import { useId, type InputHTMLAttributes } from "react";
 import { InputPrimitive } from "../ui/input";
-import { ValidationIndicator } from "./ValidationIndicator";
+import { JuMessageIcon } from "./JuMessageIcon";
 import { validationMessages } from "./validation";
 
 interface JuInputProps extends Omit<
@@ -13,7 +13,7 @@ interface JuInputProps extends Omit<
     warning?: string;
     error?: string;
     success?: string;
-    externalValidationIndicator?: boolean;
+    externalMessageIcon?: boolean;
 }
 
 export function JuInput({
@@ -23,7 +23,7 @@ export function JuInput({
     warning,
     error,
     success,
-    externalValidationIndicator = false,
+    externalMessageIcon = false,
     id,
     ...props
 }: JuInputProps) {
@@ -37,7 +37,7 @@ export function JuInput({
         <div className="ju-field">
             <div className="ju-field-heading">
                 <label htmlFor={inputId} className={`ju-field-label${labelHidden ? " sr-only" : ""}`}>{label}</label>
-                {!externalValidationIndicator && <ValidationIndicator fieldId={inputId} messages={messages} hiddenLabel={labelHidden} />}
+                {!externalMessageIcon && <JuMessageIcon fieldId={inputId} messages={messages} hiddenLabel={labelHidden} />}
                 {isReadOnly && !labelHidden && <span className="ju-field-readonly-label" aria-hidden="true">只读</span>}
             </div>
             <InputPrimitive

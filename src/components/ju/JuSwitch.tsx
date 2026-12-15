@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { ValidationIndicator } from "./ValidationIndicator";
+import { JuMessageIcon } from "./JuMessageIcon";
 import { validationMessages } from "./validation";
 import { SwitchRoot, SwitchThumb } from "../ui/switch";
 
@@ -52,7 +52,7 @@ export function JuSwitch({
             {(label || messages.length > 0) && (
                 <div className="ju-field-heading">
                     {label && <label className="ju-choice-label" htmlFor={id} id={`${id}-label`}>{label}</label>}
-                    <ValidationIndicator fieldId={id} messages={messages} />
+                    <JuMessageIcon fieldId={id} messages={messages} />
                 </div>
             )}
         </div>

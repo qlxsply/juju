@@ -137,6 +137,13 @@ pub(crate) fn write_text(
     }
     let lock = file_io::resource_lock(directory).map_err(|e| e.to_string())?;
     let _transaction = lock.lock().map_err(|_| "工具文档服务不可用。")?;
+    write_locked(directory, name, text, expected, limit)
+}
+
+// The caller holds the directory resource lock for the entire multi-file update.
+pub(crate) fn write_locked(
+    directory: &Path, name: &str, text: &str, expected: Option<&str>, limit: Option<usize>,
+) -> Result<String, ServiceError> {
     let path = document_path(directory, name)?;
     let current = snapshot(&path, limit)?;
     if current.revision.as_deref() != expected {

@@ -3,6 +3,7 @@ import test from "node:test";
 import { compareSnapshots, renderPlan } from "../src/tools/mysqlschema/compare.ts";
 import { formatConnections, parseConnections } from "../src/tools/mysqlschema/connections.ts";
 import { parseTable } from "../src/tools/mysqlschema/ddl.ts";
+import { columnDefinitions, foreignKeyDefinitions, indexDefinitions } from "../src/tools/mysqlschema/metadata.ts";
 
 const server = { version: "8.0.45", caseMode: 0, sqlMode: "STRICT_TRANS_TABLES" };
 const table = (name, body, options = "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4") => ({
@@ -15,10 +16,51 @@ const snapshot = (schema, objects, extra = {}) => ({
 });
 const options = { schema: "stage" };
 
+test("metadata preserves character overrides, inherited defaults and non-character columns", () => {
+    const columns = columnDefinitions([
+        ["1", "code", "varchar(24)", "NO", null, "", "", null, null, ""],
+        ["2", "note", "text", "YES", null, "", "注释", "latin1", "latin1_bin", ""],
+        ["3", "id", "int", "NO", "0", "", "", null, null, ""],
+    ], "utf8mb4", "utf8mb4_bin");
+    assert.deepEqual(columns.map(c => [c.charset, c.collation]), [
+        ["utf8mb4", "utf8mb4_bin"], ["latin1", "latin1_bin"], [null, null],
+    ]);
+    assert.equal(columns[1].comment, "注释");
+    assert.equal(columns[2].defaultValue, "0");
+});
+
+test("index metadata groups ordered key parts across pages, including prefixes and expressions", () => {
+    const rows = [
+        ["200", 200, "ix", "BTREE", 0, "复合索引", "NO", 1, "note", null, 10, "D"],
+        ["201", 201, "ix", "BTREE", 0, "复合索引", "NO", 2, "code", null, null, "A"],
+        ["202", 202, "fx", "BTREE", 1, "", "YES", 1, null, "lower(`code`)", null, "A"],
+    ];
+    const [ix, fx] = indexDefinitions(rows);
+    assert.deepEqual(ix, { name: "ix", type: "BTREE", unique: true, visible: false, comment: "复合索引", parts: [
+        { column: "note", expression: null, prefix: 10, order: "DESC" },
+        { column: "code", expression: null, prefix: null, order: "ASC" },
+    ] });
+    assert.equal(fx.parts[0].expression, "lower(`code`)");
+    assert.throws(() => indexDefinitions(rows.slice(1)), /不完整/);
+});
+
+test("foreign key metadata keeps both sides of composite references in matching order", () => {
+    const [key] = foreignKeyDefinitions([
+        ["1", 1, "fk", "tenant", "db", "users", "org", "CASCADE", "NO ACTION"],
+        ["2", 2, "fk", "owner", "db", "users", "id", "CASCADE", "NO ACTION"],
+    ]);
+    assert.deepEqual(key.columns, ["tenant", "owner"]);
+    assert.deepEqual(key.referencedColumns, ["org", "id"]);
+    assert.equal(key.onUpdate, "CASCADE");
+});
+
 test("connection CSV preserves every field, including a quoted password and an empty password", () => {
-    const lines = 'id,name,host,port,user,password,database,transport\r\n'
-        + 'a22a52f4-9975-4f14-ab90-15685626f722,"连接, ""甲""",localhost,3306,root,"中文,\r\n""pass""",,required\r\n'
-        + 'a22a52f4-9975-4f14-ab90-15685626f723,test,127.0.0.1,3307,root,,stage,localOnly\r\n';
+    const lines = 'id,name,host,port,user,password,database,transport,connectTimeoutSec,readTimeoutSec,hasCaCert,useClientCert\r\n'
+        + 'a22a52f4-9975-4f14-ab90-15685626f722,"连接, ""甲""",localhost,3306,root,"中文,\r\n""pass""",,verifyCa,15,120,true,true\r\n'
+        + 'a22a52f4-9975-4f14-ab90-15685626f723,test,127.0.0.1,3307,root,,stage,preferred,10,30,false,false\r\n';
+    assert.throws(() => parseConnections(lines.replace("verifyCa", "preferred")), /无效/);
+    assert.throws(() => parseConnections(lines.replace("15,120", "301,120")), /无效/);
+    assert.throws(() => parseConnections(lines.replace("15,120", "15,0")), /无效/);
     const profiles = parseConnections(lines);
     assert.equal(profiles[0].name, '连接, "甲"');
     assert.equal(profiles[0].password, '中文,\r\n"pass"');

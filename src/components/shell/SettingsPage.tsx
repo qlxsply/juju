@@ -20,6 +20,7 @@ import {
     JuDialog,
     JuIconButton,
     JuSelect,
+    JuScrollArea,
 } from "../ju";
 import type { AppSettings } from "../../services/desktop";
 import { windowReadiness } from "../../services/window-readiness";
@@ -584,7 +585,7 @@ export function SettingsPage({
                     </JuIconButton>
                 </header>
                 <div className="settings-body">
-                    <aside className="settings-sidebar">
+                    <JuScrollArea as="aside" className="settings-sidebar">
                         <div className="app-nav-group">
                             <JuButton
                                 variant="navHead"
@@ -660,15 +661,15 @@ export function SettingsPage({
                                 </div>
                             )}
                         </div>
-                    </aside>
-                    <main className="settings-content-main" key={page}>
+                    </JuScrollArea>
+                    <JuScrollArea as="main" className="settings-content-main" key={page}>
                         {error && (
                             <p className="settings-error" role="alert">
                                 {error}
                             </p>
                         )}
                         {renderPage()}
-                    </main>
+                    </JuScrollArea>
                 </div>
             </div>
             <JuDialog
