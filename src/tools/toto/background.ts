@@ -1,19 +1,15 @@
 import { defineBackground, host } from "../../sdk/background";
+import { archiveHistory } from "./archive";
+import { importLegacyState } from "./legacy-import";
+import { allHistory, finishItem, nextOrder, readActive, readHistory, writeActive } from "./storage";
 import {
     normalizeSettings, normalizeWallTime, parseQuickEntry, shiftWall, validateContent,
-    type ReviewKind, type TotoDailyReview, type TotoHistoryItem, type TotoItem,
+    type ReviewKind, type TotoDailyReview, type TotoItem,
 } from "./model";
 
 type ReviewStatus = string | { state: "pending"; at: string };
-interface Records {
-    version: 1;
-    items: TotoItem[];
-    history: Record<string, TotoHistoryItem[]>;
-    scheduledPopups: Record<string, Partial<Record<ReviewKind, ReviewStatus>>>;
-    lastOrder: number;
-}
+type Reviews = Record<string, Partial<Record<ReviewKind, ReviewStatus>>>;
 
-const stateFile = "state.json";
 const reviewTimes = [
     ["work_start", "daily_review_start_time", "开始盘点"],
     ["work_end", "daily_review_end_time", "结束复盘"],
@@ -23,23 +19,6 @@ const displayed = new Set<string>();
 const reviewShown = new Set<string>();
 const retryAt = new Map<string, number>();
 let lastItems = "";
-
-async function read() {
-    const snapshot = await host.read(stateFile);
-    const records: Records = snapshot.text === null
-        ? { version: 1, items: [], history: {}, scheduledPopups: {}, lastOrder: 0 }
-        : JSON.parse(snapshot.text) as Records;
-    if (records?.version !== 1 || !Array.isArray(records.items) || !records.history || Array.isArray(records.history)
-        || !records.scheduledPopups || Array.isArray(records.scheduledPopups)
-        || !Number.isSafeInteger(records.lastOrder) || records.lastOrder < 0) {
-        throw new Error("ToTo 数据文件格式无效。");
-    }
-    return { records, revision: snapshot.revision };
-}
-
-function write(records: Records, revision: string | null) {
-    return host.write(stateFile, `${JSON.stringify(records, null, 2)}\n`, revision);
-}
 
 async function settings() {
     return normalizeSettings((await host.readConfig("settings")).values);
@@ -54,14 +33,16 @@ function ordered(items: TotoItem[]) {
     });
 }
 
-function history(records: Records) {
-    return Object.values(records.history).flat().sort((a, b) =>
-        b.ended_at.localeCompare(a.ended_at) || b.created_order - a.created_order);
-}
-
-function requireItem(records: Records, id: unknown) {
-    const item = records.items.find(item => item.id === id);
+function requireItem(items: TotoItem[], id: unknown, original?: unknown) {
+    const item = items.find(item => item.id === id);
     if (!item) throw new Error("事项不存在或已被外部修改。");
+    if (original && typeof original === "object") {
+        const before = original as TotoItem;
+        if (before.content !== item.content || before.notes !== item.notes
+            || before.planned_at !== item.planned_at || before.reminder_at !== item.reminder_at) {
+            throw new Error("事项已在外部修改，请刷新后重新操作。");
+        }
+    }
     return item;
 }
 
@@ -70,13 +51,15 @@ function inputString(value: unknown) {
     return value;
 }
 
-function reviewSnapshot(records: Records, date: string, kind: ReviewKind): TotoDailyReview {
+async function reviewSnapshot(items: TotoItem[], date: string, kind: ReviewKind): Promise<TotoDailyReview> {
     if (date !== host.now().local.slice(0, 10) || !reviewTimes.some(([id]) => id === kind)) {
         throw new Error("盘点参数无效。");
     }
     return {
-        date, kind, activeItems: ordered(records.items),
-        finishedItems: history(records).filter(item => item.ended_at.startsWith(date) && item.end_status === "已完成"),
+        date, kind, activeItems: ordered(items),
+        finishedItems: kind === "work_start" ? [] : (await readHistory()).items
+            .filter(item => item.ended_at.startsWith(date) && item.end_status === "已完成")
+            .sort((a, b) => b.ended_at.localeCompare(a.ended_at) || b.created_order - a.created_order),
     };
 }
 
@@ -95,13 +78,12 @@ function updateItem(item: TotoItem, payload: Record<string, unknown>, minutes: n
 
 async function request(method: string, data: unknown) {
     const payload = (data ?? {}) as Record<string, unknown>;
-    const { records, revision } = await read();
-    switch (method) {
-        case "items": return ordered(records.items);
-        case "history": return history(records);
-        case "dailyReview": return reviewSnapshot(records, inputString(payload.date), payload.kind as ReviewKind);
-        case "preview": return parseQuickEntry(inputString(payload.input), host.now().local, Number((await settings()).default_remind_minutes));
-    }
+    if (method === "history") return allHistory();
+    if (method === "preview") return parseQuickEntry(inputString(payload.input), host.now().local, Number((await settings()).default_remind_minutes));
+    const active = await readActive();
+    const { items, revision } = active;
+    if (method === "items") return ordered(items);
+    if (method === "dailyReview") return reviewSnapshot(items, inputString(payload.date), payload.kind as ReviewKind);
     const now = host.now().local;
     let value: TotoItem | undefined;
     let resolved: string | undefined;
@@ -114,30 +96,29 @@ async function request(method: string, data: unknown) {
                 : { content: validateContent(payload.content), plannedAt: planned, reminderAt: planned && shiftWall(planned, -minutes) };
             value = {
                 id: host.uuid(), content: parsed.content, planned_at: parsed.plannedAt, reminder_at: parsed.reminderAt,
-                created_at: now, created_order: ++records.lastOrder, reminder_status: parsed.reminderAt ? "未提醒" : "无提醒",
+                created_at: now, created_order: await nextOrder(items), reminder_status: parsed.reminderAt ? "未提醒" : "无提醒",
                 reminded_at: null, notes: method === "addQuick" ? "" : inputString(payload.notes),
             };
-            records.items.push(value);
+            items.push(value);
             break;
         }
         case "update":
         case "updateFull":
-            value = requireItem(records, payload.id);
+            value = requireItem(items, payload.id, payload.original);
             updateItem(value, payload, method === "update" ? Number((await settings()).default_remind_minutes) : null);
             break;
         case "finish": {
-            const item = requireItem(records, payload.id);
+            const item = requireItem(items, payload.id, payload.original);
             if (typeof payload.completed !== "boolean") throw new Error("事项结束状态无效。");
-            const month = now.slice(0, 7);
-            (records.history[month] ??= []).push({
+            const status = await finishItem(active, {
                 ...item, notes: payload.note === undefined ? item.notes : inputString(payload.note),
                 end_status: payload.completed ? "已完成" : "已取消", ended_at: now,
             });
-            records.items = records.items.filter(row => row.id !== item.id);
-            break;
+            await reconcile();
+            return status;
         }
         case "resolve": {
-            const item = requireItem(records, payload.id);
+            const item = requireItem(items, payload.id);
             if (item.reminder_status !== "待确认" || !item.reminder_at || item.reminder_at !== payload.expected) {
                 throw new Error("提醒状态已改变，请刷新事项。");
             }
@@ -154,7 +135,7 @@ async function request(method: string, data: unknown) {
         }
         default: throw new Error("未知 ToTo 操作。");
     }
-    await write(records, revision);
+    await writeActive(items, revision);
     // The resolving window closes itself after the commit succeeds.
     if (resolved) displayed.delete(resolved);
     await reconcile();
@@ -171,14 +152,20 @@ async function reconcile() {
 }
 
 async function synchronize() {
-    const { records, revision } = await read();
+    const { items, revision } = await readActive();
     const config = await settings();
     const { local, timestamp } = host.now();
     const today = local.slice(0, 10);
     const deliveries: { id: string; window: string; key: string; title?: string; close?: boolean }[] = [];
     let dirty = revision === null;
     let next = host.localTimestamp(`${shiftWall(local, 1440).slice(0, 10)} 00:00:00`) ?? timestamp + 30_000;
-    for (const item of records.items) {
+    try {
+        await archiveHistory(today.slice(0, 7));
+    } catch (error) {
+        host.warn(`ToTo 归档失败：${String(error)}`);
+        next = Math.min(next, timestamp + 30_000);
+    }
+    for (const item of items) {
         if (item.reminder_status === "未提醒" && item.reminder_at) {
             if (item.reminder_at <= local) {
                 item.reminder_status = "待确认";
@@ -193,10 +180,14 @@ async function synchronize() {
             deliveries.push({ id: `item:${item.id}`, window: "reminder", key: item.id });
         }
     }
-    for (const date of Object.keys(records.scheduledPopups)) {
+    if (dirty) await writeActive(items, revision);
+    const snapshot = await host.readRuntime("reviews.json");
+    const reviews: Reviews = JSON.parse(snapshot.text ?? "{}");
+    let reviewsChanged = false;
+    for (const date of Object.keys(reviews)) {
         if (date === today) continue;
-        delete records.scheduledPopups[date];
-        dirty = true;
+        delete reviews[date];
+        reviewsChanged = true;
     }
     let workday = true;
     if (config.daily_review_workdays === "1") {
@@ -207,16 +198,16 @@ async function synchronize() {
             host.warn(String(error));
         }
     }
-    const day = records.scheduledPopups[today] ?? {};
+    const day = reviews[today] ?? {};
     for (const [kind, setting, title] of reviewTimes) {
         const time = config[setting];
         const key = `${kind}_${today}`;
         if (!workday) continue;
         if (!day[kind] && time) {
             if (time <= local.slice(11, 16)) {
-                records.scheduledPopups[today] = day;
+                reviews[today] = day;
                 day[kind] = { state: "pending", at: local };
-                dirty = true;
+                reviewsChanged = true;
             } else {
                 const deadline = host.localTimestamp(`${today} ${time}:00`);
                 if (deadline !== null && deadline > timestamp) next = Math.min(next, deadline);
@@ -225,26 +216,26 @@ async function synchronize() {
         if (typeof day[kind] === "object" && day[kind]?.state === "pending") {
             if (reviewShown.has(key)) {
                 day[kind] = local;
-                dirty = true;
+                reviewsChanged = true;
             } else {
                 deliveries.push({ id: `review:${key}`, window: "daily-review", key, title });
             }
         }
     }
-    if (dirty) await write(records, revision);
+    if (reviewsChanged) await host.writeRuntime("reviews.json", JSON.stringify(reviews), snapshot.revision);
     for (const key of reviewShown) {
         if (!key.endsWith(today) || reviewTimes.some(([kind]) => key === `${kind}_${today}` && typeof day[kind] === "string")) {
             reviewShown.delete(key);
         }
     }
 
-    const pending = new Set(records.items.filter(item => item.reminder_status === "待确认").map(item => item.id));
+    const pending = new Set(items.filter(item => item.reminder_status === "待确认").map(item => item.id));
     for (const id of displayed) {
         if (!pending.has(id)) deliveries.push({ id: `close:${id}`, window: "reminder", key: id, close: true });
     }
-    const items = JSON.stringify(records.items);
-    if (items !== lastItems) {
-        lastItems = items;
+    const serialized = JSON.stringify(items);
+    if (serialized !== lastItems) {
+        lastItems = serialized;
         host.emit("items-changed");
         host.emit("reminder-changed");
     }
@@ -273,8 +264,11 @@ defineBackground(async event => {
     switch (event.type) {
         case "start":
             try { await host.watch(); } catch (error) { host.warn(`文件监听不可用，将使用周期检查：${String(error)}`); }
-            await read();
+            await importLegacyState();
             await settings();
+            return reconcile();
+        case "files":
+            host.emit("history-changed");
             return reconcile();
         case "stop": return;
         case "request": return request(event.method, event.data);

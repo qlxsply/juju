@@ -65,9 +65,17 @@ ToTo 数据保存在当前业务数据根目录的 `tools/toto/`，主要包括�
 
 ```text
 tools/toto/
-└── state.json             # 活动事项、按月归档的历史和当天盘点状态
+├── toto_ing.csv            # 全部进行中事项
+├── toto_end.csv            # 本月完成、取消的事项
+└── toto_end_yyyyMM.csv     # 历史月份，如 toto_end_202611.csv
 ```
 
 普通设置与快捷键分别保存在业务根目录的 `config.json` 和 `shortcuts.json` 的 `tools.toto` 命名空间。旧 `tools/toto/settings.json` 保留原样，不参与读取或迁移。
 
-默认业务根目录是 `%LOCALAPPDATA%\juju\data`，可在应用设置中更改。数据为明文 JSON；请在 JuJu 正常退出后备份整个业务根目录。结束事项时，活动记录和对应的月度历史在同一次写入中提交。更换业务根目录不会自动复制文件。
+默认业务根目录是 `%LOCALAPPDATA%\juju\data`，可在应用设置中更改。请在 JuJu 正常退出后备份整个业务根目录。更换业务根目录不会自动复制文件。
+
+CSV 读取兼容带 BOM 和不带 BOM 的 UTF-8 文件，新建或保存时统一使用不带 BOM 的 UTF-8。保留英文逗号和原有九列中文表头。时间采用 `yyyy-MM-dd HH:mm:ss`，可选时间留空。带逗号、双引号或换行的备注按 CSV 规则转义。
+
+完成或取消时先写入历史，再从进行中列表移除。如果第二步失败，刷新后可再次完成或取消。程序会检查本月和全部归档的事项 ID，保留首次写入的状态、时间和备注。每月零点按结束月份归档，启动、重新启用和唤醒时补齐遗漏的月份。归档先写目标文件，成功后才清理本月文件。
+
+若首次启用新版时只有重构期间的 `state.json` 而没有 ToTo CSV，程序将其一次性转换为 CSV，原文件保留作为备份。已有 CSV 时以 CSV 为准，不合并 JSON。当天盘点的防重复状态单独存放在 `%LOCALAPPDATA%\juju\tool-runtime`，按工具数据目录隔离。

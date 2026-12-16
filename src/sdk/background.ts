@@ -38,6 +38,9 @@ function io<T>(op: string, fields: object): Promise<T> {
 }
 
 export const host = {
+    listFiles: () => io<{ name: string; modifiedAtUtc: string | null }[]>("listFiles", {}),
+    readRuntime: (name: string) => io<DocumentSnapshot>("readRuntime", { name }),
+    writeRuntime: (name: string, text: string, revision: string | null) => io<string>("writeRuntime", { name, text, revision }),
     read: (name: string) => io<DocumentSnapshot>("read", { name }),
     write: (name: string, text: string, revision: string | null) => io<string>("write", { name, text, revision }),
     readConfig: (file: ConfigFile) => io<ConfigSnapshot>("readConfig", { file }),

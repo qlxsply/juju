@@ -404,14 +404,15 @@ export function SettingsPage({
     );
 
     const renderPlaceholderToolSettings = (tool: string) => {
-        const fixed = builtins.find(entry => entry.id === tool)?.config.filter(entry => entry.kind === "shortcut" && !entry.editable) ?? [];
+        const builtin = builtins.find(entry => entry.id === tool);
+        const fixed = builtin?.config.filter(entry => entry.kind === "shortcut" && !entry.editable) ?? [];
         return (
             <>
             <SettingsSection title="工具入口与窗口">
                 <ShortcutRow
                     label="主界面快捷键"
-                    value={settings.toolKeys[tool] ?? builtins.find(entry => entry.id === tool)?.defaultKey ?? ""}
-                    conflict={validateToolKey(settings.toolKeys[tool] ?? builtins.find(entry => entry.id === tool)?.defaultKey ?? "", tool) ?? undefined}
+                    value={settings.toolKeys[tool] ?? builtin?.defaultKey ?? ""}
+                    conflict={validateToolKey(settings.toolKeys[tool] ?? builtin?.defaultKey ?? "", tool) ?? undefined}
                     onSave={(key) => updateToolKey(tool, key)}
                     validateCandidate={(candidate) => validateToolKey(candidate, tool)}
                 />
@@ -429,7 +430,7 @@ export function SettingsPage({
                     conflict={globalShortcutConflict(String(entry.default)) ?? undefined} />)}
             </SettingsSection>
             <SettingsSection title="存储目录">
-                <PathRow path={toolDataDirectory(settings.dataRoot, tool)} />
+                <PathRow path={toolDataDirectory(settings.dataRoot, tool)} label="当前数据目录" />
             </SettingsSection>
         </>
         );
@@ -442,8 +443,10 @@ export function SettingsPage({
         if (page === "storage") {
             return (
                 <SettingsSection title="存储设置">
+                    {settings.pendingDataRoot && <PathRow path={settings.dataRoot} label="当前根目录" />}
                     <PathRow
                         path={settings.pendingDataRoot ?? settings.dataRoot}
+                        label={settings.pendingDataRoot ? "下次启动使用的根目录" : "当前根目录"}
                         info={settings.pendingDataRoot ? "新目录将在下次启动时生效，当前仍使用原目录。" : undefined}
                         editable
                         onChange={(path) => {

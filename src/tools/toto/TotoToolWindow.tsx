@@ -105,6 +105,12 @@ export function TotoToolWindow() {
 
     useEffect(() => {
         if (!isTauri()) return;
+        const stop = listen("toto:items-changed", () => { if (!busyRef.current) void refresh(); });
+        return () => { void stop.then(unlisten => unlisten()); };
+    }, [refresh]);
+
+    useEffect(() => {
+        if (!isTauri()) return;
         let active = true;
         let unlisten: (() => void) | undefined;
         void listen("toto:settings-file-changed", () => {
@@ -252,11 +258,11 @@ export function TotoToolWindow() {
                 }
                 const plannedAt = usePlan && planDate && planTime ? `${planDate} ${planTime}` : null;
                 const remindAt = useReminder && reminderDate && reminderTime ? `${reminderDate} ${reminderTime}` : null;
-                await updateTotoItemFull(target.id, content, plannedAt, remindAt, notes);
+                await updateTotoItemFull(target, content, plannedAt, remindAt, notes);
                 setNotice("事项已更新。");
             } else if ((mode === "complete" || mode === "cancel") && target) {
-                await finishTotoItemWithNote(target.id, mode === "complete", notes);
-                setNotice(mode === "complete" ? "事项已完成。" : "事项已取消。");
+                const status = await finishTotoItemWithNote(target, mode === "complete", notes);
+                setNotice(`事项${status}。`);
             }
             setMode(null);
             await refresh();

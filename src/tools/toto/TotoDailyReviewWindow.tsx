@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { JuOverflowText, JuScrollArea } from "../../components/ju";
+import { JuList, JuOverflowText, JuScrollArea } from "../../components/ju";
 import { windowReadiness } from "../../services/window-readiness";
 import { loadTotoDailyReview } from "./client";
 import type { TotoDailyReview } from "./model";
@@ -20,7 +20,7 @@ export function TotoDailyReviewWindow() {
     useEffect(() => {
         if (review) return windowReadiness.mark("daily-review-data");
     }, [review]);
-    return <JuScrollArea as="main" className="toto-review-window" tabIndex={0} label="每日盘点事项">
+    return <JuScrollArea as="main" className="toto-review-window" tabIndex={-1} label="每日盘点事项">
         {error ? <p role="alert">{error}</p> : !review ? <p role="status">正在读取盘点事项…</p> : <>
             <TotoReviewList title={review.kind === "work_end" ? "未完成事项" : "进行中事项"} tone={review.kind === "work_end" ? "destructive" : "success"} timeLabel="计划时间"
                 items={review.activeItems.map((item) => ({ id: item.id, content: item.content, time: item.planned_at }))} />
@@ -37,12 +37,12 @@ function TotoReviewList({ title, tone, timeLabel, items }: {
     items: { id: string; content: string; time: string | null }[];
 }) {
     return <section className="toto-review-section" aria-label={title}>
-        <h3 className={`toto-review-title-${tone}`}>{title}</h3>
-        <table className="ju-table toto-review-table">
-            <thead><tr><th scope="col">事项内容</th><th scope="col">{timeLabel}</th></tr></thead>
-            <tbody>{items.length ? items.map((item) => <tr key={item.id}>
-                <td><JuOverflowText text={item.content} /></td><td>{item.time || "—"}</td>
-            </tr>) : <tr><td className="ju-table-empty" colSpan={2}>暂无{title}。</td></tr>}</tbody>
-        </table>
+        <h3 className={`toto-review-title-${tone}`}>{title}（{items.length}）</h3>
+        <JuList label={title} rows={items} rowKey="id" emptyMessage={`暂无${title}。`}
+            columns={[
+                { key: "content", title: "事项内容", minWidth: 128,
+                    render: item => <JuOverflowText text={item.content} tabIndex={-1} /> },
+                { key: "time", title: timeLabel, width: 170, render: item => item.time || "—" },
+            ]} />
     </section>;
 }

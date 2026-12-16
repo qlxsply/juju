@@ -165,7 +165,11 @@ pub(crate) fn write_locked(
 
 fn list(directory: &Path, name: &str) -> Result<Vec<FileEntry>, String> {
     let path = document_path(directory, name)?;
-    let entries = match file_io::read_dir(&path) {
+    list_directory(&path)
+}
+
+pub(crate) fn list_directory(path: &Path) -> Result<Vec<FileEntry>, String> {
+    let entries = match file_io::read_dir(path) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error.to_string()),
@@ -197,6 +201,15 @@ fn list(directory: &Path, name: &str) -> Result<Vec<FileEntry>, String> {
         }
     }
     Ok(files)
+}
+
+// Scope local scheduling state to the canonical tool directory, including its data root.
+pub(crate) fn runtime_directory(app: &AppHandle, directory: &Path) -> Result<PathBuf, String> {
+    let key = format!("{:x}", Sha256::digest(directory.as_os_str().as_encoded_bytes()));
+    let local = crate::settings::app_data_directory(app)?;
+    let path = document_path(&local, &format!("tool-runtime/{key}"))?;
+    file_io::create_dir_all(&path).map_err(|e| e.to_string())?;
+    Ok(path)
 }
 
 fn move_file(directory: &Path, from: &str, to: &str) -> Result<(), String> {

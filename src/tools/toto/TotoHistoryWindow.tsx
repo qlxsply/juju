@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "r
 import { matchesShortcut } from "../../sdk/shortcuts";
 import { totoFixedClose } from "./model";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
 import { Temporal } from "@js-temporal/polyfill";
 import { JuButton, JuList, JuDialog, JuInput, JuSelect, JuPresetDateRangePicker, JuOverflowText, JuText } from "../../components/ju";
@@ -54,6 +55,9 @@ export function TotoHistoryWindow() {
 
     useEffect(() => {
         void Promise.resolve().then(refresh);
+        if (!isTauri()) return;
+        const stop = listen("toto:history-changed", () => void refresh());
+        return () => { void stop.then(unlisten => unlisten()); };
     }, [refresh]);
 
     useEffect(() => {

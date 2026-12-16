@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 const TEST_HOST: &str = r#"
 const documents = new Map();
+const runtimeFiles = new Map();
 const openings = [];
 const tasks = new Map();
 let now = '2026-12-11 08:59:00';
@@ -22,18 +23,22 @@ function jujuHost(message) {
     const request = JSON.parse(message);
     let value = null;
     switch (request.op) {
+        case 'listFiles': return ioReply({ value: [...documents.keys()].map(name => ({ name })) });
+        case 'readRuntime': return ioReply({ value: runtimeFiles.get(request.name) ?? { text: null, revision: null } });
         case 'read': value = documents.get(request.name) ?? { text: null, revision: null }; break;
         case 'readConfig': value = { values: config, revision: '1' }; break;
+        case 'writeRuntime':
         case 'write': {
-            if (failSave) {
+            const files = request.op === 'writeRuntime' ? runtimeFiles : documents;
+            if (failSave === true || failSave === request.name) {
                 failSave = false;
                 return ioReply({ error: 'simulated write failure' });
             }
-            const revision = documents.get(request.name)?.revision ?? null;
+            const revision = files.get(request.name)?.revision ?? null;
             if (revision !== request.revision) return ioReply({ error: 'revision conflict' });
             value = String(Number(revision) + 1);
-            documents.set(request.name, { text: request.text, revision: value });
-            break;
+            files.set(request.name, { text: request.text, revision: value });
+            return ioReply({ value });
         }
         case 'now': value = { local: now, timestamp: timestamp(now) }; break;
         case 'localTimestamp': value = timestamp(request.local); break;
@@ -51,7 +56,7 @@ function jujuHost(message) {
         ? ioReply({ value })
         : JSON.stringify({ value });
 }
-function documentState() { return documents.has('state.json') ? JSON.parse(documents.get('state.json').text) : null; }
+function reviews() { return JSON.parse(runtimeFiles.get('reviews.json').text); }
 function prefs(value) { config = value; }
 "#;
 
@@ -98,7 +103,7 @@ fn both_reviews_wait_for_display_and_retry_independently() {
             inspect(&ctx, "openings.map(x => x.id)"),
             json!([start, end])
         );
-        let day = "documentState().scheduledPopups['2026-12-11']";
+        let day = "reviews()['2026-12-11']";
         assert_eq!(inspect(&ctx, &format!("{day}.work_start.state")), "pending");
         let data = event(
             &ctx,
@@ -136,12 +141,12 @@ fn both_reviews_wait_for_display_and_retry_independently() {
         )
         .unwrap();
         event(&ctx, json!({ "type": "clock" }));
-        assert_eq!(inspect(&ctx, "documentState().scheduledPopups"), json!({}));
+        assert_eq!(inspect(&ctx, "reviews()"), json!({}));
     });
 }
 
 #[test]
-fn reminders_snooze_confirm_and_finish_in_one_document() {
+fn reminders_snooze_confirm_and_finish_in_csv() {
     with_toto(|ctx| {
         event(&ctx, json!({ "type": "start" }));
         let add = event(
@@ -152,7 +157,7 @@ fn reminders_snooze_confirm_and_finish_in_one_document() {
         let id = add["value"]["id"].as_str().unwrap();
         assert_eq!(add["value"]["planned_at"], "2026-12-11 09:04:00");
         assert_eq!(
-            inspect(&ctx, "documentState().items[0].reminder_status"),
+            event(&ctx, json!({"type":"request","method":"items"}))["value"][0]["reminder_status"],
             "待确认"
         );
         assert_eq!(inspect(&ctx, "openings[0].key"), id);
@@ -169,7 +174,7 @@ fn reminders_snooze_confirm_and_finish_in_one_document() {
             json!({ "value": null })
         );
         assert_eq!(
-            inspect(&ctx, "documentState().items[0].reminder_at"),
+            event(&ctx, json!({"type":"request","method":"items"}))["value"][0]["reminder_at"],
             "2026-12-11 09:01:00"
         );
         ctx.eval::<(), _>("now = '2026-12-11 09:01:00'").unwrap();
@@ -185,7 +190,7 @@ fn reminders_snooze_confirm_and_finish_in_one_document() {
             "data": { "id": id, "expected": "2026-12-11 09:01:00", "snooze": false } }),
         );
         assert_eq!(
-            inspect(&ctx, "documentState().items[0].reminder_status"),
+            event(&ctx, json!({"type":"request","method":"items"}))["value"][0]["reminder_status"],
             "已提醒"
         );
         event(
@@ -193,11 +198,66 @@ fn reminders_snooze_confirm_and_finish_in_one_document() {
             json!({ "type": "request", "method": "finish",
             "data": { "id": id, "completed": true, "note": "done" } }),
         );
-        assert_eq!(inspect(&ctx, "documentState().items"), json!([]));
+        assert_eq!(event(&ctx, json!({"type":"request","method":"items"}))["value"], json!([]));
         assert_eq!(
-            inspect(&ctx, "documentState().history['2026-12'][0].notes"),
+            event(&ctx, json!({"type":"request","method":"history"}))["value"][0]["notes"],
             "done"
         );
+    });
+}
+
+#[test]
+fn history_first_retry_preserves_first_result_even_after_archiving() {
+    with_toto(|ctx| {
+        event(&ctx, json!({"type":"start"}));
+        let added = event(&ctx, json!({"type":"request","method":"add","data":{
+            "content":"事项, \"A\"","notes":"original"
+        }}));
+        let id = &added["value"]["id"];
+        let finish = json!({"type":"request","method":"finish","data":{
+            "id":id,"completed":false,"note":"a,\"b\"\r\n第二行"
+        }});
+        ctx.eval::<(), _>("failSave = 'toto_end.csv'").unwrap();
+        assert!(event(&ctx, finish.clone())["error"].is_string());
+        let active = json!({"type":"request","method":"items"});
+        let history = json!({"type":"request","method":"history"});
+        assert_eq!(event(&ctx, active.clone())["value"][0]["id"], *id);
+        assert_eq!(event(&ctx, history.clone())["value"], json!([]));
+
+        ctx.eval::<(), _>("failSave = 'toto_ing.csv'").unwrap();
+        assert!(event(&ctx, finish)["error"].is_string());
+        assert_eq!(event(&ctx, active.clone())["value"][0]["id"], *id);
+        let saved = event(&ctx, history.clone());
+        assert_eq!(saved["value"][0]["notes"], "a,\"b\"\r\n第二行");
+        assert_eq!(saved["value"][0]["end_status"], "已取消");
+        ctx.eval::<(), _>("now = '2027-01-01 00:00:00'; failSave = 'toto_end.csv'").unwrap();
+        event(&ctx, json!({"type":"clock"}));
+        assert_eq!(inspect(&ctx, "documents.has('toto_end_202612.csv')"), true);
+        assert_eq!(event(&ctx, history.clone()), saved);
+        event(&ctx, json!({"type":"clock"}));
+        assert_eq!(inspect(&ctx, "documents.get('toto_end_202612.csv').revision"), "1");
+        let retry = event(&ctx, json!({"type":"request","method":"finish","data":{
+            "id":id,"completed":true,"note":"different"
+        }}));
+        assert_eq!(retry["value"], "已取消");
+        assert_eq!(event(&ctx, active)["value"], json!([]));
+        assert_eq!(event(&ctx, history), saved);
+        assert_eq!(inspect(&ctx, "documents.get('toto_end.csv').text.split('\\n').length"), 2);
+        assert_eq!(inspect(&ctx, "documents.has('state.json')"), false);
+    });
+}
+
+#[test]
+fn csv_is_authoritative_and_invalid_rows_are_never_replaced() {
+    with_toto(|ctx| {
+        ctx.eval::<(), _>(r#"
+            documents.set("state.json", {text:"not used",revision:"1"});
+            documents.set("toto_ing.csv", {text:"\uFEFF事项ID,事项内容,计划时间,提醒时间,创建时间,创建序号,提醒状态,响铃时间,备注\nx,\"unclosed",revision:"7"});
+        "#).unwrap();
+        event(&ctx, json!({"type":"start"}));
+        let result = event(&ctx, json!({"type":"request","method":"items"}));
+        assert!(result["error"].as_str().unwrap().contains("toto_ing.csv"));
+        assert_eq!(inspect(&ctx, "documents.get('toto_ing.csv').revision"), "7");
     });
 }
 
@@ -208,7 +268,9 @@ fn restart_restores_pending_and_quick_input_uses_local_calendar() {
             r#"documents.set('state.json', {
             revision: '4',
             text: JSON.stringify({version: 1, items: [{
-                id: 'persisted', reminder_at: '2026-12-11 08:00:00', reminder_status: '待确认'
+                id: 'persisted', reminder_at: '2026-12-11 08:00:00', reminder_status: '待确认',
+                content: 'persisted', planned_at: null, created_at: '2026-12-10 08:00:00',
+                created_order: 1, reminded_at: '2026-12-11 08:00:00', notes: ''
             }], history: {}, lastOrder: 1, scheduledPopups: {}})
         })"#,
         )

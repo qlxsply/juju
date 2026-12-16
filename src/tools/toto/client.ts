@@ -72,9 +72,10 @@ export async function addTotoQuickItem(input: string, context: TimeContext): Pro
 }
 
 export async function updateTotoItemFull(
-    id: string, content: string, plannedAt: string | null, reminderAt: string | null, notes: string,
+    original: TotoItem, content: string, plannedAt: string | null, reminderAt: string | null, notes: string,
 ): Promise<TotoItem> {
-    if (isTauri()) return native.request("updateFull", { id, content, plannedAt, reminderAt, notes });
+    const { id } = original;
+    if (isTauri()) return native.request("updateFull", { id, original, content, plannedAt, reminderAt, notes });
     const items = browserList<TotoItem>(itemsKey);
     const existing = items.find(item => item.id === id);
     if (!existing) throw new Error("事项不存在或已被外部修改。");
@@ -89,18 +90,24 @@ export async function updateTotoItemFull(
     return updated;
 }
 
-export async function finishTotoItemWithNote(id: string, completed: boolean, note: string): Promise<void> {
-    if (isTauri()) return native.request("finish", { id, completed, note });
+export async function finishTotoItemWithNote(original: TotoItem, completed: boolean, note: string): Promise<string> {
+    const { id } = original;
+    if (isTauri()) return native.request("finish", { id, original, completed, note });
     const items = browserList<TotoItem>(itemsKey);
     const item = items.find(item => item.id === id);
     if (!item) throw new Error("事项不存在或已被外部修改。");
     const history = browserList<TotoHistoryItem>(historyKey);
-    history.push({
-        ...item, notes: note, end_status: completed ? "已完成" : "已取消",
-        ended_at: new Date().toISOString().slice(0, 19).replace("T", " "),
-    });
-    localStorage.setItem(historyKey, JSON.stringify(history));
+    const saved = history.find(row => row.id === id);
+    const status = saved?.end_status ?? (completed ? "已完成" : "已取消");
+    if (!saved) {
+        history.push({
+            ...item, notes: note, end_status: status,
+            ended_at: new Date().toISOString().slice(0, 19).replace("T", " "),
+        });
+        localStorage.setItem(historyKey, JSON.stringify(history));
+    }
     writeBrowserItems(items.filter(row => row.id !== id));
+    return status;
 }
 
 async function readNativeSettings() {

@@ -306,12 +306,23 @@ impl Host {
             return Err(ServiceError::new(ErrorCode::Stopped, "工具后台正在停止。"));
         }
         match op {
-            "read" => {
+            "listFiles" => {
+                let directory = self.directory.clone();
+                self.blocking(move || wrap(tool_documents::list_directory(&directory)?))
+            }
+            "read" | "readRuntime" => {
+                let runtime = op == "readRuntime";
+                let app = self.app.clone();
                 let directory = self.directory.clone();
                 let name = field("name")?.to_owned();
-                self.blocking(move || wrap(tool_documents::read(&directory, &name)?))
+                self.blocking(move || {
+                    let directory = if runtime { tool_documents::runtime_directory(&app, &directory)? } else { directory };
+                    wrap(tool_documents::read(&directory, &name)?)
+                })
             }
-            "write" => {
+            "write" | "writeRuntime" => {
+                let runtime = op == "writeRuntime";
+                let app = self.app.clone();
                 let lease = self.writes.lease()?;
                 let directory = self.directory.clone();
                 let name = field("name")?.to_owned();
@@ -323,6 +334,7 @@ impl Host {
                     if !live.load(Ordering::Acquire) {
                         return Err(ServiceError::new(ErrorCode::Stopped, "工具后台正在停止。"));
                     }
+                    let directory = if runtime { tool_documents::runtime_directory(&app, &directory)? } else { directory };
                     wrap(tool_documents::write(&directory, &name, &text, revision.as_deref())?)
                 })
             }

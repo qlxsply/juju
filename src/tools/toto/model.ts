@@ -14,7 +14,7 @@ export interface TotoItem {
     notes: string;
 }
 
-export interface TotoHistoryItem extends TotoItem {
+export interface TotoHistoryItem extends Omit<TotoItem, "reminder_status" | "reminded_at"> {
     end_status: string;
     ended_at: string;
 }
