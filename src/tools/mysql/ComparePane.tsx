@@ -9,15 +9,15 @@ import { CompareResults } from "./CompareResults";
 import { PlanDialog } from "./PlanDialog";
 import { objectKey, type Snapshot } from "./model";
 import { LivePicker, ObjectsPicker } from "./SourcePicker";
-import { SchemaNotice } from "./SchemaNotice";
-import type { SchemaWork, Work } from "./work";
+import { MysqlNotice } from "./MysqlNotice";
+import type { MysqlWork, Work } from "./work";
 import "./compare.css";
 
 type Source = {
     kind: "backup"; env: string; version: string; database: string; selected: Selection;
 } | { kind: "live"; choice: LiveChoice };
 interface Context {
-    catalog?: BackupCatalog; catalogError: string; profiles: MysqlProfile[]; work: SchemaWork;
+    catalog?: BackupCatalog; catalogError: string; profiles: MysqlProfile[]; work: MysqlWork;
 }
 export interface Result { comparison: Comparison; a: Snapshot; b: Snapshot }
 const backup = (): Source => ({ kind: "backup", env: "", version: "", database: "", selected: [] });
@@ -81,7 +81,7 @@ function SourceCard({ label, value, setValue, catalog, catalogError, profiles, w
             <ObjectsPicker key={database?.path.join("/")} objects={database?.objects ?? []} selected={value.selected}
                 disabled={work.busy || !database} placeholder={database ? undefined : "请选择备份库"}
                 accessory={database ? <JuBadge>{database.complete ? "完整可见范围" : "部分备份"}</JuBadge>
-                    : !catalog && <SchemaNotice text={catalogError || "备份目录尚不可用。"} level={catalogError ? "error" : "info"} />}
+                    : !catalog && <MysqlNotice text={catalogError || "备份目录尚不可用。"} level={catalogError ? "error" : "info"} />}
                 onChange={selected => setValue({ ...value, selected })} />
         </>}
     </section>;
@@ -204,7 +204,7 @@ export function ComparePane(context: Context) {
                 <JuButton variant={output ? "outline" : "primary"} disabled={!ready} onClick={run}>
                     {output ? <><RefreshCw size={14} />重新对比</> : <><Play size={14} />开始对比</>}
                 </JuButton>
-                {work.error && <SchemaNotice text={work.error} level="error" />}
+                {work.error && <MysqlNotice text={work.error} level="error" />}
                 {!output ? <span data-warning={ready && !second.count && first.count > 0}>{hint}</span> : <>
                     {Object.entries(statuses).map(([value, label]) =>
                         <JuButton key={value} variant="ghost" size="compact" data-status={value} aria-pressed={filter === value}

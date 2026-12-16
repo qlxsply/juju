@@ -15,11 +15,12 @@ import { BackupWizard } from "./BackupWizard";
 import { ident, viewDefinition } from "./ddl";
 import { labelKind, objectKey, type IndexDefinition, type ObjectDefinition, type Snapshot } from "./model";
 import { useClipboardCopy } from "./useClipboardCopy";
-import { SchemaNotice } from "./SchemaNotice";
-import type { SchemaWork } from "./work";
+import manifest from "./manifest.json";
+import { MysqlNotice } from "./MysqlNotice";
+import type { MysqlWork } from "./work";
 
-const files = toolClient("mysqlschema");
-const filename = (name: string) => `schema-${name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "_").slice(0, 100) || "structure"}.sql`;
+const files = toolClient(manifest.id);
+const filename = (name: string) => `${manifest.id}-${name.replace(/[<>:"/\\|?*\p{Cc}]/gu, "_").slice(0, 100) || "structure"}.sql`;
 const statement = (sql: string) => sql.trimEnd().replace(/;$/, "") + ";";
 
 function exportDatabase(snapshot: Snapshot) {
@@ -51,13 +52,13 @@ function BackupObject({ database, object }: { database: BackupDatabase; object: 
             </h2>
         </header>
         {loaded ? <ObjectDetail object={loaded.detail} />
-            : result && "error" in result ? <SchemaNotice level="error" text={result.error} /> : null}
+            : result && "error" in result ? <MysqlNotice level="error" text={result.error} /> : null}
     </>;
 }
 
-function IndexList({ indexes, primary }: { indexes?: IndexDefinition[]; primary: boolean }) {
+function IndexList({ indexes, primary, maxHeight }: { indexes?: IndexDefinition[]; primary: boolean; maxHeight?: string }) {
     const label = primary ? "主键" : "索引";
-    return <JuList label={label} maxHeight="50vh" rowKey="name"
+    return <JuList label={label} maxHeight={maxHeight} rowKey="name"
         emptyMessage={indexes ? `暂无${label}` : "此备份未采集索引属性，请重新备份。"}
         rows={indexes?.filter(index => (index.name === "PRIMARY") === primary) ?? []} columns={[
             { key: "name", title: "名称", minWidth: 140, render: row => <JuOverflowText text={row.name} /> },
@@ -74,7 +75,8 @@ function IndexList({ indexes, primary }: { indexes?: IndexDefinition[]; primary:
 export function ObjectDetail({ object, stacked = false }: { object: ObjectDefinition; stacked?: boolean }) {
     const [closed, setClosed] = useState<string[]>([]);
     const view = object.kind === "view";
-    const columns = <JuList label="字段" maxHeight="50vh" rowKey="name" rows={object.columns ?? []} columns={[
+    const maxHeight = stacked ? undefined : "50vh";
+    const columns = <JuList label="字段" maxHeight={maxHeight} rowKey="name" rows={object.columns ?? []} columns={[
         { key: "name", title: "名称", minWidth: 150, render: row => <JuOverflowText text={row.name} /> },
         { key: "type", title: "类型", minWidth: 125, render: row => <JuOverflowText text={row.type} /> },
         { key: "nullable", title: "允许空值", width: 90, render: row => row.nullable ? "是" : "否" },
@@ -107,9 +109,9 @@ export function ObjectDetail({ object, stacked = false }: { object: ObjectDefini
         </> : <p>无法解析视图定义。</p> });
     }
     if (!view) tabs.push(
-        { id: "primary", label: "主键", content: <IndexList indexes={object.indexes} primary /> },
-        { id: "index", label: "索引", content: <IndexList indexes={object.indexes} primary={false} /> },
-        { id: "foreign", label: "外键", content: <JuList label="外键" rowKey="name" maxHeight="50vh"
+        { id: "primary", label: "主键", content: <IndexList indexes={object.indexes} primary maxHeight={maxHeight} /> },
+        { id: "index", label: "索引", content: <IndexList indexes={object.indexes} primary={false} maxHeight={maxHeight} /> },
+        { id: "foreign", label: "外键", content: <JuList label="外键" rowKey="name" maxHeight={maxHeight}
             rows={object.foreignKeys ?? []} emptyMessage={object.foreignKeys ? "暂无外键" : "此备份未采集外键属性，请重新备份。"} columns={[
                 { key: "name", title: "名称", minWidth: 120, render: row => <JuOverflowText text={row.name} /> },
                 { key: "columns", title: "组成列", minWidth: 120, render: row => <JuOverflowText text={row.columns.join(", ")} /> },
@@ -117,7 +119,7 @@ export function ObjectDetail({ object, stacked = false }: { object: ObjectDefini
                 { key: "referencedColumns", title: "引用列", minWidth: 120, render: row => <JuOverflowText text={row.referencedColumns.join(", ")} /> },
                 { key: "onUpdate", title: "更新规则", minWidth: 110 }, { key: "onDelete", title: "删除规则", minWidth: 110 },
             ]} /> },
-        { id: "check", label: "检查约束", content: <JuList label="检查约束" rowKey="name" maxHeight="50vh"
+        { id: "check", label: "检查约束", content: <JuList label="检查约束" rowKey="name" maxHeight={maxHeight}
             rows={object.checks ?? []} emptyMessage={object.checks ? "暂无检查约束" : "此备份未采集检查约束，请重新备份。"} columns={[
                 { key: "name", title: "名称", minWidth: 130, render: row => <JuOverflowText text={row.name} /> },
                 { key: "clause", title: "表达式", minWidth: 240, render: row => <JuOverflowText text={row.clause} /> },
@@ -133,7 +135,7 @@ type NameDialog = { parent: string[]; name: string; note: string; siblings: Fold
 type BackupDialog = { version: BackupVersion; previous?: BackupDatabase };
 
 export function BackupPane({ catalog, profiles, refresh, work }: {
-    catalog: BackupCatalog; profiles: MysqlProfile[]; refresh: () => Promise<void>; work: SchemaWork;
+    catalog: BackupCatalog; profiles: MysqlProfile[]; refresh: () => Promise<void>; work: MysqlWork;
 }) {
     const [path, setPath] = useState<string[]>(() => catalog.environments[0]?.path ?? []);
     const [deleting, setDeleting] = useState<Folder | BackupDatabase>();
@@ -226,7 +228,7 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
     ]}>
         <nav className="mysql-tree" aria-label="备份目录树">
             <header><strong>备份环境</strong>
-                {!dialog && !nameDialog && work.error && <SchemaNotice text={work.error} level="error" />}
+                {!dialog && !nameDialog && work.error && <MysqlNotice text={work.error} level="error" />}
                 <JuIconButton label="新增环境" title="新增环境" disabled={work.busy} onClick={addEnvironment}><Plus size={17} /></JuIconButton>
             </header>
             <JuScrollArea tabIndex={-1}>
@@ -297,7 +299,7 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
                 await refresh();
             })} />}
         <JuDialog open={Boolean(nameDialog)} title={`${nameDialog?.item ? "编辑" : "新增"}${["环境", "版本", "数据库"][nameDialog?.parent.length ?? 0]}`}
-            titleAccessory={work.error && <SchemaNotice text={work.error} level="error" />}
+            titleAccessory={work.error && <MysqlNotice text={work.error} level="error" />}
             onOpenChange={open => { if (!open && !work.busy) setNameDialog(null); }}
             footer={<><JuButton variant="outline" disabled={work.busy} onClick={() => setNameDialog(null)}>取消</JuButton>
                 <JuButton disabled={work.busy} onClick={edit}>保存</JuButton></>}>

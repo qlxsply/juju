@@ -10,9 +10,9 @@ import { toolCloseCoordinator } from "../../services/tool-close";
 import { allowsClientCert, verifiesCa } from "./connections";
 import type { MysqlConnectionConfig } from "../../sdk/ui";
 import { testConnection } from "./capture";
-import { SchemaNotice } from "./SchemaNotice";
+import { MysqlNotice } from "./MysqlNotice";
 import { useClipboardCopy } from "./useClipboardCopy";
-import type { SchemaWork } from "./work";
+import type { MysqlWork } from "./work";
 
 interface Editor {
     name: string;
@@ -36,7 +36,7 @@ function useConnectionProbe() {
     const active = useRef<{ target: string; controller: AbortController } | null>(null);
     const [pending, setPending] = useState<string>();
     useEffect(() => {
-        const unregister = toolCloseCoordinator.register("mysqlschema-probe", () => {
+        const unregister = toolCloseCoordinator.register("mysql-probe", () => {
             active.current?.controller.abort();
             return true;
         });
@@ -148,7 +148,7 @@ async function selectedCertificates(editor: Editor): Promise<MysqlCertificates> 
 }
 
 export function ConnectionsPane({ profiles, onChange, canSave, work }: {
-    profiles: MysqlProfile[]; onChange: (profiles: MysqlProfile[], id: string, certificates: MysqlCertificates) => Promise<void>; canSave: boolean; work: SchemaWork;
+    profiles: MysqlProfile[]; onChange: (profiles: MysqlProfile[], id: string, certificates: MysqlCertificates) => Promise<void>; canSave: boolean; work: MysqlWork;
 }) {
     const [search, setSearch] = useState("");
     const [selected, setSelected] = useState<string | null>(null);
@@ -306,7 +306,7 @@ export function ConnectionsPane({ profiles, onChange, canSave, work }: {
                 <span className="mysql-connection-status" data-tone={check?.tone} title={testing ? undefined : status(profile)}>
                     {testing ? "测试中" : status(profile)}
                 </span>
-                {!testing && check?.error && <SchemaNotice level="error" text={check.error} />}
+                {!testing && check?.error && <MysqlNotice level="error" text={check.error} />}
             </div>;
         } },
         { key: "actions", title: "操作", width: 146, fixed: "right", render: profile =>
@@ -347,7 +347,7 @@ export function ConnectionsPane({ profiles, onChange, canSave, work }: {
             destructive onConfirm={confirmDelete} />}
         <JuDialog title={editing?.original ? "编辑连接" : "新增连接"} open={Boolean(editing)} onOpenChange={open => {
             if (!open && !work.busy) { probe.cancel(); setEditing(null); }
-        }} titleAccessory={notice && <SchemaNotice {...notice} />} className="mysql-dialog mysql-connection-dialog" footer={<>
+        }} titleAccessory={notice && <MysqlNotice {...notice} />} className="mysql-dialog mysql-connection-dialog" footer={<>
             <JuButton variant="outline" disabled={work.committing} onClick={() => {
                 if (work.busy) work.cancel();
                 else { probe.cancel(); setEditing(null); }

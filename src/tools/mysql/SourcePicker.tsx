@@ -4,7 +4,7 @@ import { filterListRows, JuIconButton, JuInput, JuList, JuListPanel, JuListToolb
 import type { MysqlProfile } from "../../sdk/mysql";
 import { emptyLive, listObjects, listSchemas, type LiveChoice, type Selection } from "./capture";
 import { labelKind, objectKey, type Identity } from "./model";
-import type { SchemaWork } from "./work";
+import type { MysqlWork } from "./work";
 
 export function ObjectsPicker({ objects, selected, onChange, disabled, accessory, placeholder }: {
     objects: Identity[]; selected: Selection; onChange: (selection: Selection) => void; disabled: boolean;
@@ -47,7 +47,7 @@ export function ObjectsPicker({ objects, selected, onChange, disabled, accessory
 }
 
 export function LivePicker({ profiles, choice, onChange, work }: {
-    profiles: MysqlProfile[]; choice: LiveChoice; onChange: (choice: LiveChoice) => void; work: SchemaWork;
+    profiles: MysqlProfile[]; choice: LiveChoice; onChange: (choice: LiveChoice) => void; work: MysqlWork;
 }) {
     const profile = profiles.find(row => row.config.id === choice.profile);
     function load(id: string, schema?: string, refresh = false) {

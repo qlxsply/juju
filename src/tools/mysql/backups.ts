@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Selection } from "./capture";
 import { objectKey, type Identity, type ObjectDefinition, type Snapshot } from "./model";
+import manifest from "./manifest.json";
 
-const tool = "mysqlschema";
+const tool = manifest.id;
 const folderMarker = "folder.json";
 const backupMarker = "backup.json";
 type Document = { name: string; text: string };

@@ -2,7 +2,7 @@
 
 juju 是一个面向 Windows 的开源桌面工具箱。它提供一个可用键盘操作的启动器，把常用工具集中在独立窗口中；数据保存在本机，方便查看和备份。
 
-> **项目状态：**当前已提供 JSON 格式化和 ToTo 日程的主要功能。EchoHttp、Kairos、MySQL Schema 是占位入口；设计系统工作台用于展示界面组件。应用内更新和安装器发布流程已接入，但尚未完成真实 Release 及跨版本 Windows 桌面验收；请以实际 Release 中提供的文件为准。
+> **项目状态：**当前已提供 JSON 格式化、ToTo 日程和 MySQL 的主要功能。EchoHttp、Kairos 是占位入口；设计系统工作台用于展示界面组件。应用内更新和安装器发布流程已接入，但尚未完成真实 Release 及跨版本 Windows 桌面验收；请以实际 Release 中提供的文件为准。
 
 ## 一、使用 juju
 
@@ -13,7 +13,8 @@ juju 是一个面向 Windows 的开源桌面工具箱。它提供一个可用键
 | [JSON 格式化](docs/json/README.md) | 本地 JSON 文件管理、编辑、格式化和文本对比 | 支持自动保存、外部修改冲突提示、导入与复制 |
 | [ToTo 日程](docs/toto/README.md) | 记录事项、安排提醒和查看历史 | 支持快速新增、事项提醒、每日盘点与复盘 |
 | 设计系统工作台 | 查看 juju 的界面组件 | 面向设计和开发参考 |
-| EchoHttp、Kairos、MySQL Schema | 预留工具入口 | 当前为占位页面，不代表已有对应业务功能 |
+| [MySQL](docs/mysql-design.md) | 连接管理、结构备份与结构对比 | 支持预览、复制和导出 SQL |
+| EchoHttp、Kairos | 预留工具入口 | 当前为占位页面，不代表已有对应业务功能 |
 
 启动器支持鼠标、方向键和工具单键；可在设置中调整工具顺序、启用状态、外观和快捷键。关闭启动器后后台托盘仍会运行；窗口销毁或隐藏由“关闭窗口时释放内存”设置控制。需要彻底退出时，从系统托盘选择退出。
 
@@ -232,7 +233,7 @@ Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 
 
 界面通过 `src/sdk/ui.ts` 调用宿主；后台通过 `src/sdk/background.ts` 使用工具目录、一次性及周期调度、外部文件监听、时间和窗口等能力。后台按序处理事件，可等待异步文件读取或数据库请求；窗口操作通过后续结果事件确认。窗口通过当前实例的 `readWindowData` 读取参数，复用时可监听 `app:builtin-window-data-changed` 后重读。有未保存内容的窗口应注册 `toolCloseCoordinator`，并验证普通关闭、停用和退出路径。构建 Rust 前先执行 `pnpm install`，Cargo 构建脚本会校验声明并打包后台。
 
-MySQL Schema、EchoHttp 和 Kairos 目前提供独立的占位界面。通用 MySQL SDK 支持共享连接、状态订阅和参数化查询；配置放在业务根目录的 `connections/`，密码保存在当前 Windows 用户的凭据管理器中，复制业务目录后需在新机器重新配置凭据。数据库写入失败或超时时，工具须先确认写入结果再决定是否重试。
+[MySQL 工具](src/tools/mysql/manifest.json) 使用 `mysql` 作为工具 ID，连接信息和证书分别托管在工具目录的 `connections.csv` 和 `certificates/` 中。通用 MySQL SDK 支持共享连接、状态订阅和参数化查询；配置放在业务根目录的 `connections/`，密码保存在当前 Windows 用户的凭据管理器中，复制业务目录后需在新机器重新配置凭据。数据库写入失败或超时时，工具须先确认写入结果再决定是否重试。
 
 工具显示顺序和启用状态有持久化配置；不要改动既有工具 ID 或直接覆盖用户数据。与发布、签名和更新有关的待实施设计见 [Windows 安装、发布与更新方案](docs/windows-release-update-plan.md)。
 

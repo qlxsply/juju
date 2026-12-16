@@ -13,11 +13,11 @@ import { ComparePane } from "./ComparePane";
 import { ConnectionsPane } from "./ConnectionsPane";
 import { loadCatalog, type BackupCatalog } from "./backups";
 import { formatConnections, parseConnections } from "./connections";
-import { SchemaNotice } from "./SchemaNotice";
-import { useSchemaWork } from "./work";
+import { MysqlNotice } from "./MysqlNotice";
+import { useMysqlWork } from "./work";
 import manifest from "./manifest.json";
 import icon from "./icon.svg";
-import "./mysqlschema.css";
+import "./mysql.css";
 
 const files = toolClient(manifest.id);
 const connectionFile = "connections.csv";
@@ -26,7 +26,7 @@ const pages = [
 ];
 const edges = ["North", "South", "East", "West", "NorthEast", "NorthWest", "SouthEast", "SouthWest"] as const;
 
-export default function MysqlSchemaWindow() {
+export default function MysqlWindow() {
     const [active, setActive] = useState("connections");
     const [profiles, setProfiles] = useState<MysqlProfile[]>([]);
     const [csvRevision, setCsvRevision] = useState<string | null>();
@@ -34,7 +34,7 @@ export default function MysqlSchemaWindow() {
     const [catalog, setCatalog] = useState<BackupCatalog>();
     const [catalogError, setCatalogError] = useState("");
     const [maximized, setMaximized] = useState(false);
-    const work = useSchemaWork();
+    const work = useMysqlWork();
     const { run, setError } = work;
     const drag = useWindowDrag();
     const readConnections = useCallback(async (signal: AbortSignal) => {
@@ -107,7 +107,7 @@ export default function MysqlSchemaWindow() {
                 <JuIconButton label={maximized ? "还原" : "最大化"} disabled={!isTauri()} onClick={() => windowAction(toggleMaximized)}>
                     {maximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                 </JuIconButton>
-                <JuIconButton label="关闭 MySQL Schema" disabled={!isTauri()} onClick={() => windowAction(closeCurrentToolWindow)}><X size={17} /></JuIconButton>
+                <JuIconButton label={`关闭 ${manifest.title}`} disabled={!isTauri()} onClick={() => windowAction(closeCurrentToolWindow)}><X size={17} /></JuIconButton>
             </div>
         </header>
         {isTauri() && !maximized && edges.map(edge => <div key={edge} aria-hidden="true" className={`mysql-resize mysql-resize-${edge.toLowerCase()}`}
@@ -116,14 +116,14 @@ export default function MysqlSchemaWindow() {
                 event.preventDefault();
                 windowAction(() => getCurrentWindow().startResizeDragging(edge));
             }} />)}
-        {!isTauri() ? <JuEmptyState title="请在 JuJu 桌面应用中使用 MySQL Schema" /> : <>
+        {!isTauri() ? <JuEmptyState title={`请在 JuJu 桌面应用中使用 ${manifest.title}`} /> : <>
             <main className={active === "connections" ? "mysql-connections-main" : undefined}>
                 {active === "connections" && <>
-                    {connectionError && <div className="mysql-actions"><SchemaNotice text={connectionError} level="error" />
+                    {connectionError && <div className="mysql-actions"><MysqlNotice text={connectionError} level="error" />
                         <JuButton size="compact" variant="ghost" disabled={work.busy}
                             onClick={() => void run("重新读取连接文档", ({ signal }) => readConnections(signal))}>重新读取连接文档</JuButton>
                     </div>}
-                    {!connectionError && work.error && <SchemaNotice text={work.error} level="error" />}
+                    {!connectionError && work.error && <MysqlNotice text={work.error} level="error" />}
                     <ConnectionsPane profiles={profiles} onChange={saveConnections} canSave={csvRevision !== undefined} work={work} />
                 </>}
                 {active === "backup" && <>
@@ -131,7 +131,7 @@ export default function MysqlSchemaWindow() {
                         ? <BackupPane key={catalog.root} catalog={catalog} profiles={profiles} refresh={refresh} work={work} />
                         : <JuEmptyState title={catalogError ? "无法读取备份目录" : "还没有可用的备份目录"}
                             action={catalogError ? <>
-                                <SchemaNotice text={catalogError} level="error" />
+                                <MysqlNotice text={catalogError} level="error" />
                                 <JuButton variant="outline" disabled={work.busy}
                                     onClick={() => void run("读取备份目录", ({ signal }) => refresh(signal))}>重试</JuButton>
                             </> : undefined} />}

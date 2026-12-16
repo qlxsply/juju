@@ -22,8 +22,8 @@
   **预期：**启动器正常出现；关闭后进程和托盘仍在，托盘能重新打开启动器；不出现就绪超时或 WebView 接收消息失败的连锁错误。
 
 - [x] **JU-002 六个入口**  
-  **操作：**依次从启动器打开 JSON、ToTo、MySQL Schema、EchoHttp、Kairos 和设计系统工作台，关闭后再打开。  
-  **预期：**六个入口均可打开并重开；JSON、ToTo、MySQL Schema 和设计系统显示实际界面，EchoHttp 与 Kairos 显示占位界面。MySQL Schema 的三页验收见 [开发与验收计划](mysql-schema-development-plan.md#2-验收用例)；本项原勾选来自该工具仍为占位入口时的记录。
+  **操作：**依次从启动器打开 JSON、ToTo、MySQL、EchoHttp、Kairos 和设计系统工作台，关闭后再打开。\
+  **预期：**六个入口均可打开并重开；JSON、ToTo、MySQL 和设计系统显示实际界面，EchoHttp 与 Kairos 显示占位界面。MySQL 的三页验收见 [开发与验收计划](mysql-development-plan.md#2-验收用例)；本项原勾选来自该工具仍为占位入口时的记录。
 
 - [x] **JU-003 工具顺序**  
   **操作：**在设置中调整工具顺序，关闭启动器并重新打开，再重启应用。  
@@ -285,7 +285,7 @@
   **操作：**使用隔离磁盘或可控故障注入，分别测试文档写入、重命名/删除中断及并发关闭。  
   **预期：**错误明确报告，不静默覆盖或丢失其他数据；中断的文件移动按磁盘状态恢复；关闭检查可取消。
 
-## MySQL Schema 结构备份界面
+## MySQL 结构备份界面
 
 - [ ] **JU-064 备份树和节点操作**\
   **操作：**在测试目录使用标题加号、空白区右键新增环境，折叠环境后新增版本，再用版本菜单备份。选中一个节点，右键编辑另一节点。\
@@ -314,7 +314,7 @@
 | 编号 | 核查入口与结果 |
 | --- | --- |
 | JU-001 | [`lib.rs`](../src-tauri/src/lib.rs) 托盘入口、展示排他和窗口就绪；就绪超时清理实例，关闭主窗口后保留进程。冷启动不再等待所有工具后台就绪。 |
-| JU-002 | [`builtins.ts`](../src/tools/builtins.ts)、六份 `manifest.json` 和 `tool_windows.rs`；没有手写工具注册表，MySQL Schema 已接入三页，剩余占位入口由各工具自身提供。 |
+| JU-002 | [`builtins.ts`](../src/tools/builtins.ts)、六份 `manifest.json` 和 `tool_windows.rs`；没有手写工具注册表，MySQL 已接入三页，剩余占位入口由各工具自身提供。 |
 | JU-003 | [`orderedTools`](../src/tools/catalog.tsx) 对保存顺序排序；`tool-order.test.mjs` 覆盖旧顺序、增量工具和去重。 |
 | JU-004 | `lib.rs` 的 `change_tool_enabled`；先查关闭许可，停后台后再提交停用，失败恢复快捷键或后台；重启前等待旧会话的未完成操作。 |
 | JU-005 | `App.tsx` 启动器键盘入口和 `SettingsPage.tsx` 的 `updateToolKey`；声明校验单字符，已停用工具不分配可触发入口。 |

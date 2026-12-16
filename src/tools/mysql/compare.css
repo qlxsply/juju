@@ -105,20 +105,43 @@
 .mysql-diff-tree .ju-tree-row[aria-level="1"] { font-weight: 600; }
 .mysql-diff-tree small { font-size: var(--font-size-sm); padding-right: 6px; }
 .mysql-detail { display: flex; flex-direction: column; height: 100%; min-width: 0; }
-.mysql-detail header { padding: 12px 18px 6px 14px; }
+.mysql-detail > header { padding: 10px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .mysql-detail header > svg { color: var(--primary); flex: none; }
 .mysql-detail h2 { font-size: 18px; margin: 0; }
-.mysql-detail [data-status] { flex: none; margin-right: auto; }
-.mysql-detail-tools { padding: 0 16px 8px; border-bottom: 1px solid var(--border); }
-.mysql-detail-tools > :first-child { margin-right: auto; }
+.mysql-detail > header > [data-status] { flex: none; margin-right: auto; }
+.mysql-detail-tools { flex: none; gap: 4px; }
+.mysql-detail-tools > :first-child { margin-right: 8px; }
 .mysql-detail > .ju-scroll-area { flex: 1; }
 .mysql-detail > .ju-scroll-area > .ju-scroll-viewport > .ju-scroll-content { padding: 6px 18px 20px 14px; }
 .mysql-detail .ju-accordion { margin-bottom: 10px; }
 .mysql-detail .ju-accordion-trigger { padding-inline: 2px 8px; font-weight: 600; }
 .mysql-detail .ju-list-table :is(th, td) { padding-inline: 10px; }
-.mysql-detail td:has([data-diff="before"]) { --ju-list-row: color-mix(in srgb, var(--destructive) 8%, var(--background)); }
-.mysql-detail td:has([data-diff="after"]) { --ju-list-row: color-mix(in srgb, var(--success) 10%, var(--background)); }
-.mysql-detail [data-diff] { display: block; font-family: ui-monospace, Consolas, monospace; }
+.mysql-detail td:has([data-diff="before"]:not(.mysql-member-line)), .mysql-member-line[data-diff="before"] {
+    --ju-list-row: color-mix(in srgb, var(--destructive) 8%, var(--background));
+}
+.mysql-detail td:has([data-diff="after"]:not(.mysql-member-line)), .mysql-member-line[data-diff="after"] {
+    --ju-list-row: color-mix(in srgb, var(--success) 10%, var(--background));
+}
+.mysql-detail [data-diff] { display: block; background: var(--ju-list-row); }
+.ju-list + .mysql-members { margin-top: 8px; }
+.mysql-members tr:has([data-status="changed"]) { --member-accent: var(--warning); }
+.mysql-members tr:has([data-status="onlyA"]) { --member-accent: var(--destructive); }
+.mysql-members tr:has([data-status="onlyB"]) { --member-accent: var(--success); }
+.mysql-members tr:has([data-status]:not([data-status="same"])) td:first-child {
+    --ju-list-row: color-mix(in srgb, var(--member-accent) 12%, var(--background));
+    box-shadow: inset 3px 0 var(--member-accent);
+    font-weight: 600;
+}
+.mysql-members .ju-list-table :is(th, td):nth-child(-n+2) { position: sticky; left: 0; }
+.mysql-members .ju-list-table :is(th, td):nth-child(2) { left: 164px; border-right: 1px solid var(--border); }
+.mysql-members .ju-list-table th:nth-child(-n+2) { z-index: 4; }
+.mysql-members .ju-list-table td:nth-child(-n+2) { z-index: 2; }
+.mysql-members .ju-list-table td:not(:first-child) { padding-inline: 0; }
+.mysql-members .ju-list-cell-content { max-height: none; }
+.mysql-member-line { display: block; padding-inline: 10px; height: 31px; line-height: 31px; }
+.mysql-member-line + .mysql-member-line { border-top: 1px dashed var(--ju-list-row-border); }
+.mysql-member-line[data-status] { font-weight: 600; font-size: var(--font-size-sm); }
+.mysql-member-line[data-status="changed"] { color: var(--primary); }
 .mysql-query { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .mysql-query pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--surface); padding: 10px; }
 .mysql-plan-step { border-top: 1px solid var(--border); padding: 9px 0; flex-wrap: wrap; overflow-wrap: anywhere; }

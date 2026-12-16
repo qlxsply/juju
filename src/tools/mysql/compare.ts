@@ -182,6 +182,6 @@ export function renderPlan(comparison: Comparison, selected: Set<string>, schema
         }
     }
     const omitted = comparison.steps.length - executable;
-    const title = commented(`MySQL Schema：A → B，执行库：${schema}\n${sources}${omitted ? `\n${omitted} 个步骤未纳入。` : ""}`);
+    const title = commented(`MySQL：A → B，执行库：${schema}\n${sources}${omitted ? `\n${omitted} 个步骤未纳入。` : ""}`);
     return { text: [title, `USE ${ident(schema)};`, ...statements].join("\n\n") + "\n", executable, omitted };
 }

@@ -7,7 +7,7 @@ export interface Work {
     committing: () => void;
 }
 
-export function useSchemaWork() {
+export function useMysqlWork() {
     const [busy, setBusy] = useState(false);
     const [committing, setCommitting] = useState(false);
     const [status, setStatus] = useState("就绪");
@@ -39,7 +39,7 @@ export function useSchemaWork() {
     const cancel = useCallback(() => {
         if (!active.current?.committing) active.current?.abort.abort();
     }, []);
-    useEffect(() => toolCloseCoordinator.register("mysqlschema-work", () => {
+    useEffect(() => toolCloseCoordinator.register("mysql-work", () => {
         if (active.current?.committing) return false;
         cancel();
         return true;
@@ -47,4 +47,4 @@ export function useSchemaWork() {
     return { run, cancel, status, error, setError, busy, committing };
 }
 
-export type SchemaWork = ReturnType<typeof useSchemaWork>;
+export type MysqlWork = ReturnType<typeof useMysqlWork>;

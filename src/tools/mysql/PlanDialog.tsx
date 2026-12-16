@@ -4,12 +4,13 @@ import { toolClient } from "../../sdk/ui";
 import { renderPlan, type Comparison } from "./compare";
 import type { Result } from "./ComparePane";
 import { useClipboardCopy } from "./useClipboardCopy";
-import type { SchemaWork } from "./work";
+import manifest from "./manifest.json";
+import type { MysqlWork } from "./work";
 
-const files = toolClient("mysqlschema");
+const files = toolClient(manifest.id);
 
 export function PlanDialog({ output, initial, work, calculate, onClose }: {
-    output: Result; initial: Comparison; work: SchemaWork;
+    output: Result; initial: Comparison; work: MysqlWork;
     calculate: (schema: string, signal: AbortSignal) => Promise<Comparison>; onClose: () => void;
 }) {
     const [schema, setSchema] = useState(output.a.schema);
@@ -34,7 +35,7 @@ export function PlanDialog({ output, initial, work, calculate, onClose }: {
                 <JuButton variant="outline" disabled={work.busy} onClick={() => setPreview(undefined)}>调整变更</JuButton>
                 <JuButton variant="outline" disabled={work.busy} onClick={() => void copyText(preview.text)}>复制 SQL</JuButton>
                 <JuButton disabled={work.busy} onClick={() => void work.run("导出 SQL", async () => {
-                    await files.exportText("mysql-schema-a-to-b.sql", "sql", preview.text);
+                    await files.exportText(`${manifest.id}-a-to-b.sql`, "sql", preview.text);
                 })}>导出 SQL</JuButton>
             </> : risks.length ? <JuConfirmDialog trigger={trigger} title="确认加入风险 SQL"
                 description={`执行库：${destination}。确认纳入：${risks.map(step => step.label).join("、")}。`}

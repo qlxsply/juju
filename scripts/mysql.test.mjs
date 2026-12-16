@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compareSnapshots, renderPlan } from "../src/tools/mysqlschema/compare.ts";
-import { formatConnections, parseConnections } from "../src/tools/mysqlschema/connections.ts";
-import { parseTable } from "../src/tools/mysqlschema/ddl.ts";
-import { columnDefinitions, foreignKeyDefinitions, indexDefinitions } from "../src/tools/mysqlschema/metadata.ts";
+import { compareSnapshots, renderPlan } from "../src/tools/mysql/compare.ts";
+import { sectionDisplay } from "../src/tools/mysql/compare-display.ts";
+import { objectProperties } from "../src/tools/mysql/structure.ts";
+import { formatConnections, parseConnections } from "../src/tools/mysql/connections.ts";
+import { parseTable } from "../src/tools/mysql/ddl.ts";
+import { columnDefinitions, foreignKeyDefinitions, indexDefinitions } from "../src/tools/mysql/metadata.ts";
 
 const server = { version: "8.0.45", caseMode: 0, sqlMode: "STRICT_TRANS_TABLES" };
 const table = (name, body, options = "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4") => ({
@@ -146,6 +148,25 @@ test("uses individual snapshot attributes even when identical SQL cannot express
     assert.deepEqual(result.differences[1].properties.map(p => [p.group, p.member, p.name]),
         [["column", "price", "类型"], ["column", "price", "默认值"]]);
     assert.equal(result.steps[0].risk, "blocked");
+});
+
+test("compact differences keep unchanged cells, single-sided fields and order without inflating counts", () => {
+    const make = names => ({ ...table("t", "`version` int"), columns: names.map(name => ({
+        name, type: "int", nullable: false, defaultValue: "1",
+    })) });
+    const a = make(["id", "version", "removed"]);
+    const b = make(["version", "id", "added"]);
+    b.columns[0].nullable = true;
+    b.columns[0].defaultValue = null;
+    const fields = objectProperties(a, b, "a", "b").filter(item => item.group === "column");
+    const { rows, total, summary } = sectionDisplay(fields, true);
+    assert.equal(total, 5);
+    assert.deepEqual(summary.map(item => item.name), ["字段顺序"]);
+    assert.deepEqual(rows.map(row => [row.name, row.status]), [["version", "changed"], ["removed", "onlyA"], ["added", "onlyB"]]);
+    assert.equal(rows[0].cells.get("类型").before, "int");
+    assert.equal(rows[0].cells.get("默认值").after, "NULL");
+    assert.equal(rows[2].cells.get("类型").after, "int");
+    assert.equal(sectionDisplay(fields, false).rows[0].status, "same");
 });
 
 test("orders shared columns independently of additions and normalizes local foreign keys", () => {

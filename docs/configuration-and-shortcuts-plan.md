@@ -224,7 +224,7 @@ export const declarations = [
 | JuJu | `src/app/config-declarations.json`：启动、外观、通知、更新、日志、窗口关闭、超时、工具顺序；全局显示和固定关闭 | `SettingsPage.tsx`、`App.tsx` 与 Rust `settings.rs` / `lib.rs`；全局、启动器、设置窗口 |
 | JSON | `src/tools/json/config-declarations.json`：最大化、自动保存、缩进；`manifest.json`：编辑、文档列表和对比动作，固定刷新、关闭和 Monaco 允许键 | `JsonToolWindow.tsx`、`settings.tsx`；编辑器、文件列表、对比模式分别判断冲突 |
 | ToTo | `src/tools/toto/config-declarations.json`：提前提醒、盘点时间和工作日；`manifest.json`：主窗口动作与固定关闭 | `TotoToolWindow.tsx`、历史和提醒窗口、`settings.tsx`；`background.ts` 读取普通配置用于提醒和盘点 |
-| MySQL Schema、EchoHttp、Kairos | 各自 `manifest.json`：启动器单键及全局入口；占位页面没有私有设置或业务快捷键 | 宿主启动器、设置与系统全局注册 |
+| MySQL、EchoHttp、Kairos | 各自 `manifest.json`：启动器单键及全局入口；占位页面没有私有设置或业务快捷键 | 宿主启动器、设置与系统全局注册 |
 | 设计系统 | `manifest.json`：工具入口；`config-declarations.json`：固定关闭 | 工作台 `ui.tsx`，主窗口 |
 | 业务数据与路径 | JSON 索引/文档、ToTo 状态、连接、节假日及日志使用原有服务；应用本机指针与派生路径不进配置文件 | `tool_documents.rs` 与工具 SDK；基础输入、焦点导航和对话框通用键盘行为由控件本身处理 |
 
@@ -261,7 +261,7 @@ export const declarations = [
 
 - [x] 迁移 JuJu 普通设置、启动器快捷键、工具顺序与启停。
 - [x] 迁移 JSON 和 ToTo 的配置读取、窗口内快捷键及后台读取；保留现有业务和用户交互。
-- [x] 接入 MySQL Schema、EchoHttp、Kairos 和设计系统的适用声明。
+- [x] 接入 MySQL、EchoHttp、Kairos 和设计系统的适用声明。
 - [x] 移除快捷键记录封装、工具私有设置解析、重复默认值以及通用文档写入中的快捷键业务耦合；删除前确认没有其他调用者。
 - [x] 接入设置页面及 `JuMessageIcon`；固定项只读、根目录派生值不写入配置。
 

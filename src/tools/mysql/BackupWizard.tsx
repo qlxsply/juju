@@ -7,8 +7,8 @@ import type { MysqlProfile } from "../../sdk/mysql";
 import { checkedName, saveBackup, type BackupDatabase, type BackupVersion } from "./backups";
 import { capture, listObjects, listSchemas } from "./capture";
 import { labelKind, objectKey, type Identity } from "./model";
-import { SchemaNotice } from "./SchemaNotice";
-import type { SchemaWork } from "./work";
+import { MysqlNotice } from "./MysqlNotice";
+import type { MysqlWork } from "./work";
 
 const pageSize = 60;
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -53,7 +53,7 @@ function ObjectSelection({ objects, keys, onChange, busy, empty }: {
 }
 
 export function BackupWizard({ version, previous, profiles, work, refresh, onClose }: {
-    version: BackupVersion; previous?: BackupDatabase; profiles: MysqlProfile[]; work: SchemaWork;
+    version: BackupVersion; previous?: BackupDatabase; profiles: MysqlProfile[]; work: MysqlWork;
     refresh: () => Promise<void>; onClose: (path?: string[]) => void;
 }) {
     const [source, setSource] = useState(() => {
@@ -152,7 +152,7 @@ export function BackupWizard({ version, previous, profiles, work, refresh, onClo
     return <JuDialog open title={previous ? "重新备份" : "新建备份"}
         className={`mysql-wizard ${selecting ? "mysql-wizard-objects" : "mysql-wizard-source"}`}
         titleAccessory={<>
-            {(error || work.error) && <SchemaNotice text={error || work.error} level="error" />}
+            {(error || work.error) && <MysqlNotice text={error || work.error} level="error" />}
             <span className="mysql-step">{selecting ? 2 : 1} / 2</span>
         </>}
         onOpenChange={open => { if (!open && !work.busy) cancel(); }}
