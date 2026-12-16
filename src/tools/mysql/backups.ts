@@ -134,11 +134,36 @@ export function saveBackup(path: string[], snapshot: Snapshot, note: string, rev
     if (!objects.length) throw new Error("至少选择一个表或视图。");
     const metadata: BackupMetadata = {
         ...scope, name: path.at(-1)!, note,
-        objects: objects.map(({ name, kind }) => ({ name, kind, file: `${kind}-${crypto.randomUUID()}.json` })),
+        objects: objects.map(({ name, kind, comment }) => ({ name, kind, comment: kind === "table" ? comment ?? "" : "",
+            file: `${kind}-${crypto.randomUUID()}.json` })),
     };
     const files = [jsonFile(backupMarker, metadata),
         ...objects.map((object, at) => jsonFile(metadata.objects[at].file, object))];
     return directory<void>({ kind: "publish", path, files, marker: backupMarker, revision });
+}
+
+// Older backup indexes only contain names. Read missing comments lazily, scoped
+// to this catalog revision, without rewriting the archived documents.
+const inventories = new WeakMap<BackupDatabase, Identity[]>();
+export async function backupInventory(database: BackupDatabase, signal: AbortSignal) {
+    const cached = inventories.get(database);
+    if (cached) return cached;
+    const objects = database.objects.map(item => ({ ...item, comment: item.kind === "table" && typeof item.comment === "string" ? item.comment : "" }));
+    const missing = objects.filter((item, i) => item.kind === "table" && database.objects[i].comment === undefined);
+    for (let start = 0; start < missing.length; start += 64) {
+        signal.throwIfAborted();
+        const batch = missing.slice(start, start + 64);
+        const [meta, ...files] = await readFiles(database.path, [backupMarker, ...batch.map(item => item.file)]);
+        signal.throwIfAborted();
+        if (meta.revision !== database.revision) throw new Error("备份已变化，请刷新目录后重新选择。");
+        batch.forEach((item, i) => {
+            const data = jsonObject(files[i], `${database.path.join("/")}/${item.name}`);
+            if (data.name !== item.name || data.kind !== item.kind) throw new Error(`无法读取备份对象「${item.name}」。`);
+            if (typeof data.comment === "string") item.comment = data.comment;
+        });
+    }
+    inventories.set(database, objects);
+    return objects;
 }
 
 export async function backupSnapshot(database: BackupDatabase, selection: Selection, signal: AbortSignal): Promise<Snapshot> {

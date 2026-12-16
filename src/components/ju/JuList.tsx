@@ -1,4 +1,4 @@
-import type { CSSProperties, KeyboardEvent, KeyboardEventHandler, MouseEvent, ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type KeyboardEventHandler, type MouseEvent, type ReactNode } from "react";
 import { JuScrollArea } from "./JuScrollArea";
 import { JuCheckbox } from "./JuCheckbox";
 import "./JuList.css";
@@ -9,6 +9,8 @@ export interface JuListColumn<T> {
     title: string;
     width?: number;
     minWidth?: number;
+    /** Relative share of extra viewport width for flexible columns. */
+    grow?: number;
     align?: "left" | "center" | "right";
     fixed?: "right";
     field?: keyof T;
@@ -27,6 +29,8 @@ interface JuListProps<T> {
     maxHeight?: number | string;
     maxWidth?: number | string;
     rowHeight?: number;
+    /** Fixed-height rows only. Keep rows stable between selection updates. */
+    virtual?: boolean;
     headerHeight?: number;
     selectedKey?: string | number | null;
     selection?: {
@@ -50,7 +54,7 @@ interface JuListProps<T> {
 export function JuList<T>({
     label, rows, rowKey, columns, emptyMessage = "暂无数据", appearance = "striped", rowTone, rowColors,
     maxHeight, maxWidth, rowHeight = 42, headerHeight = 36, selectedKey, onViewportKeyDown,
-    rowNavigation, onRowClick, onRowDoubleClick, selection,
+    rowNavigation, onRowClick, onRowDoubleClick, selection, virtual,
 }: JuListProps<T>) {
     const sizes = columns.map(column => Math.max(column.width ?? 0, column.minWidth ?? 0) || (column.fixed ? 160 : 80));
     const selectionWidth = selection ? 46 : 0;
@@ -70,17 +74,43 @@ export function JuList<T>({
     const flexible = columns.map((column, index) => !column.fixed && column.width === undefined ? index : -1).filter(index => index !== -1);
     const fixed = columns.at(-1)?.fixed === "right";
     if (!flexible.length && columns.length > 1) flexible.push(0);
+    const weight = flexible.reduce((total, index) => total + (columns[index].grow ?? 1), 0);
+    const table = useRef<HTMLTableElement>(null);
+    const [range, setRange] = useState({ start: 0, end: 40 });
+    const windowed = virtual && rows.length > 100;
+    useLayoutEffect(() => {
+        if (!virtual) return;
+        const view = table.current!.closest<HTMLElement>(".ju-scroll-viewport")!;
+        view.scrollTop = 0;
+        if (!windowed) return;
+        const sync = () => {
+            if (!view.clientHeight) return;
+            // A leading spacer counts as one row for the striped appearance.
+            const start = Math.max(0, 2 * Math.floor(view.scrollTop / (2 * rowHeight)) - 9);
+            const end = Math.ceil((view.scrollTop + view.clientHeight) / rowHeight) + 8;
+            setRange(old => old.start === start && old.end === end ? old : { start, end });
+        };
+        sync();
+        const observer = new ResizeObserver(sync);
+        observer.observe(view);
+        view.addEventListener("scroll", sync);
+        return () => { observer.disconnect(); view.removeEventListener("scroll", sync); };
+    }, [virtual, windowed, rowHeight, rows]);
+    const start = windowed ? range.start : 0;
+    const end = windowed ? range.end : rows.length;
+    const spacer = (size: number) => size > 0 && <tr aria-hidden="true" style={{ height: size * rowHeight }} />;
 
     return <section className="ju-list" aria-label={label} data-appearance={appearance} style={{
         maxHeight, maxWidth, "--ju-list-row-height": `${rowHeight}px`, "--ju-list-header-height": `${headerHeight}px`,
     } as CSSProperties}>
         <JuScrollArea label={`${label}滚动区域`} tabIndex={-1} onKeyDown={onViewportKeyDown}>
-            <table className="ju-list-table" style={{ width: `max(100%, ${minimum}px)` }}
+            <table ref={table} className="ju-list-table" aria-rowcount={windowed ? rows.length + 1 : undefined}
+                style={{ width: `max(100%, ${minimum}px)` }}
                 role={rowNavigation ? "grid" : undefined} aria-describedby={rowNavigation?.describedBy}>
                 <caption className="sr-only">{label}</caption>
                 <colgroup>{selection && <col style={{ width: selectionWidth }} />}{columns.map((column, index) => <col key={column.key} style={{
                     width: flexible.includes(index)
-                        ? `calc(${sizes[index]}px + max(0px, var(--ju-viewport-width, 0px) - ${minimum}px) / ${flexible.length})`
+                        ? `calc(${sizes[index]}px + max(0px, var(--ju-viewport-width, 0px) - ${minimum}px) * ${(column.grow ?? 1) / weight})`
                         : sizes[index],
                 }} />)}</colgroup>
                 <thead><tr>{selection && <th scope="col">
@@ -90,11 +120,13 @@ export function JuList<T>({
                 </th>}{columns.map((column, index) => <th key={column.key} scope="col" title={column.title}
                     className={fixed && index === columns.length - 1 ? "ju-list-fixed" : undefined}
                     style={{ textAlign: column.align }}>{column.title}</th>)}</tr></thead>
-                <tbody>{rows.map((row, rowIndex) => {
+                <tbody>{spacer(start)}{(windowed ? rows.slice(start, end) : rows).map((row, index) => {
+                    const rowIndex = start + index;
                     const key = keyOf(row);
                     const tone = appearance === "status" ? rowTone?.(row) ?? "neutral" : "neutral";
                     const background = appearance === "status" ? rowColors?.[tone] : undefined;
                     return <tr key={key} data-tone={tone} data-selected={key === selectedKey || undefined}
+                        aria-rowindex={windowed ? rowIndex + 2 : undefined}
                         aria-selected={selectedKey !== undefined ? key === selectedKey : undefined}
                         style={background ? { "--ju-list-row": background } as CSSProperties : undefined}
                         tabIndex={rowNavigation ? (key === selectedKey ? 0 : -1) : undefined}
@@ -118,7 +150,7 @@ export function JuList<T>({
                             </td>;
                         })}
                     </tr>;
-                })}{!rows.length && <tr><td colSpan={columns.length + Number(Boolean(selection))} className="ju-list-empty">
+                })}{spacer(rows.length - end)}{!rows.length && <tr><td colSpan={columns.length + Number(Boolean(selection))} className="ju-list-empty">
                     {emptyMessage}
                 </td></tr>}</tbody>
             </table>

@@ -56,6 +56,29 @@ function name(token?: Token): string {
 }
 const isName = (token?: Token) => token?.kind === "identifier" || token?.kind === "word";
 
+export function expressionColumns(expression: string, columns: Set<string>, mode: string) {
+    const lex = tokens(expression, mode);
+    return lex.filter((token, index) => isName(token) && lex[index + 1]?.raw !== "(")
+        .map(name).filter(column => columns.has(column));
+}
+
+// SHOW CREATE can omit an inherited character set. A partial ALTER may use a
+// different table default, so make the effective column attributes explicit.
+export function columnSql(sql: string, mode: string, charset?: string | null, collation?: string | null) {
+    if (!charset || !collation) return sql;
+    if (!/^\w+$/.test(charset) || !/^\w+$/.test(collation)) throw new Error("字段字符集或排序规则无效。");
+    const lex = tokens(sql, mode);
+    let end = 1;
+    if (lex[2]?.raw === "(") {
+        end = lex.findIndex(token => token.raw === ")");
+        if (end < 0) throw new Error("无法解析字段类型。");
+    }
+    let next = end + 1;
+    if (word(lex[next]) === "CHARACTER" && word(lex[next + 1]) === "SET") next += 3;
+    if (word(lex[next]) === "COLLATE") next += 2;
+    return `${sql.slice(0, lex[end].end)} CHARACTER SET ${charset} COLLATE ${collation}${sql.slice(lex[next - 1].end)}`;
+}
+
 function normalized(parts: Token[]) {
     // Preserve literal and identifier case. SHOW CREATE already normalizes keyword spelling.
     return JSON.stringify(parts.map(token => [token.kind, token.kind === "identifier" ? name(token) : token.raw]));
@@ -125,6 +148,7 @@ export function parseTable(ddl: string, mode: string) {
     const span = (parts: Token[]) => parts.length ? ddl.slice(parts[0].start, parts.at(-1)!.end) : "";
     // SHOW CREATE also includes options not exposed by the table metadata query.
     const extra = new Map<string, string>();
+    const standard = new Map<string, string>();
     for (let i = 0; i < options.length;) {
         if (word(options[i]) === "DEFAULT" && word(options[i + 1]) === "CHARSET") i++;
         const key = word(options[i]);
@@ -132,10 +156,11 @@ export function parseTable(ddl: string, mode: string) {
             extra.set("分区或其他选项", span(options.slice(i)));
             break;
         }
-        if (!["ENGINE", "CHARSET", "COLLATE", "ROW_FORMAT", "COMMENT"].includes(key)) extra.set(key, options[i + 2].raw);
+        const target = ["ENGINE", "CHARSET", "COLLATE", "ROW_FORMAT", "COMMENT"].includes(key) ? standard : extra;
+        target.set(key, options[i + 2].raw);
         i += 3;
     }
-    return { parts: result, options: [span(beforeCounter), span(afterCounter)].filter(Boolean).join(" "), fingerprint: normalized(options), extra };
+    return { parts: result, options: [span(beforeCounter), span(afterCounter)].filter(Boolean).join(" "), fingerprint: normalized(options), extra, standard };
 }
 
 export function stableDefinition(ddl: string, kind: ObjectDefinition["kind"], sqlMode: string) {

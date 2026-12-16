@@ -9,13 +9,45 @@ import type { Result } from "./ComparePane";
 import { statuses, type Difference } from "./compare";
 import { objectProperties, sections, type Property, type Section } from "./structure";
 import { sectionDisplay, type MemberRow } from "./compare-display";
+import { compareOnly, type Change, type ChangeSet } from "./changes";
+import { MysqlNotice } from "./MysqlNotice";
 
 const kinds = { database: "数据库属性", table: "表", view: "视图" };
 const icons = { database: Database, table: Table2, view: Eye };
 const groups = Object.keys(sections) as Section[];
 const changes = (row: Difference) => row.properties?.filter(item => item.before !== item.after).length ?? 0;
 
-function PropertyList({ rows, title }: { rows: Property[]; title: string }) {
+interface Selection {
+    changes: ChangeSet;
+    selected: Set<string>;
+    issues: Map<string, string>;
+    update: (keys: Set<string>) => void;
+}
+
+function picker(selection: Selection | undefined, items: Change[], label: string) {
+    if (!selection) return null;
+    if (!items.length) return <span className="mysql-change-picker">
+        <JuCheckbox ariaLabel={`选择${label}`} checked={false} disabled />
+    </span>;
+    const count = items.filter(item => selection.selected.has(item.id)).length;
+    const issue = items.find(item => selection.issues.has(item.id));
+    return <span className="mysql-change-picker">
+        <JuCheckbox ariaLabel={`选择${label}`} checked={count === items.length ? true : count ? "indeterminate" : false}
+            onCheckedChange={checked => {
+                const next = new Set(selection.selected);
+                for (const item of items) {
+                    if (checked) next.add(item.id);
+                    else next.delete(item.id);
+                }
+                selection.update(next);
+            }} />
+        {issue && <MysqlNotice level="error" text={selection.issues.get(issue.id)!} />}
+    </span>;
+}
+
+interface ListSelection { selection?: Selection; items: Change[]; title: string }
+
+function PropertyList({ rows, title, row, selection, items }: ListSelection & { rows: Property[]; row: Difference }) {
     const value = (side: "before" | "after", item: Property) => <span
         data-diff={item.before !== item.after && item[side] !== undefined ? side : undefined}>
         <JuOverflowText text={item[side] ?? "不存在"} />
@@ -23,7 +55,11 @@ function PropertyList({ rows, title }: { rows: Property[]; title: string }) {
     return <JuList label={title} rowHeight={34} headerHeight={32} appearance="status"
         rows={rows} rowKey="name"
         columns={[
-            { key: "name", title: "属性", width: 110 },
+            { key: "name", title: "属性", width: 200, render: item => <span className="mysql-change-name">
+                {picker(selection, items.filter(change => change.member === undefined && change.name === item.name), item.name)}
+                <JuOverflowText text={item.name} />
+                {compareOnly(row, item) && <JuBadge>仅对比</JuBadge>}
+            </span> },
             { key: "before", title: "A · 当前结构", minWidth: 135, render: item => value("before", item) },
             { key: "after", title: "B · 目标结构", minWidth: 135, render: item => value("after", item) },
         ]} />;
@@ -42,12 +78,19 @@ const sourceLines = {
 const widths: Record<string, number> = { 允许空值: 86, 可见: 64, 唯一: 64, 启用: 64, 字符集: 96 };
 const minimums: Record<string, number> = { 排序规则: 160, 索引列: 180, 注释: 160, 生成表达式: 130 };
 
-function MemberList({ rows, title }: { rows: MemberRow[]; title: string }) {
+function MemberList({ rows, title, selection, items }: ListSelection & { rows: MemberRow[] }) {
     const attributes = [...rows[0].cells.keys()];
+    const byName = new Map(items.map(change => [change.member, change]));
     return <div className="mysql-members">
         <JuList label={title} rowHeight={32} headerHeight={32} appearance="status" rows={rows} rowKey="name"
             columns={[
-                { key: "member", title: "名称", width: 164, render: row => <JuOverflowText text={row.name} /> },
+                { key: "member", title: "名称", width: 164, render: row => {
+                    const item = byName.get(row.name);
+                    return <span className="mysql-change-name">
+                        {item && picker(selection, [item], `${title} ${row.name}`)}
+                        <JuOverflowText text={row.name} />
+                    </span>;
+                } },
                 { key: "side", title: "来源", width: 56, align: "center", render: row =>
                     sourceLines[row.status].map(({ side, mark, title }) =>
                         <span key={side} className="mysql-member-line" data-status={row.status} title={title}>{mark}</span>) },
@@ -65,8 +108,9 @@ function MemberList({ rows, title }: { rows: MemberRow[]; title: string }) {
     </div>;
 }
 
-function Detail({ row, result }: { row: Difference; result: Result }) {
-    const [onlyChanges, setOnlyChanges] = useState(row.status !== "same");
+function Detail({ row, result, selection }: { row: Difference; result: Result; selection?: Selection }) {
+    const [changesOnly, setChangesOnly] = useState(row.status !== "same");
+    const onlyChanges = !!selection || changesOnly;
     const [closed, setClosed] = useState<Section[]>([]);
     const Icon = icons[row.kind ?? "database"];
     const find = (item: Result["a"]["objects"][number]) => item.name === row.objectName && item.kind === row.kind;
@@ -75,14 +119,15 @@ function Detail({ row, result }: { row: Difference; result: Result }) {
     const single = !left ? right : !right ? left : undefined;
     const fields = useMemo(() => {
         if (!left || !right || (row.incomplete && row.kind === "view")) return row.properties ?? [];
-        return objectProperties(left, right, result.a.schema, result.b.schema, row.incomplete ? null : undefined);
-    }, [left, right, row, result]);
+        return objectProperties(left, right, row.incomplete);
+    }, [left, right, row]);
+    const items = selection?.changes.get(row.id)?.items ?? [];
     const count = changes(row);
     return <section className="mysql-detail">
-        <header><Icon size={21} /><h2 title={row.label}>{row.objectName ?? row.label}</h2>
+        <header>{picker(selection, items, `当前${row.label}`)}<Icon size={21} /><h2 title={row.label}>{row.objectName ?? row.label}</h2>
             <span data-status={row.status}>{row.incomplete ? "需检查" : statuses[row.status]}{count ? ` · ${count} 处` : ""}</span>
             {!single && <div className="mysql-detail-tools">
-                <JuCheckbox label="仅显示差异" checked={onlyChanges} onCheckedChange={setOnlyChanges} />
+                {!selection && <JuCheckbox label="仅显示差异" checked={changesOnly} onCheckedChange={setChangesOnly} />}
                 <JuButton variant="ghost" size="compact" onClick={() => setClosed([])}>全部展开</JuButton>
                 <JuButton variant="ghost" size="compact" onClick={() => setClosed(groups)}>全部折叠</JuButton>
             </div>}
@@ -94,13 +139,15 @@ function Detail({ row, result }: { row: Difference; result: Result }) {
                 const { rows, summary, total } = sectionDisplay(fields.filter(field => field.group === group), onlyChanges);
                 if (!rows.length && !summary.length) return null;
                 const title = group === "column" && row.kind === "view" ? "输出字段" : sections[group];
+                const choices = items.filter(item => item.group === group);
                 return <JuAccordion key={group} heading={<>{title}{total > 0 && <JuBadge variant="warning">{total} 处</JuBadge>}</>}
+                    action={row.kind !== "view" && picker(selection, choices, `全部${title}`)}
                     open={!closed.includes(group)} onOpenChange={open => setClosed(open ? closed.filter(id => id !== group) : [...closed, group])}>
                     {group === "query" ? <div className="mysql-query">
                         <div>A · 当前结构<pre>{summary[0].before}</pre></div><div>B · 目标结构<pre>{summary[0].after}</pre></div>
                     </div> : <>
-                        {summary.length > 0 && <PropertyList rows={summary} title={title} />}
-                        {rows.length > 0 && <MemberList rows={rows} title={title} />}
+                        {summary.length > 0 && <PropertyList rows={summary} title={title} row={row} selection={row.kind === "view" ? undefined : selection} items={choices} />}
+                        {rows.length > 0 && <MemberList rows={rows} title={title} selection={selection} items={choices} />}
                     </>}
                 </JuAccordion>;
             })}
@@ -109,12 +156,13 @@ function Detail({ row, result }: { row: Difference; result: Result }) {
     </section>;
 }
 
-export function CompareResults({ result, filter, setFilter }: {
-    result: Result; filter: string; setFilter: (filter: string) => void;
+export function CompareResults({ result, filter, setFilter, selection }: {
+    result: Result; filter: string; setFilter: (filter: string) => void; selection?: Selection;
 }) {
     const [selected, setSelected] = useState<string>();
     const [search, setSearch] = useState("");
-    const [kind, setKind] = useState("all");
+    const [kindFilter, setKind] = useState("all");
+    const kind = selection ? "all" : kindFilter;
     const rows = result.comparison.differences;
     const visible = filterListRows(rows, search, ["label"]).filter(row =>
         filter === "all" || (filter === "different" ? row.status !== "same" : filter === row.status));
@@ -126,10 +174,11 @@ export function CompareResults({ result, filter, setFilter }: {
         if (!items.length) continue;
         ordered.push(...items);
         const Icon = icons[key];
-        nodes.push({ id: `group:${key}`, label: kinds[key], icon: null, suffix: <small>{items.length}</small>,
+        const choices = (row: Difference) => selection?.changes.get(row.id)?.items ?? [];
+        nodes.push({ id: `group:${key}`, label: kinds[key], icon: picker(selection, items.flatMap(choices), `当前列表全部${kinds[key]}`), suffix: <small>{items.length}</small>,
             onSelect: () => setSelected(items[0].id),
             children: items.map(row => ({
-                id: row.id, label: row.objectName ?? "默认属性", icon: <Icon />,
+                id: row.id, label: row.objectName ?? "默认属性", icon: <>{picker(selection, choices(row), row.label)}<Icon /></>,
                 suffix: <small data-status={row.status} title={statuses[row.status]}>
                     {row.incomplete ? "需检查" : row.status === "changed" ? changes(row) || "需检查" : statuses[row.status]}
                 </small>,
@@ -141,11 +190,11 @@ export function CompareResults({ result, filter, setFilter }: {
         <div className="mysql-filters">
             <JuInput label="搜索对象" labelHidden type="search" placeholder="搜索表或视图" value={search}
                 onChange={event => setSearch(event.currentTarget.value)} />
-            <JuSelect ariaLabel="状态" value={filter} options={[
+            <JuSelect ariaLabel="状态" disabled={!!selection} value={filter} options={[
                 { value: "different", label: "仅差异" }, { value: "all", label: "全部状态" },
                 ...Object.entries(statuses).map(([value, label]) => ({ value, label })),
             ]} onValueChange={setFilter} />
-            <JuSelect ariaLabel="对象类型" value={kind} options={[
+            <JuSelect ariaLabel="对象类型" disabled={!!selection} value={kind} options={[
                 { value: "all", label: "全部类型" }, ...Object.entries(kinds).map(([value, label]) => ({ value, label })),
             ]} onValueChange={setKind} />
         </div>
@@ -154,7 +203,9 @@ export function CompareResults({ result, filter, setFilter }: {
         </JuScrollArea>
     </aside>;
     return <JuSplitter label="对比对象宽度" initial={260} min={210} minSecond={455} first={sidebar}
-        second={current ? <Detail key={current.id} row={current} result={result} />
+        second={current ? <Detail key={`${current.id}:${Boolean(selection)}`} row={current} result={result} selection={selection} />
             : <JuEmptyState title={rows.every(row => row.status === "same") ? "所选范围内结构一致" : "当前筛选范围没有匹配对象"}
-                action={<JuButton variant="outline" onClick={() => { setSearch(""); setFilter("all"); setKind("all"); }}>查看全部对象</JuButton>} />} />;
+                action={selection
+                    ? <JuButton variant="outline" onClick={() => setSearch("")}>清空搜索</JuButton>
+                    : <JuButton variant="outline" onClick={() => { setSearch(""); setFilter("all"); setKind("all"); }}>查看全部对象</JuButton>} />} />;
 }

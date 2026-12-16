@@ -5,29 +5,48 @@
     font-size: var(--font-size-md);
     overflow: hidden;
 }
+.mysql-compare[data-expanded="true"] { grid-template-rows: minmax(0, 1fr) auto; }
+.mysql-compare[data-expanded="true"] > :is(.ju-splitter, .ju-empty-state) { display: none; }
 .mysql-settings {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
     margin: 10px 16px 0;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     background: var(--surface);
 }
-.mysql-settings .ju-accordion-trigger {
+.mysql-source-heading {
+    position: relative;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 56px;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
     padding: 8px 14px;
 }
-.mysql-settings .ju-accordion-trigger > svg { position: absolute; right: 12px; }
-.mysql-settings .ju-accordion-heading > .ju-icon-button {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
+.mysql-source-heading > .ju-icon-button {
     border: 1px solid var(--border);
     background: var(--background);
 }
-.mysql-settings .ju-accordion-heading > .ju-icon-button:hover { color: var(--primary); background: var(--selection); }
-.mysql-summary, .mysql-summary-text > span, .mysql-compare-bar, .mysql-object-choice,
-.mysql-detail header, .mysql-detail-tools, .mysql-plan-step { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mysql-source-toggle, .mysql-path button {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    border: none;
+    border-radius: var(--radius-control);
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    padding: 3px 4px;
+    cursor: pointer;
+}
+.mysql-source-toggle { position: absolute; right: 8px; color: var(--muted-foreground); }
+.mysql-source-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.mysql-source-heading button:is(:hover, :focus-visible, [data-state="open"]) { color: var(--primary); background: var(--selection); }
+.mysql-source-heading button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.mysql-summary, .mysql-path, .mysql-compare-bar, .mysql-object-choice,
+.mysql-detail header, .mysql-detail-tools, .mysql-change-name, .mysql-change-picker, .mysql-destination { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mysql-summary:last-of-type { padding-right: 24px; }
 .mysql-summary strong {
     flex: none;
@@ -39,44 +58,40 @@
     background: var(--selection);
     color: var(--primary);
 }
-.mysql-summary-text { min-width: 0; display: grid; gap: 3px; font-weight: normal; }
-.mysql-summary-text > span { white-space: nowrap; gap: 6px; }
+.mysql-summary-text { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); font-weight: normal; }
+.mysql-path { position: relative; gap: 2px; white-space: nowrap; margin-left: -4px; padding-right: 20px; }
+.mysql-path > span { color: var(--muted-foreground); }
+.mysql-path button { flex-shrink: 2; }
+.mysql-path button:first-child { flex: none; }
+.mysql-path button:last-of-type { flex-shrink: 1; font-weight: 600; }
+.mysql-path button[data-prompt] { color: var(--primary); font-weight: normal; gap: 3px; }
+.mysql-path svg { flex: none; }
+.mysql-source-loading { position: absolute; right: 0; opacity: 0; animation: mysql-read 900ms linear 200ms infinite; }
+@keyframes mysql-read { from { opacity: 1; } to { opacity: 1; transform: rotate(360deg); } }
+.ju-select-content.mysql-path-menu { width: min(310px, 90vw); gap: 4px; font-size: var(--font-size-md); }
+.mysql-path-menu .ju-field-heading { position: absolute; }
+.mysql-path-menu .ju-select-item { justify-content: space-between; overflow-wrap: anywhere; gap: 6px; }
+.mysql-path-menu .ju-select-item svg { flex: none; }
 .mysql-summary-text .ju-badge { flex: none; }
-.mysql-summary-text > span > span:not(.ju-badge), .mysql-summary-text b, .mysql-detail h2 {
+.mysql-path button span, .mysql-summary-text small > span:first-child, .mysql-detail h2 {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
-.mysql-summary-text > span > span:not(.ju-badge) { color: var(--muted-foreground); flex-shrink: 2; }
-.mysql-summary-text small, .mysql-plan-step small { color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.mysql-sources {
+.mysql-summary-text small { display: flex; align-items: center; gap: 8px; white-space: nowrap; height: 20px; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.mysql-sources:not([hidden]) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
     border-top: 1px solid var(--border);
     background: var(--background);
-    max-height: calc(100vh - 178px);
-    overflow: auto;
+    min-height: 0;
 }
-.mysql-source {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto 1fr;
-    padding: 10px 12px;
-    gap: 8px;
-    min-width: 0;
-}
-.mysql-source + .mysql-source { border-left: 1px solid var(--border); }
-.mysql-source .mysql-picker { display: contents; }
-.mysql-source .mysql-fields { flex-wrap: nowrap; }
-.mysql-source .mysql-fields > .ju-field { min-width: 0; flex: 1 1 0; }
-.mysql-source .ju-select-trigger > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mysql-object-picker { min-width: 0; display: grid; grid-template: 32px auto 1fr / minmax(0, 1fr); gap: 5px; }
-.mysql-object-picker .mysql-selection-count { min-height: 0; }
-.mysql-object-picker .ju-list-panel { height: clamp(185px, calc(100vh - 425px), 310px); }
+.mysql-object-picker { display: flex; min-width: 0; min-height: 0; padding: 10px 12px; }
+.mysql-object-picker + .mysql-object-picker { border-left: 1px solid var(--border); }
 .mysql-object-picker .ju-list { flex: 1; }
 .mysql-object-picker .ju-list-toolbar { padding: 8px; }
 .mysql-object-picker tbody tr { cursor: pointer; }
-.mysql-object-picker .ju-pagination { justify-content: center; margin: 0; padding: 0; }
 .mysql-object-choice svg { flex: none; color: var(--primary); }
 .mysql-compare-bar {
     min-height: 52px;
@@ -98,24 +113,23 @@
     align-content: center;
     overflow: auto;
 }
-.mysql-compare:has(.mysql-sources) > .ju-empty-state { display: none; }
 .mysql-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px; }
 .mysql-filters > :first-child { grid-column: 1 / -1; }
 .mysql-filters .ju-field-heading { position: absolute; }
 .mysql-diff-tree .ju-tree-row[aria-level="1"] { font-weight: 600; }
 .mysql-diff-tree small { font-size: var(--font-size-sm); padding-right: 6px; }
-.mysql-detail { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.mysql-detail { --cell-inset: 10px; display: flex; flex-direction: column; height: 100%; min-width: 0; }
 .mysql-detail > header { padding: 10px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .mysql-detail header > svg { color: var(--primary); flex: none; }
 .mysql-detail h2 { font-size: 18px; margin: 0; }
 .mysql-detail > header > [data-status] { flex: none; margin-right: auto; }
 .mysql-detail-tools { flex: none; gap: 4px; }
-.mysql-detail-tools > :first-child { margin-right: 8px; }
+.mysql-detail-tools > .ju-choice-row { margin-right: 8px; }
 .mysql-detail > .ju-scroll-area { flex: 1; }
 .mysql-detail > .ju-scroll-area > .ju-scroll-viewport > .ju-scroll-content { padding: 6px 18px 20px 14px; }
 .mysql-detail .ju-accordion { margin-bottom: 10px; }
 .mysql-detail .ju-accordion-trigger { padding-inline: 2px 8px; font-weight: 600; }
-.mysql-detail .ju-list-table :is(th, td) { padding-inline: 10px; }
+.mysql-detail .ju-list-table :is(th, td) { padding-inline: var(--cell-inset); }
 .mysql-detail td:has([data-diff="before"]:not(.mysql-member-line)), .mysql-member-line[data-diff="before"] {
     --ju-list-row: color-mix(in srgb, var(--destructive) 8%, var(--background));
 }
@@ -139,23 +153,29 @@
 .mysql-members .ju-list-table td:not(:first-child) { padding-inline: 0; }
 .mysql-members .ju-list-cell-content { max-height: none; }
 .mysql-member-line { display: block; padding-inline: 10px; height: 31px; line-height: 31px; }
-.mysql-member-line + .mysql-member-line { border-top: 1px dashed var(--ju-list-row-border); }
+.mysql-member-line + .mysql-member-line {
+    border-top: 1px dashed var(--ju-list-row-border);
+    line-height: 30px;
+}
 .mysql-member-line[data-status] { font-weight: 600; font-size: var(--font-size-sm); }
 .mysql-member-line[data-status="changed"] { color: var(--primary); }
 .mysql-query { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .mysql-query pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--surface); padding: 10px; }
-.mysql-plan-step { border-top: 1px solid var(--border); padding: 9px 0; flex-wrap: wrap; overflow-wrap: anywhere; }
-.mysql-plan-step small { width: 100%; padding-left: 24px; }
+.mysql-destination { white-space: nowrap; width: min(30vw, 300px); }
+.mysql-change-count { margin-inline-end: auto; font-variant-numeric: tabular-nums; }
+.mysql-compare-bar:has(.mysql-destination) > .ju-button-primary:last-child { margin-left: 0; }
+.mysql-change-picker, .mysql-change-name .ju-badge { flex: none; }
+.mysql-change-picker { gap: 4px; }
+/* Match the first cell's padding and the list's 1px border. */
+.mysql-detail > header > .mysql-change-picker,
+.mysql-detail .ju-accordion-heading > .mysql-change-picker { margin-inline-start: calc(var(--cell-inset) + 1px); }
+.mysql-detail .ju-accordion-heading > .mysql-change-picker { order: -1; margin-inline-end: 8px; }
+.mysql-diff-tree .ju-checkbox svg { width: 13px; height: 13px; }
+.mysql-destination .ju-field-heading { position: absolute; }
 @media (max-width: 840px) {
     .mysql-settings { margin-inline: 8px; }
-    .mysql-source { padding-inline: 6px; }
+    .mysql-object-picker { padding-inline: 6px; }
     .mysql-compare-bar { gap: 3px; padding-inline: 8px; }
     .mysql-compare-bar [data-status] { padding-inline: 5px; }
     .mysql-filters { padding-inline: 6px; }
-}
-@media (max-height: 600px) {
-    .mysql-source { padding-block: 5px; gap: 4px; }
-    .mysql-object-picker { gap: 2px; }
-    .mysql-object-picker .ju-list-panel { height: clamp(132px, calc(100vh - 385px), 215px); }
-    .mysql-sources { scrollbar-width: thin; }
 }

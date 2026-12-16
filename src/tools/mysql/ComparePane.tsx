@@ -1,106 +1,22 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Play, RefreshCw, Square } from "lucide-react";
-import { JuAccordion, JuBadge, JuButton, JuEmptyState, JuIconButton, JuSelect } from "../../components/ju";
-import type { MysqlProfile } from "../../sdk/mysql";
-import { backupSnapshot, type BackupCatalog } from "./backups";
-import { capture, emptyLive, type LiveChoice, type Selection } from "./capture";
-import { statuses, type CompareOptions, type Comparison } from "./compare";
+import { useMemo, useRef, useState } from "react";
+import { ArrowLeftRight, ChevronDown, Play, Square } from "lucide-react";
+import { JuButton, JuEmptyState, JuIconButton, JuInput } from "../../components/ju";
+import { statuses, type Comparison } from "./compare";
+import { changeSet, selectedGroups, validateChanges } from "./changes";
+import { generateDdl } from "./generate-ddl";
 import { CompareResults } from "./CompareResults";
 import { PlanDialog } from "./PlanDialog";
-import { objectKey, type Snapshot } from "./model";
-import { LivePicker, ObjectsPicker } from "./SourcePicker";
+import type { Snapshot } from "./model";
+import { ObjectsPicker } from "./SourcePicker";
+import { SourceBreadcrumb, type MenuLevel } from "./SourceBreadcrumb";
+import { useCompareSource, type CompareSource, type Side, type Sources } from "./useCompareSource";
 import { MysqlNotice } from "./MysqlNotice";
-import type { MysqlWork, Work } from "./work";
+import type { MysqlWork } from "./work";
 import "./compare.css";
 
-type Source = {
-    kind: "backup"; env: string; version: string; database: string; selected: Selection;
-} | { kind: "live"; choice: LiveChoice };
-interface Context {
-    catalog?: BackupCatalog; catalogError: string; profiles: MysqlProfile[]; work: MysqlWork;
-}
 export interface Result { comparison: Comparison; a: Snapshot; b: Snapshot }
-const backup = (): Source => ({ kind: "backup", env: "", version: "", database: "", selected: [] });
-const live = (): Source => ({ kind: "live", choice: emptyLive() });
 
-function tree(catalog: BackupCatalog | undefined, source: Extract<Source, { kind: "backup" }>) {
-    const env = catalog?.environments.find(node => node.name === source.env);
-    const version = env?.versions.find(node => node.name === source.version);
-    return { env, version, database: version?.databases.find(node => node.name === source.database) };
-}
-
-function sourceInfo(source: Source, { catalog, profiles }: Context) {
-    const data = source.kind === "backup" ? tree(catalog, source).database : source.choice;
-    const profile = source.kind === "live" && profiles.find(p => p.config.id === source.choice.profile);
-    const path = source.kind === "backup" ? [source.env, source.version] : [profile && profile.name];
-    const name = source.kind === "backup" ? source.database : source.choice.schema;
-    const selected = source.kind === "backup" ? source.selected : source.choice.selected;
-    const keys = selected === "all" ? null : new Set(selected);
-    const objects = data?.objects?.filter(item => !keys || keys.has(objectKey(item))) ?? [];
-    const tables = objects.filter(item => item.kind === "table").length;
-    return { path: path.filter(Boolean).join(" / "), name, tables, views: objects.length - tables,
-        count: objects.length, ready: Boolean(data?.objects && name && (source.kind === "backup" || profile)) };
-}
-
-function Summary({ side, info, source }: { side: "A" | "B"; info: ReturnType<typeof sourceInfo>; source: Source }) {
-    const prompt = side === "A" ? "选择当前结构" : "选择目标结构";
-    return <span className="mysql-summary">
-        <strong>{side}</strong>
-        <span className="mysql-summary-text">
-            <span><JuBadge>{source.kind === "backup" ? "备份" : "实时"}</JuBadge>
-                {info.path && <span title={info.path}>{info.path} / </span>}
-                <b title={info.name}>{info.name || prompt}</b>
-            </span>
-            <small>{info.ready ? `${info.tables} 张表 · ${info.views} 张视图` : "选择备份或实时数据库"}</small>
-        </span>
-    </span>;
-}
-
-function SourceCard({ label, value, setValue, catalog, catalogError, profiles, work }: Context & {
-    label: string; value: Source; setValue: (source: Source) => void;
-}) {
-    const current = value.kind === "backup" ? tree(catalog, value) : undefined;
-    const database = current?.database;
-    return <section className="mysql-source" aria-label={label}>
-        <JuSelect label="来源" value={value.kind} disabled={work.busy} options={[
-            { value: "backup", label: "结构备份" }, { value: "live", label: "实时查询" },
-        ]} onValueChange={kind => setValue(kind === "live" ? live() : backup())} />
-        {value.kind === "live" ? <LivePicker profiles={profiles} work={work} choice={value.choice}
-            onChange={choice => setValue({ kind: "live", choice })} /> : <>
-            <div className="mysql-fields">
-                <JuSelect label="备份环境" value={value.env} disabled={work.busy || !catalog}
-                    options={(catalog?.environments ?? []).map(node => ({ value: node.name, label: node.name }))}
-                    onValueChange={env => setValue({ ...value, env, version: "", database: "", selected: [] })} />
-                <JuSelect label="版本" value={value.version} disabled={work.busy || !current?.env}
-                    options={(current?.env?.versions ?? []).map(node => ({ value: node.name, label: node.name }))}
-                    onValueChange={version => setValue({ ...value, version, database: "", selected: [] })} />
-                <JuSelect label="库别名" value={value.database} disabled={work.busy || !current?.version}
-                    options={(current?.version?.databases ?? []).map(node => ({ value: node.name, label: node.name }))}
-                    onValueChange={database => setValue({ ...value, database, selected: [] })} />
-            </div>
-            <ObjectsPicker key={database?.path.join("/")} objects={database?.objects ?? []} selected={value.selected}
-                disabled={work.busy || !database} placeholder={database ? undefined : "请选择备份库"}
-                accessory={database ? <JuBadge>{database.complete ? "完整可见范围" : "部分备份"}</JuBadge>
-                    : !catalog && <MysqlNotice text={catalogError || "备份目录尚不可用。"} level={catalogError ? "error" : "info"} />}
-                onChange={selected => setValue({ ...value, selected })} />
-        </>}
-    </section>;
-}
-
-async function obtain(label: string, source: Source, catalog: BackupCatalog | undefined, profiles: MysqlProfile[], work: Work) {
-    if (source.kind === "backup") {
-        const { database } = tree(catalog, source);
-        if (!database) throw new Error(`${label} 的备份库已不存在。`);
-        const snapshot = await backupSnapshot(database, source.selected, work.signal);
-        return { ...snapshot, source: database.path.join(" / ") };
-    }
-    const profile = profiles.find(profile => profile.config.id === source.choice.profile);
-    if (!profile) throw new Error(`${label} 的连接已不存在。`);
-    return capture(profile, source.choice.schema, source.choice.selected, work.signal,
-        (done, total) => work.progress(`读取 ${label}：${done} / ${total}`));
-}
-
-function calculate(a: Snapshot, b: Snapshot, options: CompareOptions, signal: AbortSignal): Promise<Comparison> {
+function calculate(a: Snapshot, b: Snapshot, signal: AbortSignal): Promise<Comparison> {
     signal.throwIfAborted();
     return new Promise((resolve, reject) => {
         const worker = new Worker(new URL("./compare.worker.ts", import.meta.url), { type: "module" });
@@ -119,111 +35,147 @@ function calculate(a: Snapshot, b: Snapshot, options: CompareOptions, signal: Ab
             else reject(new Error(data.error ?? "无法生成对比结果。"));
         };
         worker.onerror = () => { finish(); reject(new Error("对比任务异常终止。")); };
-        try { worker.postMessage([a, b, options]); } catch (error) { finish(); reject(error); }
+        try { worker.postMessage([a, b]); } catch (error) { finish(); reject(error); }
     });
 }
 
-export function ComparePane(context: Context) {
-    const { catalog, profiles, work } = context;
-    const [a, setA] = useState<Source>(backup);
-    const [b, setB] = useState<Source>(live);
-    const [open, setOpen] = useState(false);
+export function ComparePane(context: Sources & { work: MysqlWork }) {
+    const { work } = context;
+    const [open, setOpen] = useState(true);
+    const [menu, setMenu] = useState<{ side: Side; level?: MenuLevel }>();
+    const toggle = useRef<HTMLButtonElement>(null);
     const [output, setOutput] = useState<Result>();
-    const [generated, setGenerated] = useState<Comparison>();
+    const [selected, setSelected] = useState<Set<string>>();
+    const [destination, setDestination] = useState("");
+    const [generated, setGenerated] = useState("");
+    const changes = useMemo(() => output && changeSet(output), [output]);
+    const available = useMemo(() => changes ? [...changes.values()].flatMap(group => group.items) : [], [changes]);
+    const picked = useMemo(() => changes && selected ? selectedGroups(changes, selected) : [], [changes, selected]);
+    const issues = useMemo(() => changes ? validateChanges(picked, changes) : new Map<string, string>(), [changes, picked]);
+    const schema = destination.trim();
+    const invalid = !schema || [...schema].length > 64 || schema.includes("\0");
     const [filter, setFilter] = useState("different");
-    const settings = useRef<HTMLDivElement>(null);
-    // React capture follows portal children too. Defer outside clicks until the clicked control has run.
-    const inside = useRef(new WeakSet<Event>());
-    useEffect(() => {
-        if (!open) return;
-        const outside = (event: Event) => {
-            if (!inside.current.has(event)) setOpen(false);
-        };
-        const focus = (event: FocusEvent) => {
-            if (event.target instanceof Element && event.target.matches(":focus-visible")) outside(event);
-        };
-        document.addEventListener("click", outside);
-        document.addEventListener("focusin", focus);
-        return () => {
-            document.removeEventListener("click", outside);
-            document.removeEventListener("focusin", focus);
-        };
-    }, [open]);
-    const first = sourceInfo(a, context);
-    const second = sourceInfo(b, context);
-    const ready = first.ready && second.ready;
-    const hint = !ready ? "请选择 A 和 B 的对比范围" : !first.count && !second.count ? "仅对比数据库默认属性"
-        : !second.count ? "B 未选择对象，A 中所选对象将视为删除" : !first.count ? "A 未选择对象，B 中所选对象将视为新增"
+    function invalidate() {
+        setOutput(undefined);
+        setSelected(undefined);
+        setGenerated("");
+        work.setError("");
+    }
+    const a = useCompareSource("A", context, invalidate);
+    const b = useCompareSource("B", context, invalidate);
+    const pending = a.pending || b.pending;
+    const ready = !!a.source.schema && !!b.source.schema;
+    const first = a.source.selected.length;
+    const second = b.source.selected.length;
+    const hint = !ready ? "请选择 A 和 B 的对比范围" : !first && !second ? "仅对比数据库默认属性"
+        : !second ? "B 未选择对象，A 中所选对象将视为删除" : !first ? "A 未选择对象，B 中所选对象将视为新增"
         : "仅对比勾选的表和视图";
-    const change = (setter: typeof setA) => (source: Source) => {
-        setOutput(undefined);
-        setGenerated(undefined);
-        setter(source);
-    };
-    const run = () => {
+    function collapse() {
+        setMenu(undefined);
         setOpen(false);
-        setOutput(undefined);
+    }
+    function breadcrumb(model: CompareSource, other: CompareSource) {
+        const { side } = model;
+        return <SourceBreadcrumb model={model} disabled={work.busy} menu={menu?.side === side ? menu.level : undefined}
+            show={level => {
+                if (level) { setOpen(true); setMenu({ side, level }); }
+                else setMenu(current => current?.side === side ? undefined : current);
+            }}
+            choose={async (step, value) => {
+                // A delayed response must not reopen a menu after the user moved on.
+                const intent = { side };
+                setMenu(intent);
+                const level = await model.choose(step, value, other.match);
+                setMenu(current => current !== intent ? current : level ? { side, level } : undefined);
+            }} />;
+    }
+    const run = () => {
+        collapse();
         setFilter("different");
         void work.run("采集结构", async task => {
-            const left = await obtain("A", a, catalog, profiles, task);
-            const right = await obtain("B", b, catalog, profiles, task);
+            const left = await a.obtain(task);
+            const right = await b.obtain(task);
             task.progress("比较结构");
-            const comparison = await calculate(left, right, { schema: left.schema, generate: false }, task.signal);
+            const comparison = await calculate(left, right, task.signal);
             setOutput({ comparison, a: left, b: right });
         });
     };
     const rows = output?.comparison.differences ?? [];
-    const generate = () => {
+    const startSelection = () => {
         if (!output) return;
-        void work.run("生成 A → B DDL", async ({ signal }) => {
-            setGenerated(await calculate(output.a, output.b, { schema: output.a.schema }, signal));
-        });
+        collapse();
+        work.setError("");
+        setDestination(output.a.schema);
+        setSelected(new Set(available.map(item => item.id)));
     };
-    return <div className="mysql-compare">
-        <div className="mysql-settings" ref={settings}
-            onClickCapture={event => inside.current.add(event.nativeEvent)}
-            onFocusCapture={event => inside.current.add(event.nativeEvent)}
-            onKeyDown={event => {
-                if (event.key !== "Escape" || event.defaultPrevented || !open || !event.currentTarget.contains(event.target as Node)) return;
-                setOpen(false);
-                settings.current?.querySelector<HTMLButtonElement>(".ju-accordion-trigger")?.focus();
+    const generate = () => {
+        if (!changes || !selected) return;
+        try {
+            work.setError("");
+            collapse();
+            setGenerated(generateDdl(changes, selected, schema));
+        } catch (error) {
+            work.setError(error instanceof Error ? error.message : String(error));
+        }
+    };
+    return <div className="mysql-compare" data-expanded={open}>
+        <div className="mysql-settings" onKeyDown={event => {
+            if (event.key !== "Escape" || event.defaultPrevented || menu?.level || !open) return;
+            collapse();
+            toggle.current?.focus();
+        }}>
+            <div className="mysql-source-heading" onClick={event => {
+                if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest("button")) return;
+                if (open) collapse(); else setOpen(true);
             }}>
-            <JuAccordion open={open} onOpenChange={setOpen} heading={<>
-                <Summary side="A" info={first} source={a} /><Summary side="B" info={second} source={b} />
-            </>} action={<JuIconButton label="交换 A / B" title="交换 A / B" disabled={work.busy}
-                onClick={() => { change(setA)(b); setB(a); }}><ArrowLeftRight size={17} /></JuIconButton>}>
-                <div className="mysql-sources">
-                    <SourceCard {...context} label="A · 当前结构" value={a} setValue={change(setA)} />
-                    <SourceCard {...context} label="B · 目标结构" value={b} setValue={change(setB)} />
-                </div>
-            </JuAccordion>
+                {breadcrumb(a, b)}
+                <JuIconButton label="交换 A / B" title="交换 A / B" disabled={work.busy || pending}
+                    onClick={() => { setMenu(undefined); a.replace(b.source); b.replace(a.source); }}><ArrowLeftRight size={17} /></JuIconButton>
+                {breadcrumb(b, a)}
+                <button type="button" className="mysql-source-toggle" ref={toggle} aria-label="设置对比来源"
+                    aria-expanded={open} onClick={() => open ? collapse() : setOpen(true)}><ChevronDown size={16} /></button>
+            </div>
+            <div className="mysql-sources" hidden={!open}>
+                <ObjectsPicker model={a} other={b} busy={work.busy} />
+                <ObjectsPicker model={b} other={a} busy={work.busy} />
+            </div>
         </div>
         <div className="mysql-compare-bar">
-            {work.busy ? <><JuButton variant="outline" onClick={work.cancel}><Square size={13} />取消任务</JuButton>
+            {selected ? <>
+                <div className="mysql-destination">执行库<JuInput label="执行库" labelHidden value={destination}
+                    onChange={event => setDestination(event.currentTarget.value)} maxLength={64} /></div>
+                <span className="mysql-change-count" aria-live="polite">已选 {picked.length} 个对象 · {selected.size} / {available.length} 项变更</span>
+                {invalid ? <MysqlNotice level="error" text="请输入有效的执行库名称" />
+                    : issues.size ? <MysqlNotice level="error" text={[...issues.values()].join("\n")} />
+                    : work.error && <MysqlNotice level="error" text={work.error} />}
+                <JuButton variant="outline" onClick={() => { collapse(); setSelected(undefined); work.setError(""); }}>取消</JuButton>
+                <JuButton disabled={invalid || !!issues.size || !selected.size || work.busy || pending} onClick={generate}>确认</JuButton>
+            </> : work.busy ? <><JuButton variant="outline" onClick={work.cancel}><Square size={13} />取消任务</JuButton>
                 <span role="status">{work.status}</span></> : <>
-                <JuButton variant={output ? "outline" : "primary"} disabled={!ready} onClick={run}>
-                    {output ? <><RefreshCw size={14} />重新对比</> : <><Play size={14} />开始对比</>}
-                </JuButton>
+                {!output && <JuButton disabled={!ready || pending} onClick={run}><Play size={14} />开始对比</JuButton>}
                 {work.error && <MysqlNotice text={work.error} level="error" />}
-                {!output ? <span data-warning={ready && !second.count && first.count > 0}>{hint}</span> : <>
+                {!output ? <span data-warning={ready && !second && first > 0}>{hint}</span> : <>
                     {Object.entries(statuses).map(([value, label]) =>
                         <JuButton key={value} variant="ghost" size="compact" data-status={value} aria-pressed={filter === value}
-                            onClick={() => setFilter(filter === value ? "different" : value)}>
+                            onClick={() => { collapse(); setFilter(filter === value ? "different" : value); }}>
                             {label} {rows.filter(row => row.status === value).length}
                         </JuButton>)}
-                    <JuButton disabled={!rows.some(row => row.status !== "same")} onClick={generate}>生成 A → B DDL</JuButton>
+                    <JuButton disabled={!available.length || pending} onClick={startSelection}>生成 A → B DDL</JuButton>
                 </>}
             </>}
         </div>
-        {output ? <CompareResults result={output} filter={filter} setFilter={setFilter} /> :
+        {output ? <CompareResults result={output} filter={selected ? "different" : filter} setFilter={setFilter}
+            selection={selected && changes ? { selected, changes, issues, update: keys => {
+                work.setError("");
+                setSelected(keys);
+            } } : undefined} /> :
             <JuEmptyState title={work.busy ? work.status : work.error ? "操作失败" : ready ? "已选择对比范围" : "尚未选择对比范围"}
                 description={work.error || (ready ? "开始对比后，在这里查看结构差异。" : "展开上方来源设置，选择当前结构和目标结构。")}
-                action={!open && !ready && !work.busy && <JuButton variant="outline" onClick={event => {
-                    inside.current.add(event.nativeEvent);
+                action={!open && !ready && !work.busy && <JuButton variant="outline" onClick={() => {
                     setOpen(true);
-                    settings.current?.querySelector<HTMLButtonElement>(".ju-accordion-trigger")?.focus();
+                    toggle.current?.focus();
                 }}>设置对比来源</JuButton>} />}
-        {output && generated && <PlanDialog output={output} initial={generated} work={work} onClose={() => setGenerated(undefined)}
-            calculate={(schema, signal) => calculate(output.a, output.b, { schema }, signal)} />}
+        {generated && selected && <PlanDialog sql={generated} schema={schema} count={selected.size} work={work}
+            onClose={() => setGenerated("")} />}
     </div>;
 }

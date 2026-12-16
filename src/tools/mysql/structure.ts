@@ -3,7 +3,7 @@ import type { ObjectDefinition } from "./model.ts";
 
 export const sections = {
     basic: "基础属性", column: "字段", primary: "主键", index: "索引",
-    foreign: "外键", check: "检查约束", query: "视图定义",
+    query: "视图定义",
 };
 export type Section = keyof typeof sections;
 export interface Property {
@@ -29,22 +29,21 @@ function properties(group: Section, member: string | undefined, a?: Fields, b?: 
 }
 
 function members<T extends { name: string }>(group: Section, left: T[], right: T[],
-    fields: (item: T, side: "a" | "b") => Fields): Property[] {
+    fields: (item: T) => Fields): Property[] {
     const a = new Map(left.map(item => [item.name, item]));
     const b = new Map(right.map(item => [item.name, item]));
     const rows: Property[] = [];
     for (const member of new Set([...a.keys(), ...b.keys()])) {
         const first = a.get(member);
         const second = b.get(member);
-        const details = properties(group, member, first && fields(first, "a"), second && fields(second, "b"));
+        const details = properties(group, member, first && fields(first), second && fields(second));
         if (first && second) rows.push(...details);
         else rows.push({ group, member, name: first ? "删除" : "新增", before: details[0].before, after: details[0].after, details });
     }
     return rows;
 }
 
-export function objectProperties(left: ObjectDefinition, right: ObjectDefinition, schemaA: string, schemaB: string,
-    tables?: { before: ReturnType<typeof parseTable>; after: ReturnType<typeof parseTable> } | null): Property[] {
+export function objectProperties(left: ObjectDefinition, right: ObjectDefinition, skipOptions = false): Property[] {
     const a = left.columns ?? [];
     const b = right.columns ?? [];
     const columns = members("column", a, b, col => ({
@@ -71,9 +70,9 @@ export function objectProperties(left: ObjectDefinition, right: ObjectDefinition
                 after: first.fingerprint === second.fingerprint ? first.query : second.query },
         ];
     }
-    const basic = (item: ObjectDefinition, parsed?: ReturnType<typeof parseTable>) => ({
+    const basic = (item: ObjectDefinition) => ({
         字符集: item.charset, 排序规则: item.collation, 存储引擎: item.engine, 行格式: item.rowFormat, 注释: item.comment,
-        ...(tables === null ? {} : Object.fromEntries((parsed ?? parseTable(item.ddl, item.server.sqlMode)).extra)),
+        ...(skipOptions ? {} : Object.fromEntries(parseTable(item.ddl, item.server.sqlMode).extra)),
     });
     const indexes = (object: ObjectDefinition, primary: boolean) =>
         (object.indexes ?? []).filter(item => (item.name === "PRIMARY") === primary);
@@ -84,14 +83,7 @@ export function objectProperties(left: ObjectDefinition, right: ObjectDefinition
         索引类型: item.type, 唯一: item.unique, 可见: item.visible, 注释: item.comment,
     }));
     return [
-        ...properties("basic", undefined, basic(left, tables?.before), basic(right, tables?.after)),
+        ...properties("basic", undefined, basic(left), basic(right)),
         ...columns, ...keys(true), ...keys(false),
-        ...members("foreign", left.foreignKeys ?? [], right.foreignKeys ?? [], (key, side) => ({
-            组成列: key.columns.map(ident).join(", "),
-            引用库: key.referencedSchema === (side === "a" ? schemaA : schemaB) ? "当前库" : ident(key.referencedSchema),
-            引用表: key.referencedTable, 引用列: key.referencedColumns.map(ident).join(", "),
-            更新规则: key.onUpdate, 删除规则: key.onDelete,
-        })),
-        ...members("check", left.checks ?? [], right.checks ?? [], check => ({ 检查表达式: check.clause, 启用: check.enforced })),
     ];
 }

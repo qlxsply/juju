@@ -5,16 +5,6 @@ import { stableDefinition } from "./ddl";
 
 type Reader = Awaited<ReturnType<typeof openMysqlReader>>;
 export type Selection = "all" | string[];
-export interface LiveChoice {
-    profile: string;
-    schema: string;
-    schemas: string[];
-    objects: Identity[] | null;
-    selected: Selection;
-}
-export function emptyLive(): LiveChoice {
-    return { profile: "", schema: "", schemas: [], objects: null, selected: [] };
-}
 
 async function withReader<T>(profile: MysqlReaderOptions, signal: AbortSignal, run: (reader: Reader) => Promise<T>) {
     const reader = await openMysqlReader(profile, signal);
@@ -73,7 +63,7 @@ export function listObjects(profile: MysqlProfile, schema: string, signal: Abort
     return withReader(profile, signal, reader => objects(reader, schema));
 }
 
-async function definition(reader: Reader, schema: string, object: Identity, defaults: Pick<Snapshot, "charset" | "collation">) {
+async function definition(reader: Reader, schema: string, object: Identity, defaults: Pick<Snapshot, "charset" | "collation">, backup: boolean) {
     const result = await reader.read({ kind: "object", schema, name: object.name, object: object.kind });
     const row = result.rows[0] ?? [];
     const column = object.kind === "view" ? "create view" : "create table";
@@ -90,10 +80,12 @@ async function definition(reader: Reader, schema: string, object: Identity, defa
     const common = { ddl, charset, collation, columns, comment: text(props[1] ?? "") };
     if (view) return common;
     const indexes = indexDefinitions(await pages(reader, { kind: "indexes", ...target }));
+    const table = { ...common, engine: text(props[6]), rowFormat: text(props[7]), indexes };
+    if (!backup) return table;
     const foreignKeys = foreignKeyDefinitions(await pages(reader, { kind: "foreignKeys", ...target }));
     const checks = (await pages(reader, { kind: "checks", ...target })).map(([, , name, clause, enforced]) =>
         ({ name: text(name), clause: text(clause), enforced: enforced === "YES" }));
-    return { ...common, engine: text(props[6]), rowFormat: text(props[7]), indexes, foreignKeys, checks };
+    return { ...table, foreignKeys, checks };
 }
 
 export function capture(
@@ -120,7 +112,7 @@ export function capture(
         progress(0, total);
         for (const object of selected) {
             try {
-                const attributes = await definition(reader, schema, object, database);
+                const attributes = await definition(reader, schema, object, database, backup);
                 result.push({
                     ...object, ...attributes,
                     capturedAt: new Date().toISOString(), server,
@@ -132,7 +124,7 @@ export function capture(
             progress(result.length, total);
         }
         for (const [index, object] of (backup ? result : []).entries()) {
-            const latest = await definition(reader, schema, object, database);
+            const latest = await definition(reader, schema, object, database, true);
             const { ddl, ...attributes } = latest;
             // Only normalize a changed snapshot for the concurrency check (AUTO_INCREMENT can advance).
             if ((ddl !== object.ddl && stableDefinition(ddl, object.kind, server.sqlMode) !== stableDefinition(object.ddl, object.kind, server.sqlMode))

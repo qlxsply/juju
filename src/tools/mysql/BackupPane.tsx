@@ -111,6 +111,8 @@ export function ObjectDetail({ object, stacked = false }: { object: ObjectDefini
     if (!view) tabs.push(
         { id: "primary", label: "主键", content: <IndexList indexes={object.indexes} primary maxHeight={maxHeight} /> },
         { id: "index", label: "索引", content: <IndexList indexes={object.indexes} primary={false} maxHeight={maxHeight} /> },
+    );
+    if (!view && !stacked) tabs.push(
         { id: "foreign", label: "外键", content: <JuList label="外键" rowKey="name" maxHeight={maxHeight}
             rows={object.foreignKeys ?? []} emptyMessage={object.foreignKeys ? "暂无外键" : "此备份未采集外键属性，请重新备份。"} columns={[
                 { key: "name", title: "名称", minWidth: 120, render: row => <JuOverflowText text={row.name} /> },

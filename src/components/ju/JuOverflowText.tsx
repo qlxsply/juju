@@ -9,6 +9,7 @@ export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?
     const textRef = useRef<HTMLSpanElement>(null);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const pinned = useRef(false);
+    const focusedInside = useRef(false);
     const [overflow, setOverflow] = useState(false);
     const [open, setOpen] = useState(false);
     const [message, setMessage] = useState("");
@@ -89,7 +90,15 @@ export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?
                     align="start"
                     sideOffset={6}
                     collisionPadding={8}
-                    onOpenAutoFocus={(event) => event.preventDefault()}
+                    onOpenAutoFocus={(event) => {
+                        focusedInside.current = false;
+                        event.preventDefault();
+                    }}
+                    onFocusCapture={() => { focusedInside.current = true; }}
+                    onCloseAutoFocus={(event) => {
+                        // A hover preview must not focus (and scroll to) its trigger on dismissal.
+                        if (!focusedInside.current) event.preventDefault();
+                    }}
                     onMouseEnter={cancel}
                     onMouseLeave={closeLater}
                     onClick={(event) => event.stopPropagation()}
