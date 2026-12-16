@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toolCloseCoordinator } from "../../services/tool-close";
+import { useOperation } from "../../sdk/operation";
 
 export interface Work {
     signal: AbortSignal;
@@ -39,6 +40,7 @@ export function useMysqlWork() {
     const cancel = useCallback(() => {
         if (!active.current?.committing) active.current?.abort.abort();
     }, []);
+    useOperation({ active: busy, kind: "task", cancel });
     useEffect(() => toolCloseCoordinator.register("mysql-work", () => {
         if (active.current?.committing) return false;
         cancel();

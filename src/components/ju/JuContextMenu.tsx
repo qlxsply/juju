@@ -30,7 +30,7 @@ export function JuContextMenu({ actions, children, trigger = "context", disabled
     if (trigger === "click") return <Dropdown.Root modal={false}>
         <Dropdown.Trigger asChild disabled={disabled}>{children}</Dropdown.Trigger>
         <Dropdown.Portal>
-            <Dropdown.Content className="ju-context-menu" align="end" sideOffset={4} collisionPadding={6}>
+            <Dropdown.Content data-juju-layer="popup" className="ju-context-menu" align="end" sideOffset={4} collisionPadding={6}>
                 {items}
             </Dropdown.Content>
         </Dropdown.Portal>
@@ -38,7 +38,7 @@ export function JuContextMenu({ actions, children, trigger = "context", disabled
     return <Context.Root modal={false}>
         <Context.Trigger asChild disabled={disabled}>{children}</Context.Trigger>
         <Context.Portal>
-            <Context.Content className="ju-context-menu" collisionPadding={6}>{items}</Context.Content>
+            <Context.Content data-juju-layer="popup" className="ju-context-menu" collisionPadding={6}>{items}</Context.Content>
         </Context.Portal>
     </Context.Root>;
 }

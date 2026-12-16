@@ -12,13 +12,14 @@ use crate::file_io as fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 static STORAGE_LOCK: Mutex<()> = Mutex::new(());
 static FETCHING: LazyLock<Mutex<HashSet<i32>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 fn directory(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(PathBuf::from(crate::settings::AppSettings::load(app)?.data_root).join("holidays"))
+    let root = app.try_state::<crate::data_root::DataRoot>().ok_or("业务数据目录尚未初始化。")?;
+    Ok(root.path.join("holidays"))
 }
 
 fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEventHandler, type PointerEvent, type ReactNode } from "react";
+import { captureDrag } from "../../sdk/operation";
 import "./JuScrollArea.css";
 
 const axes = {
@@ -95,10 +96,15 @@ export function JuScrollArea({ as: Root = "div", label, children, className, tab
         if (travel <= 0 || !maximum) return;
         event.preventDefault();
         const start = event[dimension.pointer];
+        const original = view[dimension.position];
         if (event.target === track) view[dimension.position] = clamp((start - rect[dimension.offset] - thumb / 2) / travel, 1) * maximum;
         drag.current = { pointer: event.pointerId, axis, start, offset: view[dimension.position] };
         root.current.dataset.dragging = axis;
-        track.setPointerCapture(event.pointerId);
+        captureDrag(track, event.pointerId, () => {
+            view[dimension.position] = original;
+            drag.current = null;
+            if (root.current) delete root.current.dataset.dragging;
+        });
     }
 
     function finish(event: PointerEvent<HTMLDivElement>) {

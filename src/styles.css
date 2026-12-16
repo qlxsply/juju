@@ -3748,6 +3748,7 @@ html:has(.toto-review-window), body:has(.toto-review-window), #root:has(.toto-re
 .ju-relative-time-warning { color: var(--warning); }
 .ju-relative-time-danger { color: var(--destructive); }
 .toto-review-window { height: 100%; background: var(--background); }
+.toto-review-window .ju-scroll-viewport[tabindex="-1"]:focus-visible { outline: none; }
 .toto-review-window > .ju-scroll-viewport > .ju-scroll-content { padding: 16px; }
 .toto-review-section + .toto-review-section { margin-top: 20px; }
 .toto-review-section h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }

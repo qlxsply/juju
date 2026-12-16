@@ -35,7 +35,7 @@ if ($LASTEXITCODE -eq 1) {
     throw "预发布脚本与 HEAD 不一致（包括已暂存或未暂存的修改）。请先提交预发布脚本及其依赖，再运行检查；检查只使用 HEAD。"
 }
 if ($LASTEXITCODE -ne 0) { throw "无法比较预发布脚本与 HEAD。" }
-foreach ($required in @("scripts/tauri-empty-password.mjs", "scripts/tauri-empty-password.test.mjs", "scripts/preflight-release.test.mjs")) {
+foreach ($required in @("scripts/tauri-empty-password.mjs", "scripts/tauri-empty-password.test.mjs", "scripts/preflight-release.test.mjs", "scripts/build-release.mjs")) {
     & git -C $root cat-file -e "${revision}:$required" 2>$null
     if ($LASTEXITCODE -ne 0) {
         throw "HEAD 缺少预发布所需文件：$required。请先提交相关文件后再运行检查。"
@@ -66,8 +66,7 @@ try {
 
     # The snapshot is disposable; never inherit a developer's official signing credentials.
     $env:CI = "true"
-    $env:CARGO_BUILD_JOBS = "6"
-    $env:juju_RELEASE_SOURCEMAP = "1"
+    $env:CARGO_BUILD_JOBS = "2"
     Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
     Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
     Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PATH -ErrorAction SilentlyContinue
@@ -81,8 +80,8 @@ try {
     Invoke-Checked "node" @("--test", "scripts/*.test.mjs")
 
     Write-Host "`n[3/7] Rust 测试"
-    Invoke-Checked "cargo" @("test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "-j", "6")
-    Invoke-Checked "cargo" @("test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", "--example", "verify_release", "-j", "6")
+    Invoke-Checked "cargo" @("test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "-j", "2")
+    Invoke-Checked "cargo" @("test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", "--example", "verify_release", "-j", "2")
 
     Write-Host "`n[4/7] 生成临时密钥并校验签名"
     $keyOutput = Join-Path $workspace "key-generator.stdout"
@@ -106,7 +105,8 @@ try {
     Invoke-Checked "cargo" @("run", "--manifest-path", "src-tauri/Cargo.toml", "--example", "verify_release", "--", $probe, "$probe.sig", $version)
 
     Write-Host "`n[5/7] 构建测试签名的 NSIS 安装包"
-    Invoke-Checked "node" @("scripts/tauri-empty-password.mjs", "build", "--target", "x86_64-pc-windows-msvc", "--bundles", "nsis", "--config", $config)
+    $env:JUJU_RELEASE_CONFIG = $config
+    Invoke-Checked "pnpm" @("release:build")
 
     Write-Host "`n[6/7] 校验安装包、签名及更新清单"
     Invoke-Checked "node" @("scripts/normalize-installer-name.mjs", "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis", $Tag)

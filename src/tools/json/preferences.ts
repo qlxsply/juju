@@ -1,4 +1,4 @@
-import { canonicalShortcut, findShortcutConflicts } from "../../sdk/shortcuts.ts";
+import { canonicalShortcut, findShortcutConflicts, isReservedShortcut } from "../../sdk/shortcuts.ts";
 import manifest from "./manifest.json" with { type: "json" };
 import declarations from "./config-declarations.json" with { type: "json" };
 import { configDefault } from "../../sdk/config-defaults.ts";
@@ -9,7 +9,6 @@ export const shortcutLabels = shortcutSource.labels;
 export const fixedShortcuts = Object.entries(shortcutSource.fixedDeclarations)
     .map(([value, entry]) => ({ value, ...entry }));
 export const refreshShortcut = fixedShortcuts.find(entry => entry.id === "fixedRefresh")!;
-export const closeShortcut = fixedShortcuts.find(entry => entry.id === "fixedClose")!;
 export const defaultShortcuts = {
     ...shortcutDefaults,
 };
@@ -45,7 +44,7 @@ const reserved = new Set(["Alt+F4", "Ctrl+Alt+Delete"].map(canonicalShortcut));
 
 export function shortcutError(command: JsonCommand, candidate: string, shortcuts: JsonSettings["shortcuts"], checkCollisions = true): string | null {
     if (!candidate.trim()) return "快捷键不能为空。";
-    if (reserved.has(canonicalShortcut(candidate))) return "快捷键不能使用系统保留组合键。";
+    if (isReservedShortcut(candidate) || reserved.has(canonicalShortcut(candidate))) return "快捷键不能使用系统保留组合键。";
     if (checkCollisions && jsonShortcutConflicts({ ...shortcuts, [command]: candidate }).has(command)) {
         return "同一生效上下文中的快捷键不能重复。";
     }
@@ -72,7 +71,7 @@ export function normalizeJsonSettings(value: unknown, fromUnifiedConfig = false)
         const shortcuts = input.shortcuts;
         if (!shortcuts || typeof shortcuts !== "object" || Array.isArray(shortcuts)) throw new Error("JSON 快捷键设置无效。");
         for (const command of Object.keys(defaultShortcuts) as JsonCommand[]) {
-            if (manifest.shortcutSources[0].readOnly.includes(command) || !Object.hasOwn(shortcuts, command)) continue;
+            if (!Object.hasOwn(shortcuts, command)) continue;
             if (typeof shortcuts[command] !== "string") throw new Error(`快捷键 ${command} 无效。`);
             result.shortcuts[command] = shortcuts[command];
         }

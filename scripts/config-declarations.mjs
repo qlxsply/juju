@@ -22,6 +22,7 @@ function validShortcut(value) {
     const parts = value.split("+").map(part => part.trim().toLowerCase());
     if (parts.some(part => !part)) return false;
     const key = parts.pop();
+    if (!parts.length && (key === "escape" || key === "esc")) return false;
     const normalized = parts.map(part => modifiers.get(part));
     return normalized.every(Boolean)
         && new Set(normalized).size === normalized.length

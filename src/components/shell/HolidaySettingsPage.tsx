@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Temporal } from "@js-temporal/polyfill";
+import { useOperation } from "../../sdk/operation";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { JuButton, JuDialog, JuIconButton, JuInput, JuScrollArea } from "../ju";
 import { fetchHolidayAnnouncement, getHolidayRange, setHolidayOverrides, toggleHolidayOverrides, type DayInfo, type HolidaySnapshot } from "../../services/holidays";
@@ -85,15 +86,7 @@ export function HolidaySettingsPage({ onMessage }: { onMessage: (message: string
         setRemark("");
         window.setTimeout(() => editRef.current?.querySelector<HTMLButtonElement>("[data-holiday-adjust]")?.focus(), 0);
     }, []);
-    useEffect(() => {
-        const onCancel = (event: Event) => {
-            if (!batch) return;
-            event.preventDefault();
-            if (!saving) cancel();
-        };
-        window.addEventListener("juju:cancel-active-operation", onCancel);
-        return () => window.removeEventListener("juju:cancel-active-operation", onCancel);
-    }, [batch, saving, cancel]);
+    useOperation({ active: batch, cancel: () => { if (!saving) cancel(); } });
     const move = (delta: number) => {
         const date = first.add({ months: delta });
         if (date.year < 2 || date.year > 9998) return;

@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { JuWindowControls } from "../ju/JuWindowControls";
 import { useWindowDrag } from "../../hooks/useWindowDrag";
-import { closeCurrentToolWindow, isTauri } from "../../services/desktop";
+import { windowTitle } from "../../services/environment";
+import { isTauri } from "../../services/desktop";
 import type { BuiltinWindow } from "../../tools/builtins";
 import "./WindowFrame.css";
 
@@ -54,7 +55,7 @@ export function WindowTitleBar({ title, icon, children, onClose, spec }: {
     };
     return <>
         <header className="titlebar draggable-titlebar" onMouseDown={drag}>
-            <div className="brand"><img className="app-brand-icon" src={icon} alt="" /><span>{title}</span></div>
+            <div className="brand"><img className="app-brand-icon" src={icon} alt="" /><span>{windowTitle(title)}</span></div>
             {children}
             {onClose && <JuWindowControls maximized={maximized}
                 onMinimize={minimize ? () => { if (isTauri()) void getCurrentWindow().minimize().catch(report); } : undefined}
@@ -71,16 +72,16 @@ export function WindowTitleBar({ title, icon, children, onClose, spec }: {
     </>;
 }
 
-export function ToolWindowFrame({ spec, icon, children }: { spec: BuiltinWindow; icon: string; children: ReactNode }) {
+export function ToolWindowFrame({ spec, icon, children, onClose }: {
+    spec: BuiltinWindow; icon: string; children: ReactNode; onClose: () => Promise<void>;
+}) {
     const [slot, setSlot] = useState<HTMLDivElement | null>(null);
     const [title, setTitle] = useState(spec.title);
     useEffect(() => {
         if (spec.keyed && isTauri()) void getCurrentWindow().title().then(setTitle).catch(report);
     }, [spec.keyed]);
-    // Route native close through the same close request and guards as Alt+F4.
-    const close = () => isTauri() ? getCurrentWindow().close() : closeCurrentToolWindow();
     return <div className="ju-tool-frame">
-        <WindowTitleBar spec={spec} title={title} icon={icon} onClose={close}>
+        <WindowTitleBar spec={spec} title={title} icon={icon} onClose={onClose}>
             <div className="ju-window-actions" ref={setSlot} />
         </WindowTitleBar>
         <div className="ju-tool-content"><actions.Provider value={slot}>{children}</actions.Provider></div>

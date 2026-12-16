@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { registerPicker, showPicker } from "./picker-dismissal";
 import AirDatepicker from "air-datepicker";
 import { CalendarDays, X } from "lucide-react";
 import { Temporal } from "@js-temporal/polyfill";
@@ -96,6 +97,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
             showRange(picker, range);
             syncing.current = false;
         };
+        let dismiss: (() => void) | undefined;
         const picker = new AirDatepicker(input, {
             classes: `juju-air-date-picker juju-air-picker-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`,
             container: document.body,
@@ -148,12 +150,15 @@ export function DateRangePicker(props: DateRangePickerProps) {
             },
             onHide: (complete) => {
                 if (complete) return;
+                dismiss?.();
                 pending.current = null;
                 setDraftDate(null);
                 sync(latestValue.current);
             },
             onShow: (complete) => {
                 if (complete) return;
+                dismiss?.();
+                dismiss = registerPicker(picker);
                 if (latest.current.presetPanelLabel) picker.$datepicker.appendChild(presetContainer);
                 const current = latestValue.current;
                 pending.current = null;
@@ -193,6 +198,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
         picker.$datepicker.addEventListener("click", selectAlreadySelected, true);
         input.addEventListener("keydown", selectAlreadySelected, true);
         return () => {
+            dismiss?.();
             document.removeEventListener("mousedown", keepFocus, true);
             picker.$datepicker.removeEventListener("click", selectAlreadySelected, true);
             input.removeEventListener("keydown", selectAlreadySelected, true);
@@ -233,7 +239,8 @@ export function DateRangePicker(props: DateRangePickerProps) {
             <input ref={inputRef} id={id} type="text" className={`ju-input ju-air-picker-input${displayDates.length === 2 ? " ju-date-range-input-with-display" : ""}`} aria-label={props.label}
                 aria-invalid={!!(error || valueError)} aria-describedby={messages.length ? `${id}-validation` : undefined} disabled={props.disabled} readOnly
                 placeholder={props.placeholder ?? (props.locale.toLowerCase().startsWith("zh") ? "请选择开始和结束日期" : "Select start and end dates")} autoComplete="off"
-                onFocus={() => { if (props.readOnly) return; const picker = pickerRef.current; if (picker?.visible && !picker.$datepicker.isConnected) (picker as unknown as { visible: boolean }).visible = false; picker?.show(); picker?.$datepicker.classList.add("-juju-visible-"); }}
+                onFocus={() => { if (!props.readOnly) showPicker(pickerRef.current); }}
+                onClick={() => { if (!props.readOnly) showPicker(pickerRef.current); }}
             />
             {displayDates.length === 2 && <span className={`ju-date-range-display${props.disabled ? " is-disabled" : ""}`} aria-hidden="true">
                 <span>{displayDates[0]}</span>

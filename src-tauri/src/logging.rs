@@ -3,16 +3,12 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_log::{Target, TargetKind};
 
-fn log_directory(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(crate::settings::app_data_directory(app)?.join("logs"))
-}
-
 #[tauri::command]
-pub fn log_directory_path(app: AppHandle) -> Result<String, String> {
-    Ok(log_directory(&app)?.to_string_lossy().into_owned())
+pub fn log_directory_path(app: AppHandle) -> String {
+    app.state::<crate::app_paths::AppPaths>().logs_dir().to_string_lossy().into_owned()
 }
 
 struct DailyLog {
@@ -77,17 +73,8 @@ fn file_dispatch(directory: PathBuf) -> fern::Dispatch {
 }
 
 pub fn initialize(app: &AppHandle) {
-    let mut targets = vec![Target::new(TargetKind::Stderr)];
-    match log_directory(app).and_then(|path| {
-        fs::create_dir_all(&path)
-            .map(|()| path)
-            .map_err(|error| format!("无法创建日志目录：{error}"))
-    }) {
-        Ok(path) => {
-            targets.push(Target::new(TargetKind::Dispatch(file_dispatch(path))));
-        }
-        Err(error) => eprintln!("{error}；日志仅输出到标准错误。"),
-    }
+    let path = app.state::<crate::app_paths::AppPaths>().logs_dir();
+    let targets = [Target::new(TargetKind::Stderr), Target::new(TargetKind::Dispatch(file_dispatch(path)))];
 
     let plugin = tauri_plugin_log::Builder::default()
         .targets(targets)
@@ -108,7 +95,7 @@ pub fn initialize(app: &AppHandle) {
 }
 
 pub fn set_debug(enabled: bool) {
-    log::set_max_level(if enabled { log::LevelFilter::Debug } else { log::LevelFilter::Info });
+    log::set_max_level(if enabled || !crate::ENV.production() { log::LevelFilter::Debug } else { log::LevelFilter::Info });
 }
 
 pub fn settings_changes(prefix: &str, before: &serde_json::Value, after: &serde_json::Value) {
@@ -197,7 +184,7 @@ mod tests {
 
 #[tauri::command]
 pub fn open_log_directory(app: AppHandle) -> Result<(), String> {
-    let path = log_directory(&app)?;
+    let path = app.state::<crate::app_paths::AppPaths>().logs_dir();
     fs::create_dir_all(&path).map_err(|error| format!("无法创建日志目录：{error}"))?;
     #[cfg(target_os = "windows")]
     {

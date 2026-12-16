@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { GripVertical } from "lucide-react";
 import { orderedTools } from "../../tools/catalog";
+import { captureDrag } from "../../sdk/operation";
 import { updateToolOrder } from "../../tools/tool-order";
 import { JuSwitch } from "../ju";
 
@@ -27,7 +28,7 @@ export function ToolOrderSettings({ order, enabled, onChange, onToggle }: {
     };
     const pointerDown = (event: PointerEvent<HTMLButtonElement>, id: string) => {
         if (pending || event.button !== 0) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        captureDrag(event.currentTarget, event.pointerId, () => { drag.current = null; setTarget(null); });
         drag.current = { id, pointerId: event.pointerId, target: null };
     };
     const pointerMove = (event: PointerEvent<HTMLButtonElement>) => {

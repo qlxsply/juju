@@ -4,7 +4,7 @@ import { useTimeContext } from "../../components/date-time/time-context";
 import { SettingRow, SettingsSection, ShortcutRow, ToolSwitch } from "../../components/shell/settings-controls";
 import type { ToolSettingsProps } from "../../sdk/settings";
 import { saveTotoSettings } from "./client";
-import { defaultTotoToolSettings, totoFixedClose, totoShortcutLabels, totoShortcuts, type TotoToolSettings } from "./model";
+import { defaultTotoToolSettings, totoShortcutLabels, totoShortcuts, type TotoToolSettings } from "./model";
 import { settingsCache as cache } from "./settings-data";
 import { findShortcutConflicts, shortcutIsEnabled } from "../../sdk/shortcuts";
 
@@ -65,10 +65,7 @@ export default function TotoSettings({ reportError, globalShortcutConflict }: To
                     value={draft.default_remind_minutes} error={minutesError}
                     onChange={event => setDraft({ ...draft, default_remind_minutes: event.currentTarget.value })}
                     onBlur={() => void update("default_remind_minutes", draft.default_remind_minutes)}
-                    onKeyDown={event => {
-                        if (event.key !== "Escape" || (draft.default_remind_minutes === settings.default_remind_minutes && !minutesError)) return;
-                        event.preventDefault();
-                        event.stopPropagation();
+                    onCancelEdit={() => {
                         setMinutesError("");
                         setDraft({ ...draft, default_remind_minutes: settings.default_remind_minutes });
                     }}
@@ -95,8 +92,6 @@ export default function TotoSettings({ reportError, globalShortcutConflict }: To
                     findShortcutConflicts(totoShortcuts({ ...settings, [key]: candidate })), key,
                 ) ? "快捷键已存在，请更换其他组合。" : null)}
             />)}
-            <ShortcutRow label={totoFixedClose.name} value={totoFixedClose.value}
-                conflict={[conflictMessage(totoFixedClose.id), globalShortcutConflict?.(totoFixedClose.value) ?? ""].filter(Boolean).join(" ") || undefined} />
         </SettingsSection>
     </>;
 }

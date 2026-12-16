@@ -4,6 +4,7 @@ import { JuButton, JuDialog, JuDialogClose, JuIconButton, JuInput, JuSwitch, JuM
 import { chooseDataRoot, isTauri, openDataDirectory } from "../../services/desktop";
 import { invoke } from "../../services/invoke";
 import { listen } from "@tauri-apps/api/event";
+import { isReservedShortcut } from "../../sdk/shortcuts";
 
 export function SettingsSection({
     title,
@@ -155,6 +156,7 @@ export function ShortcutRow({
     const candidateRef = useRef<(value: string) => void>(() => {});
     useEffect(() => {
         candidateRef.current = (next) => {
+            if (isReservedShortcut(next)) return;
             if (!allowModifiers && next.includes("+")) {
                 setError("此快捷键只能使用单个字母或数字。");
                 return;
@@ -198,10 +200,6 @@ export function ShortcutRow({
     const capture = (event: KeyboardEvent<HTMLInputElement> | globalThis.KeyboardEvent) => {
         event.preventDefault();
         event.stopPropagation();
-        if (event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
-            setOpen(false);
-            return;
-        }
         if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) return;
         const modifiers = [
             event.ctrlKey ? "Ctrl" : "",
@@ -365,10 +363,7 @@ export function ValidatedNumberSetting({
             value={draft}
             error={error}
             onChange={(event) => setDraft(event.currentTarget.value)}
-            onKeyDown={(event) => {
-                if (event.key !== "Escape" || (draft === String(value) && !error)) return;
-                event.preventDefault();
-                event.stopPropagation();
+            onCancelEdit={() => {
                 setDraft(String(value));
                 setError("");
             }}

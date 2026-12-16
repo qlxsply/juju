@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { Settings as SettingsIcon } from "lucide-react";
 import { invoke } from "./services/invoke";
-import jujuIcon from "./assets/icons/juju.png";
+import { jujuIcon } from "./services/environment";
 import { orderedTools, toolCatalog } from "./tools/catalog";
 import { builtinRoute, findBuiltin } from "./tools/builtins";
 import { launcherTabWrapIndex } from "./tools/launcher-focus.mjs";
@@ -15,9 +15,7 @@ import { useThemeStore } from "./design-system/theme-store";
 import { TimeContextProvider } from "./components/date-time/time-context-provider";
 import { SettingsPage as ReferenceSettingsPage } from "./components/shell/SettingsPage";
 import { ToolWindowFrame, WindowTitleBar } from "./components/shell/WindowFrame";
-import appDeclarations from "./app/config-declarations.json";
-import { configDefault } from "./sdk/config-defaults";
-import { matchesShortcut } from "./sdk/shortcuts";
+import { useEscapeManager } from "./hooks/useEscapeManager";
 import type { ReactNode } from "react";
 import {
     notifyIssue,
@@ -60,6 +58,15 @@ function AppContent() {
         return "launcher";
     });
     const closingRef = useRef(false);
+    const requestClose = useCallback(async () => {
+        if (closingRef.current) return;
+        if (isTauri()) {
+            if (nativeLabel === "main") await hideMainWindow();
+            else await getCurrentWindow().close();
+        } else if (view === "settings") setView("launcher");
+        else if (view === "builtin") await closeCurrentToolWindow();
+    }, [nativeLabel, view]);
+    useEscapeManager(requestClose);
     const [appSettings, setAppSettings] =
         useState<AppSettings>(defaultAppSettings);
     const [launcherSettingsLoaded, setLauncherSettingsLoaded] = useState(false);
@@ -118,15 +125,18 @@ function AppContent() {
             closingRef.current = true;
             if (nativeLabel === "main" || nativeLabel === "settings") document.documentElement.inert = true;
         }).then(track));
+        let closePending = false;
         if (!builtin?.window.handlesClose && (builtin || nativeLabel === "main" || nativeLabel === "settings")) {
             registrations.push(window.listen("app:request-tool-window-close", () => {
-                if (!closingRef.current) {
+                if (!closingRef.current && !closePending) {
                     if (requiresGuard && !toolCloseCoordinator.hasGuards()) {
                         console.error("工具尚未完成初始化，无法安全关闭。");
                         return;
                     }
                     const close = nativeLabel === "main" ? hideMainWindow : closeCurrentToolWindow;
-                    void close().catch((error: unknown) => console.error("无法关闭窗口：", error));
+                    closePending = true;
+                    void close().catch((error: unknown) => console.error("无法关闭窗口：", error))
+                        .finally(() => { closePending = false; });
                 }
             }).then(track));
         }
@@ -263,7 +273,7 @@ function AppContent() {
     if (view === "builtin" && builtin) {
         const View = builtin.tool.View;
         return <TimeContextProvider>
-            <ToolWindowFrame spec={builtin.window} icon={builtin.tool.icon}>
+            <ToolWindowFrame spec={builtin.window} icon={builtin.tool.icon} onClose={requestClose}>
                 <Suspense fallback={<div className="tool-loading">正在加载工具…</div>}>
                     <BuiltinContent><View view={builtin.view} /></BuiltinContent>
                 </Suspense>
@@ -274,15 +284,7 @@ function AppContent() {
         return (
             <TimeContextProvider><ReferenceSettingsPage
                 settings={appSettings}
-                onBack={() => {
-                    if (nativeLabel === "settings") {
-                        void closeCurrentToolWindow().catch((error: unknown) =>
-                            reportIssue(`无法关闭设置窗口：${String(error)}`),
-                        );
-                    } else {
-                        setView("launcher");
-                    }
-                }}
+                onBack={() => void requestClose().catch(error => reportIssue(`无法关闭设置窗口：${String(error)}`))}
                 onSettingsChanged={setAppSettings}
             /></TimeContextProvider>
         );
@@ -358,11 +360,6 @@ function Launcher({
                 event.preventDefault();
                 rows[nextIndex].focus({ preventScroll: true });
                 rows[nextIndex].scrollIntoView({ block: "nearest" });
-                return;
-            }
-            if (matchesShortcut(configDefault(appDeclarations, "hideLauncher", "string", "shortcut"), event) && isTauri()) {
-                event.preventDefault();
-                void hideMainWindow();
                 return;
             }
             if (

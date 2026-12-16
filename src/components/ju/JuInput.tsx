@@ -8,6 +8,7 @@ interface JuInputProps extends Omit<
     "className" | "style"
 > {
     label: string;
+    onCancelEdit?: (initial: string) => void;
     labelHidden?: boolean;
     hint?: string;
     warning?: string;

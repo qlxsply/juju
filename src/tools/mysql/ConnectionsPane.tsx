@@ -7,6 +7,7 @@ import {
 } from "../../components/ju";
 import type { MysqlCertificates, MysqlProfile } from "../../sdk/mysql";
 import { toolCloseCoordinator } from "../../services/tool-close";
+import { registerOperation } from "../../sdk/operation";
 import { allowsClientCert, verifiesCa } from "./connections";
 import type { MysqlConnectionConfig } from "../../sdk/ui";
 import { testConnection } from "./capture";
@@ -56,6 +57,8 @@ function useConnectionProbe() {
         if (active.current) cancel();
         const controller = new AbortController();
         active.current = { target, controller };
+        const unregister = registerOperation(cancel, "task");
+        controller.signal.addEventListener("abort", unregister, { once: true });
         const timer = setTimeout(() => {
             if (!controller.signal.aborted) setPending(target);
         }, 250);
@@ -63,6 +66,7 @@ function useConnectionProbe() {
             await action(controller.signal);
         } finally {
             clearTimeout(timer);
+            unregister();
             if (active.current?.controller === controller) {
                 active.current = null;
                 setPending(undefined);

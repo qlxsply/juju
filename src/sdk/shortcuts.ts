@@ -17,6 +17,10 @@ export interface ShortcutConflict {
     disables: boolean;
 }
 
+export function isReservedShortcut(value: string) {
+    return canonicalShortcut(value) === "escape";
+}
+
 export function canonicalShortcut(value: string): string {
     const parts = value.trim().toLowerCase().split("+").map(part => {
         const key = part.trim();

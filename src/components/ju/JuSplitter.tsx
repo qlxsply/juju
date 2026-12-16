@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "./JuExplorer.css";
+import { captureDrag } from "../../sdk/operation";
 
 export function JuSplitter({ label, first, second, initial = 280, min = 200, minSecond = 320 }: {
     label: string; first: ReactNode; second: ReactNode; initial?: number; min?: number; minSecond?: number;
@@ -26,7 +27,7 @@ export function JuSplitter({ label, first, second, initial = 280, min = 200, min
                 if (event.button !== 0) return;
                 event.preventDefault();
                 offset.current = event.clientX - size;
-                event.currentTarget.setPointerCapture(event.pointerId);
+                captureDrag(event.currentTarget, event.pointerId, () => setWidth(width));
             }}
             onPointerMove={event => {
                 if (event.currentTarget.hasPointerCapture(event.pointerId)) setWidth(clamp(event.clientX - offset.current));

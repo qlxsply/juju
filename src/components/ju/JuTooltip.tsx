@@ -25,7 +25,7 @@ export function JuTooltip({
             <TooltipRoot>
                 <TooltipTrigger asChild>{children}</TooltipTrigger>
                 <TooltipPortal>
-                    <TooltipContent className="ju-tooltip" side={side} sideOffset={sideOffset}>
+                    <TooltipContent data-juju-layer="popup" className="ju-tooltip" side={side} sideOffset={sideOffset}>
                         {content}
                     </TooltipContent>
                 </TooltipPortal>

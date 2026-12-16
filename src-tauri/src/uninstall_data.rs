@@ -1,23 +1,25 @@
-use crate::tool_documents::redirected;
+use crate::app_paths::{AppPaths, DATA_ROOT_POINTER, PENDING_DATA_ROOT_POINTER};
+use crate::file_io::redirected;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 pub fn clear_local_data_on_uninstall() -> io::Result<()> {
-    let local = dirs::data_local_dir().ok_or_else(|| io::Error::other("找不到本机应用数据目录"))?;
-    let roaming = dirs::data_dir().ok_or_else(|| io::Error::other("找不到漫游应用数据目录"))?;
+    if !crate::ENV.production() {
+        return Err(io::Error::other("开发版不能清理正式版数据"));
+    }
     let executable = fs::canonicalize(std::env::current_exe()?)?;
     let install = executable.parent().ok_or_else(|| io::Error::other("找不到应用安装目录"))?;
-    clear(&local, &roaming, install)
+    clear(&AppPaths::installed()?, install)
 }
 
-const POINTERS: [&str; 2] = ["data-location.json", "data-location.pending.json"];
+const POINTERS: [&str; 2] = [DATA_ROOT_POINTER, PENDING_DATA_ROOT_POINTER];
 
-fn clear(local: &Path, roaming: &Path, install: &Path) -> io::Result<()> {
-    let root = local.join("juju");
-    let default_data = root.join("data");
+fn clear(paths: &AppPaths, install: &Path) -> io::Result<()> {
+    let root = paths.app_root();
+    let default_data = paths.default_data_root();
     let mut protected = Vec::new();
-    if let Some(metadata) = metadata(&root)? {
+    if let Some(metadata) = metadata(root)? {
         if !metadata.is_dir() || redirected(&metadata) {
             return Err(io::Error::other("本机目录不是普通目录"));
         }
@@ -51,9 +53,10 @@ fn clear(local: &Path, roaming: &Path, install: &Path) -> io::Result<()> {
     let mut candidates = Vec::new();
     for path in [
         default_data,
-        root.join("logs"),
-        local.join("com.qlxsply.juju"),
-        roaming.join("com.qlxsply.juju"),
+        paths.logs_dir(),
+        paths.runtime_dir(),
+        paths.cache_dir(),
+        paths.webview_dir(),
     ] {
         let Some(metadata) = metadata(&path)? else {
             continue;
@@ -70,16 +73,16 @@ fn clear(local: &Path, roaming: &Path, install: &Path) -> io::Result<()> {
         // On Windows remove_dir_all does not follow directory symlinks or junctions.
         fs::remove_dir_all(path)?;
     }
-    if let Ok(resolved) = fs::canonicalize(&root)
+    if let Ok(resolved) = fs::canonicalize(root)
         && !protected.iter().any(|path| is_within(&resolved, path))
     {
-        for name in POINTERS.into_iter().chain(["update-notifications.json"]) {
+        for name in POINTERS {
             let path = root.join(name);
             if metadata(&path)?.is_some_and(|entry| entry.is_file() && !redirected(&entry)) {
                 fs::remove_file(path)?;
             }
         }
-        match fs::remove_dir(&root) {
+        match fs::remove_dir(root) {
             Ok(()) => {}
             Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => {}
             Err(error) => return Err(error),
@@ -120,7 +123,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("juju-uninstall-{}", uuid::Uuid::new_v4()));
         let root = base.join("juju");
         let custom = root.join("logs").join("business");
-        let pending = base.join("com.qlxsply.juju").join("pending");
+        let pending = root.join("runtime").join("pending");
         for path in [&custom, &pending, &root.join("data")] {
             fs::create_dir_all(path).unwrap();
             fs::write(path.join("juju.json"), b"fixture").unwrap();
@@ -136,7 +139,7 @@ mod tests {
             serde_json::json!({ "dataRoot": pending }).to_string(),
         )
         .unwrap();
-        clear(&base, &base.join("roaming"), &fs::canonicalize(&root).unwrap()).unwrap();
+        clear(&AppPaths::production(&base), &fs::canonicalize(&root).unwrap()).unwrap();
         assert!(!root.join("data").exists());
         assert!(!root.join(POINTERS[0]).exists());
         assert!(root.join("uninstall.exe").is_file());
@@ -153,7 +156,7 @@ mod tests {
         fs::create_dir_all(&install).unwrap();
         fs::create_dir(root.join("logs")).unwrap();
         fs::write(install.join("unrelated.txt"), b"keep").unwrap();
-        clear(&base, &base.join("roaming"), &fs::canonicalize(&install).unwrap()).unwrap();
+        clear(&AppPaths::production(&base), &fs::canonicalize(&install).unwrap()).unwrap();
         assert!(install.join("unrelated.txt").is_file());
         assert!(!root.join("logs").exists());
         fs::remove_dir_all(base).unwrap();

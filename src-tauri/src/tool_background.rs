@@ -312,16 +312,18 @@ impl Host {
             }
             "read" | "readRuntime" => {
                 let runtime = op == "readRuntime";
+                let tool = self.tool.clone();
                 let app = self.app.clone();
                 let directory = self.directory.clone();
                 let name = field("name")?.to_owned();
                 self.blocking(move || {
-                    let directory = if runtime { tool_documents::runtime_directory(&app, &directory)? } else { directory };
+                    let directory = if runtime { tool_documents::runtime_directory(&app, &tool)? } else { directory };
                     wrap(tool_documents::read(&directory, &name)?)
                 })
             }
             "write" | "writeRuntime" => {
                 let runtime = op == "writeRuntime";
+                let tool = self.tool.clone();
                 let app = self.app.clone();
                 let lease = self.writes.lease()?;
                 let directory = self.directory.clone();
@@ -334,7 +336,7 @@ impl Host {
                     if !live.load(Ordering::Acquire) {
                         return Err(ServiceError::new(ErrorCode::Stopped, "工具后台正在停止。"));
                     }
-                    let directory = if runtime { tool_documents::runtime_directory(&app, &directory)? } else { directory };
+                    let directory = if runtime { tool_documents::runtime_directory(&app, &tool)? } else { directory };
                     wrap(tool_documents::write(&directory, &name, &text, revision.as_deref())?)
                 })
             }
@@ -517,7 +519,7 @@ impl Host {
                 self.blocking(move || {
                     let _lease = lease;
                     if live.load(Ordering::Acquire) && AppSettings::load(&app)?.show_tool_notifications {
-                        app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())?;
+                        app.notification().builder().title(crate::ENV.title(&title)).body(body).show().map_err(|e| e.to_string())?;
                     }
                     Ok(Value::Null)
                 })

@@ -20,9 +20,9 @@ import type { TotoItem, TotoQuickPreview, TotoToolSettings } from "./model";
 import { WindowActions } from "../../components/shell/WindowFrame";
 import { toolCloseCoordinator } from "../../services/tool-close";
 import { findShortcutConflicts, matchesShortcut, shortcutIsEnabled } from "../../sdk/shortcuts";
-import { totoFixedClose, totoShortcuts } from "./model";
+import { totoShortcuts } from "./model";
 import { useTimeContext } from "../../components/date-time/time-context";
-import { closeCurrentToolWindow, openSettingsWindow } from "../../services/desktop";
+import { openSettingsWindow } from "../../services/desktop";
 import {
     addTotoQuickItem,
     defaultTotoToolSettings,
@@ -301,20 +301,10 @@ export function TotoToolWindow() {
         return window.confirm("事项尚有未保存的更改，仍要关闭 ToTo 吗？");
     }), [content, mode, notes, planDate, planTime, quickInput, reminderDate, reminderTime, target, usePlan, useReminder]);
 
-    const close = useCallback(async () => {
-        await closeCurrentToolWindow();
-    }, []);
-
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
-            const closeKey = matchesShortcut(totoFixedClose.value, event);
-            if (event.defaultPrevented || (closeKey && event.target instanceof Element && event.target.closest('[role="dialog"]'))) return;
+            if (event.defaultPrevented) return;
             if (mode) {
-                if (closeKey) {
-                    event.preventDefault();
-                    setMode(null);
-                    return;
-                }
                 if (event.key === "Enter" && !event.isComposing && !event.shiftKey && !event.altKey
                     && event.target instanceof HTMLInputElement) {
                     event.preventDefault();
@@ -331,10 +321,6 @@ export function TotoToolWindow() {
             }
             const entries = totoShortcuts(toolSettings).filter(entry => entry.contexts.includes("main"));
             const conflicts = findShortcutConflicts(entries);
-            if (closeKey) {
-                if (shortcutIsEnabled(conflicts, totoFixedClose.id)) void close();
-                return;
-            }
             const shortcut = entries.find(({ id, value }) => shortcutIsEnabled(conflicts, id) && matchesShortcut(value, event))?.id;
             if (!shortcut || event.repeat) return;
             event.preventDefault();
@@ -348,7 +334,7 @@ export function TotoToolWindow() {
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-    }, [close, mode, refresh, save, selected, toolSettings]);
+    }, [mode, refresh, save, selected, toolSettings]);
 
     const dialogTitle = mode === "add" ? "新增" : mode === "edit" ? "编辑" : mode === "complete" ? "完成" : mode === "cancel" ? "取消" : "详情";
 
@@ -372,7 +358,7 @@ export function TotoToolWindow() {
                 title={dialogTitle}
                 className={`toto-item-dialog${mode === "edit" ? " toto-item-dialog--edit" : mode === "detail" || mode === "complete" || mode === "cancel" ? " toto-item-dialog--expanded" : ""}`}
                 open={mode !== null}
-                onOpenChange={(open) => { if (!open) setMode(null); }}
+                onOpenChange={(open) => { if (!open && !busyRef.current) { setError(""); setMode(null); } }}
                 footer={mode === "detail" ? <JuButton onClick={() => setMode(null)}>关闭</JuButton> : <><JuButton variant="outline" onClick={() => setMode(null)}>取消</JuButton><JuButton loading={busy} onClick={() => void save()}>{mode === "complete" || mode === "cancel" ? "确认" : mode === "edit" ? "保存" : "新增"}</JuButton></>}
             >
                 {mode === "add" && <div className="toto-quick-editor">

@@ -8,6 +8,10 @@ rust-version = "1.94"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+[features]
+production = []
+development-tools = ["tauri/devtools"]
+
 [lib]
 name = "juju_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -16,6 +20,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.7.6", features = [] }
 
 [dependencies]
+dirs = "7"
 serde_json = "1.0"
 semver = "1"
 serde = { version = "1.0", features = ["derive"] }
@@ -46,7 +51,6 @@ base64 = "0.22"
 minisign-verify = "0.3"
 
 [target.'cfg(windows)'.dependencies]
-dirs = "7"
 webview2-com = "0.39.1"
 windows-core = "0.62.2"
 windows-sys = { version = "0.61.2", features = [

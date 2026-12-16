@@ -1,4 +1,4 @@
-use crate::{builtin_tools, file_io, unified_config::UnifiedConfig};
+use crate::{builtin_tools, data_root::DataRoot, file_io};
 use crate::service_error::{ErrorCode, ServiceError};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -24,7 +24,7 @@ pub struct FileEntry {
 pub fn directory(app: &AppHandle, tool: &str) -> Result<PathBuf, String> {
     builtin_tools::get(tool).ok_or("未知工具。")?;
     let root =
-        file_io::canonicalize(&app.state::<UnifiedConfig>().root).map_err(|e| e.to_string())?;
+        file_io::canonicalize(&app.state::<DataRoot>().path).map_err(|e| e.to_string())?;
     let tools = checked_child(&root, "tools")?;
     file_io::create_dir_all(&tools).map_err(|e| e.to_string())?;
     let tools = file_io::canonicalize(&tools).map_err(|e| e.to_string())?;
@@ -203,13 +203,9 @@ pub(crate) fn list_directory(path: &Path) -> Result<Vec<FileEntry>, String> {
     Ok(files)
 }
 
-// Scope local scheduling state to the canonical tool directory, including its data root.
-pub(crate) fn runtime_directory(app: &AppHandle, directory: &Path) -> Result<PathBuf, String> {
-    let key = format!("{:x}", Sha256::digest(directory.as_os_str().as_encoded_bytes()));
-    let local = crate::settings::app_data_directory(app)?;
-    let path = document_path(&local, &format!("tool-runtime/{key}"))?;
-    file_io::create_dir_all(&path).map_err(|e| e.to_string())?;
-    Ok(path)
+pub(crate) fn runtime_directory(app: &AppHandle, tool: &str) -> Result<PathBuf, String> {
+    let root = app.state::<DataRoot>();
+    app.state::<crate::app_paths::AppPaths>().tool_runtime_dir(tool, &root)
 }
 
 fn move_file(directory: &Path, from: &str, to: &str) -> Result<(), String> {

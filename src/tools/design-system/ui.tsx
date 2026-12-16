@@ -6,12 +6,8 @@ import { JuDateTimePicker, JuScrollArea, JuSelect } from "../../components/ju";
 import { TimeContextStore, useTimeContext } from "../../components/date-time/time-context";
 import { useThemeStore } from "../../design-system/theme-store";
 import { tokenCategories } from "../../design-system/tokens";
-import { useWindowEscape } from "../../hooks/useWindowEscape";
-import { configDefault } from "../../sdk/config-defaults";
-import { closeCurrentToolWindow } from "../../services/desktop";
 import { componentPageGroups, listPage, type ShowcasePage } from "./component-pages";
 import { TokenExamples } from "./TokenExamples";
-import declarations from "./config-declarations.json";
 
 const tokenPages: ShowcasePage[] = tokenCategories.map((category) => ({
     id: `token-${category}`,
@@ -41,8 +37,6 @@ function openPreviewClock() {
 }
 
 export default function DesignSystemShowcase() {
-    useWindowEscape(() => { void closeCurrentToolWindow().catch((error: unknown) => console.error("无法关闭设计系统工作台：", error)); },
-        configDefault(declarations, "closeShowcase", "string", "shortcut"));
     const appTime = useTimeContext();
     const [page, setPage] = useState(locationPage);
     const { componentGuide } = page;

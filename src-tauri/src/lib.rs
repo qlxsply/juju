@@ -1,4 +1,8 @@
+mod app_environment;
+mod app_paths;
+mod data_root;
 mod builtin_tools;
+use app_environment::ENV;
 mod config_reconcile;
 mod config_store;
 mod unified_config;
@@ -335,6 +339,9 @@ fn commit_app_settings(
     let _settings_guard = SETTINGS_TRANSACTION_LOCK.try_lock().map_err(|_| "设置正在更新，请稍后重试。")?;
     if app.state::<tool_close::ToolCloseChecks>().is_busy() { return Err("正在退出或停用工具，请稍后重试。".into()); }
     let previous = AppSettings::load(app)?;
+    if !ENV.production() && (changes.contains_key("startAtLogin") || changes.contains_key("autoCheckUpdates")) {
+        return Err("开发版不支持开机启动和自动更新。".into());
+    }
     let settings = previous.with_changes(changes, config_revision, shortcuts_revision)?;
     let service = app.state::<unified_config::UnifiedConfig>();
     let Some((file, revision, changes)) = AppSettings::prepare_save(&service, &previous, &settings)? else { return Ok(()); };
@@ -346,11 +353,10 @@ fn commit_app_settings(
             return Err(error);
         }
     }
-    let autostart = app.autolaunch();
-    let change_autostart = previous.start_at_login != settings.start_at_login;
-    let set_autostart = |enabled| if enabled { autostart.enable() } else { autostart.disable() };
+    let change_autostart = ENV.production() && previous.start_at_login != settings.start_at_login;
+    let set_autostart = |enabled| if enabled { app.autolaunch().enable() } else { app.autolaunch().disable() };
     let prior_autostart = if change_autostart {
-        let enabled = autostart.is_enabled().map_err(|error| error.to_string())?;
+        let enabled = app.autolaunch().is_enabled().map_err(|error| error.to_string())?;
         set_autostart(settings.start_at_login).map_err(|error| error.to_string())?;
         Some(enabled)
     } else { None };
@@ -445,6 +451,7 @@ fn get_window_shortcuts(window: tauri::WebviewWindow) -> Result<Vec<WindowShortc
 }
 
 fn shortcut_policy(app: &AppHandle, settings: &AppSettings) -> Result<Registrations, String> {
+    if !ENV.global_shortcuts() { return Ok(Registrations::new()); }
     let windows = window_shortcuts(app, settings)?.into_iter().map(|entry| entry.value).collect::<Vec<_>>();
     Ok(filter_conflicting_globals(&settings.leader_shortcut, &settings.tool_global_shortcuts, &settings.tool_enabled, &windows))
 }
@@ -636,7 +643,7 @@ fn save_pending_data_root(app: &AppHandle, pending: Option<&str>) -> Result<(), 
     if app.state::<tool_close::ToolCloseChecks>().is_busy() {
         return Err("正在退出或停用工具，请稍后重试。".into());
     }
-    settings::set_pending_data_root(app, pending)?;
+    data_root::set_pending_data_root(app, pending)?;
     match AppSettings::load(app) {
         Ok(settings) => { let _ = app.emit("app:settings-changed", settings); }
         Err(error) => log::warn!("待切换目录已保存，但无法广播设置：{error}"),
@@ -806,8 +813,8 @@ fn ensure_main_window_with_policy(app: &AppHandle, ignore_existing: bool) -> Res
         window.set_focus().map_err(|error| format!("激活主界面失败：{error}"))?;
     } else {
         let instance = uuid::Uuid::new_v4().to_string();
-        let builder = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App(format!("/?instance={instance}").into()))
-            .title("JuJu").inner_size(750.0, 464.0).min_inner_size(750.0, 320.0)
+        let builder = app_environment::window(app, "main", tauri::WebviewUrl::App(format!("/?instance={instance}").into()), "JuJu")
+            .inner_size(750.0, 464.0).min_inner_size(750.0, 320.0)
             .decorations(false).resizable(false).visible(false).center()
             .on_page_load(|window, payload| {
                 log::info!("主界面页面加载 窗口={} 阶段={:?} 来源={}://{}",
@@ -873,8 +880,7 @@ fn request_settings_window(app: &AppHandle, section: Option<&str>) -> Result<(),
     let url = format!("/?window=settings&instance={instance}{}", section.map(|section| format!("&section={section}")).unwrap_or_default());
     let position = app.try_state::<WindowPositionStore>()
         .and_then(|store| store.0.lock().ok().and_then(|positions| positions.get("settings").copied()));
-    let mut builder = tauri::WebviewWindowBuilder::new(app, "settings", tauri::WebviewUrl::App(url.into()))
-        .title("JuJu 设置")
+    let mut builder = app_environment::window(app, "settings", tauri::WebviewUrl::App(url.into()), "JuJu 设置")
         .inner_size(position.and_then(|p| p.width).unwrap_or(860.0).max(670.0), position.and_then(|p| p.height).unwrap_or(590.0).max(470.0))
         .min_inner_size(670.0, 470.0).decorations(false).visible(false)
         .maximized(position.is_some_and(|p| p.maximized));
@@ -910,7 +916,7 @@ fn request_settings_window(app: &AppHandle, section: Option<&str>) -> Result<(),
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = tauri::menu::MenuBuilder::new(app)
-        .text("show", "JuJu")
+        .text("show", ENV.title("JuJu"))
         .text("settings", "设置")
         .separator()
         .text("exit", "退出")
@@ -918,7 +924,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip("JuJu");
+        .tooltip(ENV.title("JuJu"));
 
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
@@ -1218,7 +1224,9 @@ fn disable_form_history(webview: tauri::Webview) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    assert_eq!(context.config().identifier, ENV.identifier(), "构建渠道与应用标识不匹配");
+    let mut builder = tauri::Builder::default()
         .on_webview_event(|window, event| {
             if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 tool_file_transfer::record_drop(window, paths);
@@ -1311,12 +1319,13 @@ pub fn run() {
             })
             .build())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_updater::Builder::new().pubkey(update_check::public_key()).build())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
+        .plugin(tauri_plugin_notification::init());
+    if ENV.production() {
+        builder = builder
+            .plugin(tauri_plugin_updater::Builder::new().pubkey(update_check::public_key()).build())
+            .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None));
+    }
+    builder
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -1426,28 +1435,27 @@ pub fn run() {
             report_window_readiness,
         ])
         .setup(|app| {
+            use tauri_plugin_dialog::DialogExt;
+            let startup_error = |message: String| {
+                app.dialog().message(&message).title(ENV.title("JuJu 启动失败"))
+                    .kind(tauri_plugin_dialog::MessageDialogKind::Error).blocking_show();
+                std::io::Error::other(message)
+            };
+            app.manage(app_paths::AppPaths::initialize().map_err(startup_error)?);
             logging::initialize(app.handle());
             app.manage(WindowPositionStore::default());
-            if let Ok(directory) = app.path().app_config_dir() {
-                let old_state = directory.join(".window-state.json");
-                if let Err(error) = file_io::remove_file(old_state) {
-                    if error.kind() != std::io::ErrorKind::NotFound {
-                        log::warn!("Could not remove obsolete window state: {error}");
-                    }
-                }
-            }
+            let settings = AppSettings::startup_check(app.handle()).map_err(startup_error)?;
             build_tray(app)?;
-
-            let settings =
-                AppSettings::startup_check(app.handle()).map_err(std::io::Error::other)?;
             logging::set_debug(settings.debug_logging);
             holidays::start_background(app.handle());
-            let autostart = app.autolaunch();
-            let autostart_enabled = autostart.is_enabled().map_err(std::io::Error::other)?;
-            if settings.start_at_login && !autostart_enabled {
-                autostart.enable().map_err(std::io::Error::other)?;
-            } else if !settings.start_at_login && autostart_enabled {
-                autostart.disable().map_err(std::io::Error::other)?;
+            if ENV.production() {
+                let autostart = app.autolaunch();
+                let autostart_enabled = autostart.is_enabled().map_err(std::io::Error::other)?;
+                if settings.start_at_login && !autostart_enabled {
+                    autostart.enable().map_err(std::io::Error::other)?;
+                } else if !settings.start_at_login && autostart_enabled {
+                    autostart.disable().map_err(std::io::Error::other)?;
+                }
             }
             let desired = shortcut_policy(app.handle(), &settings)
                 .unwrap_or_else(|error| {
@@ -1472,12 +1480,12 @@ pub fn run() {
 
             if !settings.start_minimized { show_main(app.handle()); }
 
-            if settings.auto_check_updates {
+            if ENV.production() && settings.auto_check_updates {
                 update_check::start_automatic_check(app.handle().clone());
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building juju desktop application")
         .run(|_app, event| {
             if let tauri::RunEvent::ExitRequested { code, api, .. } = event {

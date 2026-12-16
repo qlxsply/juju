@@ -623,7 +623,7 @@ mod credentials {
     };
 
     fn name(id: Uuid) -> Vec<u16> {
-        format!("com.qlxsply.juju/mysql/{id}")
+        format!("{}/mysql/{id}", crate::ENV.identifier())
             .encode_utf16()
             .chain([0])
             .collect()

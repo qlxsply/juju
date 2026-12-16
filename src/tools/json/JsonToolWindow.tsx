@@ -32,10 +32,12 @@ import { JuButton, JuIconButton, JuScrollArea, JuTooltip } from "../../component
 import { toolCloseCoordinator } from "../../services/tool-close";
 import { matchesShortcut, shortcutIsEnabled } from "../../sdk/shortcuts";
 import { useThemeStore } from "../../design-system/theme-store";
-import { closeCurrentToolWindow, openSettingsWindow } from "../../services/desktop";
+import { openSettingsWindow } from "../../services/desktop";
+import { registerOperation, useOperation } from "../../sdk/operation";
+import { InputPrimitive } from "../../components/ui/input";
 import type { ImportedText } from "../../sdk/ui";
 import type { JsonDocument, JsonDocumentSnapshot } from "./documents";
-import { closeShortcut, defaults, jsonShortcutConflicts, refreshShortcut, type JsonCommand } from "./preferences";
+import { defaults, jsonShortcutConflicts, refreshShortcut, type JsonCommand } from "./preferences";
 import { blockEditorShortcut, monacoShortcuts } from "./editor-shortcuts";
 import {
     chooseJsonImportFiles,
@@ -431,8 +433,23 @@ export function JsonToolWindow() {
         }
     };
 
+    const exitComparison = () => {
+        compareRequest.current++;
+        setDiff(null);
+        setCompareMode(false);
+        setCompareA(null);
+        setCompareB(null);
+        listRef.current?.focus();
+    };
+    useOperation({ active: compareMode, cancel: exitComparison });
+    useOperation({ active: !!renameId, cancel: () => {
+        if (renameSaving.current) return;
+        cancelRename();
+        listRef.current?.focus();
+    } });
+
     const runCommand = (command: string) => {
-        if (compareMode && command !== "EnterDiff" && command !== "ExitDiff") return;
+        if (compareMode && command !== "EnterDiff") return;
         switch (command) {
             case "New": void create(); break;
             case "Save": void save(); break;
@@ -456,7 +473,6 @@ export function JsonToolWindow() {
                 if (compareMode) void startCompare();
                 else { setCompareMode(true); setDiff(null); }
                 break;
-            case "ExitDiff": compareRequest.current++; setDiff(null); setCompareMode(false); setCompareA(null); setCompareB(null); break;
             case "Rename": beginRename(); break;
             case "Delete": void remove(); break;
             default: break;
@@ -629,10 +645,6 @@ export function JsonToolWindow() {
         }
     };
 
-    const close = async () => {
-        await closeCurrentToolWindow();
-    };
-
     const startDocumentDrag = (event: React.MouseEvent, sourceId: string) => {
         if (event.button !== 0 || compareMode || renameId) return;
         dragCleanup.current?.();
@@ -654,6 +666,7 @@ export function JsonToolWindow() {
             setDropTarget(target);
         };
         const cleanup = () => {
+            unregister();
             window.removeEventListener("mousemove", move);
             window.removeEventListener("mouseup", up);
             window.removeEventListener("blur", cancel);
@@ -673,6 +686,7 @@ export function JsonToolWindow() {
             window.setTimeout(() => { suppressDragClick.current = false; }, 0);
             if (target) void reorder(sourceId, target.id, target.after);
         };
+        const unregister = registerOperation(cancel, "interaction");
         dragCleanup.current = cleanup;
         window.addEventListener("mousemove", move);
         window.addEventListener("mouseup", up);
@@ -722,18 +736,6 @@ export function JsonToolWindow() {
                 event.preventDefault();
                 event.stopPropagation();
                 if (!compareMode && shortcutIsEnabled(conflicts, refreshShortcut.id)) void refreshList();
-            } else if (matchesShortcut(compareMode ? shortcutMap.ExitDiff : closeShortcut.value, event)) {
-                event.preventDefault();
-                event.stopPropagation();
-                if (!shortcutIsEnabled(conflicts, compareMode ? "ExitDiff" : closeShortcut.id)) return;
-                if (renameId) {
-                    cancelRename();
-                    listRef.current?.focus();
-                } else if (compareMode) {
-                    runCommand("ExitDiff");
-                } else {
-                    void close();
-                }
             } else {
                 if (compareMode) {
                     if (matchesShortcut(shortcutLabel("EnterDiff"), event)) {
@@ -793,7 +795,7 @@ export function JsonToolWindow() {
                         <JuButton disabled={!compareA || !compareB} onClick={() => void startCompare()}>开始对比</JuButton>
                         <JuButton variant="outline" disabled={!compareA || !compareB} onClick={() => { compareRequest.current++; setCompareA(compareB); setCompareB(compareA); setDiff((previous) => previous ? [previous[1], previous[0]] : null); }}>交换 AB</JuButton>
                         <JuButton variant="outline" disabled={!compareA && !compareB} onClick={() => { compareRequest.current++; setCompareA(null); setCompareB(null); setDiff(null); }}>重新选择</JuButton>
-                        <JuButton variant="outline" onClick={() => runCommand("ExitDiff")}>退出对比</JuButton>
+                        <JuButton variant="outline" onClick={exitComparison}>退出对比</JuButton>
                     </> : <>
                     {tooltip(<JuButton variant="outline" onClick={format}><WandSparkles size={15} /> 格式化</JuButton>, "格式化", "Format", "bottom")}
                     {tooltip(<JuButton variant="outline" disabled={!!diff} onClick={() => runCommand("FoldAll")}><ChevronsUp size={15} /> 折叠</JuButton>, "折叠", "FoldAll", "bottom")}
@@ -811,7 +813,7 @@ export function JsonToolWindow() {
             <div className="json-tool-body">
                 <aside className="json-document-sidebar">
                     <div className="json-file-heading"><div className="json-file-heading-title"><strong>文件列表</strong>{compareMode && <span className="json-compare-mode-label">对比模式</span>}</div><span>{documents.length} 个</span></div>
-                    <label className="json-filter"><Search size={15} /><input aria-label="搜索文件" value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="搜索文件" /></label>
+                    <label className="json-filter"><Search size={15} /><InputPrimitive aria-label="搜索文件" value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="搜索文件" /></label>
                     <JuScrollArea className="json-documents-scroll" tabIndex={-1}>
                     <div ref={listRef} className="json-document-list" tabIndex={-1} onKeyDown={onDocumentListKeyDown} onClickCapture={(event) => { if (suppressDragClick.current) { event.preventDefault(); event.stopPropagation(); suppressDragClick.current = false; } }}>
                         {visibleDocuments.map((document) => {
@@ -820,7 +822,11 @@ export function JsonToolWindow() {
                             return <div key={document.id} data-document-id={document.id} className={`json-document-row${!compareMode && current?.document.id === document.id ? " selected" : ""}${slot ? " compare-selected" : ""}${unavailable ? " compare-unavailable" : ""}${dropTarget?.id === document.id ? dropTarget.after ? " drop-after" : " drop-before" : ""}${draggedId === document.id ? " dragging" : ""}`}
                                 onMouseDown={(event) => startDocumentDrag(event, document.id)} onDragStart={(event) => event.preventDefault()}>
                                 {renameId === document.id ? (
-                                    <div className="json-rename"><input aria-label="重命名文档" aria-invalid={!!renameError} autoFocus value={renameValue} onChange={(event) => { setRenameValue(event.currentTarget.value); setRenameError(""); }} onBlur={() => { if (renameSession.current === activeRenameSession && !renameError) void finishRename(); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void finishRename(); } if (event.key === "Escape") { event.preventDefault(); cancelRename(); listRef.current?.focus(); } }} />{renameError && <span role="alert">{renameError}</span>}</div>
+                                    <div className="json-rename"><input aria-label="重命名文档" aria-invalid={!!renameError} autoFocus value={renameValue}
+                                        onChange={(event) => { setRenameValue(event.currentTarget.value); setRenameError(""); }}
+                                        onBlur={() => { if (renameSession.current === activeRenameSession && !renameError) void finishRename(); }}
+                                        onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void finishRename(); } }} />
+                                        {renameError && <span role="alert">{renameError}</span>}</div>
                                 ) : (
                                     <button className="json-document-select" tabIndex={-1} aria-disabled={unavailable || undefined} onMouseDown={() => { if (renameId && renameId !== document.id) cancelRename(); }} onClick={() => { if (unavailable) return; listRef.current?.focus(); void selectDocument(document); }} onDoubleClick={() => { if (!compareMode) beginRename(document); }}>
                                         <FileText size={16} /><span>{document.fileName.replace(/\.json$/i, "")}</span>{slot && <span className="json-compare-badge">{slot}</span>}

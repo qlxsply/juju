@@ -64,7 +64,7 @@ function ToolbarActions({ actions }: { actions: readonly JuListToolbarAction[] }
                     <JuButton variant="outline" aria-label="更多操作">{moreLabel}</JuButton>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
-                    <DropdownMenu.Content className="ju-list-menu ju-list-toolbar-menu" align="start" sideOffset={4}>
+                    <DropdownMenu.Content data-juju-layer="popup" className="ju-list-menu ju-list-toolbar-menu" align="start" sideOffset={4}>
                         {overflow.map(action => <DropdownMenu.Item className="ju-list-menu-item" key={action.key}
                             data-tone={action.variant === "destructive" ? "danger" : undefined} disabled={action.disabled}
                             onSelect={action.onClick}>{action.icon}{action.label}</DropdownMenu.Item>)}

@@ -11,7 +11,5 @@
   { "id": "releaseMemoryOnWindowClose", "name": "关闭窗口时释放内存", "kind": "config", "valueType": "boolean", "editable": true, "default": true },
   { "id": "launcherTimeoutMilliseconds", "name": "主界面组合键超时", "kind": "config", "valueType": "integer", "min": 250, "max": 30000, "editable": true, "default": 2000 },
   { "id": "toolOrder", "name": "工具顺序", "kind": "config", "valueType": "stringArray", "editable": true, "default": [] },
-  { "id": "leaderShortcut", "name": "显示 / 隐藏主界面", "kind": "shortcut", "scope": "global", "editable": true, "default": "Ctrl+Alt+Space" },
-  { "id": "hideLauncher", "name": "隐藏主界面", "kind": "shortcut", "scope": "launcher", "editable": false, "default": "Escape" },
-  { "id": "closeSettings", "name": "关闭设置", "kind": "shortcut", "scope": "window", "contexts": ["settings"], "editable": false, "default": "Escape" }
+  { "id": "leaderShortcut", "name": "显示 / 隐藏主界面", "kind": "shortcut", "scope": "global", "editable": true, "default": "Ctrl+Alt+Space" }
 ]

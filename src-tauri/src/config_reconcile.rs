@@ -43,6 +43,7 @@ impl ValueRule {
             Self::Array(rule) => value.as_array().is_some_and(|values| values.iter().all(|value| rule.accepts(value))),
             Self::Shortcut { allow_none } => value.as_str().is_some_and(|value| {
                 if value.eq_ignore_ascii_case("none") { return *allow_none; }
+                if matches!(value.trim().to_ascii_lowercase().as_str(), "esc" | "escape") { return false; }
                 let mut modifiers = BTreeSet::new();
                 let parts = value.split('+').collect::<Vec<_>>();
                 value.len() <= 128
@@ -303,6 +304,36 @@ mod tests {
         assert_eq!(shortcuts["tools"]["toto"]["shortcut_history"], "Alt+Q");
         assert_eq!(shortcuts["tools"]["json"]["editorUndo"], "Ctrl+Z");
         assert_eq!(shortcuts["app"]["leaderShortcut"], "Ctrl+Alt+Space");
+    }
+
+    #[test]
+    fn reconcile_removes_legacy_escape_actions_and_preserves_other_bindings() {
+        let rules = generated_declarations("shortcut").unwrap();
+        let mut previous = reconcile(None, &rules).unwrap().document;
+        previous["app"]["hideLauncher"] = serde_json::json!("Escape");
+        previous["app"]["leaderShortcut"] = serde_json::json!("Esc");
+        previous["tools"]["json"]["ExitDiff"] = serde_json::json!("Escape");
+        previous["tools"]["toto"]["fixedClose"] = serde_json::json!("Escape");
+        previous["tools"]["json"]["Save"] = serde_json::json!("Ctrl+S");
+        let raw = serde_json::to_vec(&previous).unwrap();
+        let result = reconcile(Some(&raw), &rules).unwrap();
+        assert!(result.backup_required);
+        assert_eq!(result.document["app"]["leaderShortcut"], "Ctrl+Alt+Space");
+        assert_eq!(result.document["tools"]["json"]["Save"], "Ctrl+S");
+        assert!(result.document["app"].get("hideLauncher").is_none());
+        assert!(result.document["tools"]["json"].get("ExitDiff").is_none());
+        assert!(result.document["tools"]["toto"].get("fixedClose").is_none());
+    }
+
+    #[test]
+    fn escape_is_reserved_across_all_shortcut_scopes() {
+        for allow_none in [true, false] {
+            let rule = ValueRule::Shortcut { allow_none };
+            for value in ["Escape", "esc", " ESCAPE "] {
+                assert!(!rule.accepts(&serde_json::json!(value)));
+            }
+            assert!(rule.accepts(&serde_json::json!("Ctrl+Escape")));
+        }
     }
 
     #[test]

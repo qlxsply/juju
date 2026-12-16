@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FocusEvent } from "react";
+import { registerPicker, restoringPickerFocus, showPicker } from "./picker-dismissal";
+import { beginFieldEdit, endFieldEdit } from "../../hooks/useDraftField";
 import AirDatepicker, { type AirDatepickerOptions } from "air-datepicker";
 import { CalendarDays, Clock3, X } from "lucide-react";
 import {
@@ -144,6 +146,8 @@ export function AirDateTimePicker(props: AirPickerProps) {
     const skipInitialSync = useRef(false);
     const latestProps = useRef(props);
     const directInputRef = useRef(false);
+    const baseline = useRef<string | null>(null);
+    const dismiss = useRef<(() => void) | undefined>(undefined);
     const userCommitRef = useRef<{ value: string | null } | null>(null);
     const timeSelectedRef = useRef(false);
     const timeReferenceRef = useRef<{ hour: number; minute: number } | null>(null);
@@ -305,10 +309,14 @@ export function AirDateTimePicker(props: AirPickerProps) {
         });
         return {
             ...makePickerOptions(current, formats, selectedValue, pickerClass, positionRef.current, onAirSelect),
+            onHide: (complete: boolean) => { if (!complete) dismiss.current?.(); },
             onShow: (complete: boolean) => {
-                if (complete || latestProps.current.mode === "time") return;
+                if (complete) return;
                 const picker = pickerRef.current;
                 if (!picker) return;
+                dismiss.current?.();
+                dismiss.current = registerPicker(picker);
+                if (latestProps.current.mode === "time") return;
                 const options = latestProps.current;
                 let target = toNowCarrier(options);
                 try {
@@ -395,14 +403,6 @@ export function AirDateTimePicker(props: AirPickerProps) {
             }, 0);
         };
         picker.$datepicker.addEventListener("focusout", onPopupFocusOut);
-        const onPopupKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            input.focus();
-            picker.hide();
-        };
-        picker.$datepicker.addEventListener("keydown", onPopupKeyDown);
 
         const timeDisplay = () => current.mode === "time" ? picker.$datepicker.querySelector<HTMLElement>(".air-datepicker-time--current") : null;
         const updateTimeDisplay = () => {
@@ -464,7 +464,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
         return () => {
             document.removeEventListener("mousedown", keepInputFocusedWhilePointerSelecting, true);
             picker.$datepicker.removeEventListener("focusout", onPopupFocusOut);
-            picker.$datepicker.removeEventListener("keydown", onPopupKeyDown);
+            dismiss.current?.();
             timeObserver?.disconnect();
             picker.$datepicker.removeEventListener("input", syncTimeHourBounds, true);
             picker.$datepicker.removeEventListener("pointerup", selectSliderPosition);
@@ -563,24 +563,21 @@ export function AirDateTimePicker(props: AirPickerProps) {
                     defaultValue={selectionState.error ? actualValue : ""}
                     disabled={props.disabled}
                     id={inputId}
-                    onKeyDown={(event) => {
-                        if (event.key !== "Escape" || !pickerRef.current?.visible) return;
-                        event.preventDefault();
-                        event.stopPropagation();
-                        pickerRef.current.hide();
-                    }}
-                    onFocus={() => {
+                    onFocus={(event) => {
                         if (latestProps.current.readOnly || latestProps.current.disabled) return;
                         const picker = pickerRef.current;
-                        // Explicitly show on focus: Air Datepicker's native focus handler can
-                        // be skipped after its animated hide callback removes the popup node.
-                        if (picker?.visible && !picker.$datepicker.isConnected) {
-                            (picker as unknown as { visible: boolean }).visible = false;
+                        if (!restoringPickerFocus(event.currentTarget) && !picker?.$datepicker.contains(event.relatedTarget)) {
+                            baseline.current = lastCommittedValue.current;
                         }
-                        picker?.show();
-                        picker?.$datepicker.classList.add("-juju-visible-");
+                        if (latestProps.current.onBlur) beginFieldEdit(event.currentTarget, () => {
+                            directInputRef.current = false;
+                            if (baseline.current !== lastCommittedValue.current) commit(baseline.current);
+                        });
+                        showPicker(picker);
                     }}
+                    onClick={() => { if (!props.readOnly) showPicker(pickerRef.current); }}
                     onBlur={(event: FocusEvent<HTMLInputElement>) => {
+                        if (!endFieldEdit(event.currentTarget) || restoringPickerFocus(event.currentTarget)) return;
                         const current = latestProps.current;
                         if (directInputRef.current && !current.readOnly) {
                             const typedValue = processTypedValue(event.currentTarget, current, nativeFormat);
@@ -592,7 +589,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
                         directInputRef.current = false;
                         window.setTimeout(() => {
                             const picker = pickerRef.current;
-                            if (picker?.visible && picker.$datepicker.contains(document.activeElement)) return;
+                            if (document.activeElement === inputRef.current || (picker?.visible && picker.$datepicker.contains(document.activeElement))) return;
                             latestProps.current.onBlur?.(blurredValue);
                         }, 0);
                     }}
@@ -625,6 +622,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
                             pickerRef.current?.clear({ silent: true });
                             if (inputRef.current) inputRef.current.value = "";
                             commit(null);
+                            baseline.current = null;
                             if (props.mode === "time") seedTimeRef.current?.();
                             latestProps.current.onBlur?.(null);
                         }}><X size={14} aria-hidden="true" /></button>

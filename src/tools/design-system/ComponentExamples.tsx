@@ -129,7 +129,7 @@ export function IconButtonExamples() {
                         <JuIconButton label="更多操作" size="compact"><Ellipsis size={16} aria-hidden="true" /></JuIconButton>
                     </DropdownMenu.Trigger>
                     <DropdownMenu.Portal>
-                        <DropdownMenu.Content className="showcase-action-menu" sideOffset={4} align="start">
+                        <DropdownMenu.Content data-juju-layer="popup" className="showcase-action-menu" sideOffset={4} align="start">
                             {["编辑", "复制", "删除"].map((item) => (
                                 <DropdownMenu.Item className="showcase-action-menu-item" key={item} onSelect={() => setAction(item)}>
                                     {item}

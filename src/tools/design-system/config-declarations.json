@@ -1,3 +1,2 @@
 [
-  { "id": "closeShowcase", "name": "关闭设计系统工作台", "kind": "shortcut", "scope": "window", "contexts": ["main"], "editable": false, "default": "Escape" }
 ]

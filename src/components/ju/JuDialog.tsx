@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { JuScrollArea } from "./JuScrollArea";
 import {
     DialogClose,
@@ -34,12 +34,19 @@ export function JuDialog({
     onOpenChange,
     className,
 }: JuDialogProps) {
+    const opener = useRef<HTMLElement | null>(null);
     return (
         <DialogRoot open={open} onOpenChange={onOpenChange}>
             {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
             <DialogPortal>
                 <DialogOverlay className="ju-dialog-overlay" />
-                <DialogContent className={`ju-dialog-content${className ? ` ${className}` : ""}`}
+                <DialogContent data-juju-layer="dialog" className={`ju-dialog-content${className ? ` ${className}` : ""}`}
+                    onOpenAutoFocus={() => {
+                        opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                    }}
+                    onCloseAutoFocus={() => {
+                        if (!trigger && opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+                    }}
                     {...(!description ? { "aria-describedby": undefined } : {})}>
                     <div className="ju-dialog-heading">
                         <div className="ju-dialog-title-row">

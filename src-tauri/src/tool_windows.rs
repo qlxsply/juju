@@ -106,12 +106,12 @@ pub fn open(
     if let Some(key) = key {
         url.query_pairs_mut().append_pair("key", key);
     }
-    let mut builder = tauri::WebviewWindowBuilder::new(
+    let mut builder = crate::app_environment::window(
         app,
         &label,
         tauri::WebviewUrl::App(format!("/?{}", url.query().expect("generated query")).into()),
+        title.unwrap_or(&spec.title),
     )
-    .title(title.unwrap_or(&spec.title))
     .inner_size(width, height)
     .visible(false)
     .resizable(spec.resizable)

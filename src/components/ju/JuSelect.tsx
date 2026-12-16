@@ -75,10 +75,6 @@ export function JuSelect({
     const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
         if (disabled) return;
         if (event.key === "Tab") { setOpen(false); return; }
-        if (event.key === "Escape") {
-            if (open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
-            return;
-        }
         if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
             event.preventDefault();
             if (!open) { openList(event.key === "Home" ? "first" : event.key === "End" ? "last" : undefined); return; }

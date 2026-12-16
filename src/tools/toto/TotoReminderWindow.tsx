@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { matchesShortcut } from "../../sdk/shortcuts";
-import { totoFixedClose } from "./model";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -89,17 +87,6 @@ export function TotoReminderWindow() {
         });
         return () => { disposed = true; unmark?.(); stop?.(); };
     }, []);
-
-    useEffect(() => {
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (matchesShortcut(totoFixedClose.value, event)) {
-                event.preventDefault();
-                void resolve(false);
-            }
-        };
-        window.addEventListener("keydown", onKeyDown);
-        return () => window.removeEventListener("keydown", onKeyDown);
-    }, [resolve]);
 
     return (
         <div className="toto-reminder-window">

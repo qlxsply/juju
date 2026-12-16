@@ -25,6 +25,7 @@ export async function prepareReleaseConfig(root, output) {
         readFile(join(root, "src-tauri", "tauri.release.conf.json"), "utf8"),
     ]);
     const config = JSON.parse(rawConfig);
+    config.bundle.createUpdaterArtifacts = true;
     const key = validatePublicKey(rawKey);
     config.plugins ??= {};
     config.plugins.updater = { ...config.plugins.updater, pubkey: key };

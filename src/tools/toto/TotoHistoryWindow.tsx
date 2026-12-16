@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
-import { matchesShortcut } from "../../sdk/shortcuts";
-import { totoFixedClose } from "./model";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
@@ -9,7 +7,6 @@ import { JuButton, JuList, JuDialog, JuInput, JuSelect, JuPresetDateRangePicker,
 import { presetDateRange } from "../../components/date-time/date-range-presets";
 import type { JuListColumn } from "../../components/ju";
 import { loadTotoHistory, type TotoHistoryItem } from "./client";
-import { closeCurrentToolWindow } from "../../services/desktop";
 import { useTimeContext } from "../../components/date-time/time-context";
 
 const pageSizes = [10, 20, 50, 100, 200, 500];
@@ -141,25 +138,12 @@ export function TotoHistoryWindow() {
         void refresh();
     };
 
-    const close = useCallback(async () => {
-        await closeCurrentToolWindow();
-    }, []);
-
-    useEffect(() => {
-        const onKeyDown = (event: globalThis.KeyboardEvent) => {
-            if (!matchesShortcut(totoFixedClose.value, event) || event.defaultPrevented || detailItem) return;
-            if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="listbox"]')) return;
-            if (document.querySelector(".air-datepicker.-active-")) return;
-            void close();
-        };
-        window.addEventListener("keydown", onKeyDown);
-        return () => window.removeEventListener("keydown", onKeyDown);
-    }, [close, detailItem]);
-
     return (
         <div className="toto-history-window">
             <div className="toto-history-filterbar">
-                <JuInput label="搜索事项内容或备注" labelHidden value={searchDraft} placeholder="搜索事项内容或备注" onChange={(event) => setSearchDraft(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") runQuery(); }} />
+                <JuInput label="搜索事项内容或备注" labelHidden value={searchDraft} placeholder="搜索事项内容或备注"
+                    onChange={(event) => setSearchDraft(event.currentTarget.value)} onCancelEdit={() => setSearchDraft(search)}
+                    onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) runQuery(); }} />
                 <JuSelect ariaLabel="历史事项状态" value={statusDraft} onValueChange={setStatusDraft} options={[{ value: "all", label: "全部状态" }, { value: "已完成", label: "已完成" }, { value: "已取消", label: "已取消" }]} />
                 <JuPresetDateRangePicker
                     {...timeContext}

@@ -1,7 +1,7 @@
 import { SettingRow, SettingsSection, ShortcutRow, ToolSwitch, ValidatedNumberSetting } from "../../components/shell/settings-controls";
 import type { ToolSettingsProps } from "../../sdk/settings";
 import { changeJsonSettings } from "./client";
-import { closeShortcut, defaultShortcuts, jsonShortcutConflicts, refreshShortcut, shortcutError, shortcutLabels, type JsonCommand, type JsonSettings } from "./preferences";
+import { jsonShortcutConflicts, refreshShortcut, shortcutError, shortcutLabels, type JsonCommand, type JsonSettings } from "./preferences";
 import { settingsCache as cache } from "./settings-data";
 import { shortcutIsEnabled } from "../../sdk/shortcuts";
 import { monacoShortcuts } from "./editor-shortcuts";
@@ -23,9 +23,8 @@ export default function JsonSettingsPanel({ reportError, globalShortcutConflict 
         }
     };
     const conflicts = jsonShortcutConflicts(settings.shortcuts);
-    const exitDiff = { id: "ExitDiff", name: shortcutLabels.ExitDiff, value: defaultShortcuts.ExitDiff };
     const labels: Record<string, string> = { ...shortcutLabels, ...Object.fromEntries([
-        [refreshShortcut.id, refreshShortcut.name], [closeShortcut.id, closeShortcut.name],
+        [refreshShortcut.id, refreshShortcut.name],
         ...monacoShortcuts.map(({ id, label }) => [id, label]),
     ]) };
     const conflictMessage = (id: string, value: string) => [
@@ -66,7 +65,6 @@ export default function JsonSettingsPanel({ reportError, globalShortcutConflict 
         </SettingsSection>
         <SettingsSection title="窗口与文档快捷键">
             {(["Save", "New", "CopyFile"] as const).map(editableShortcut)}
-            {fixedShortcut(closeShortcut)}
         </SettingsSection>
         <SettingsSection title="编辑器快捷键">
             {(["Format", "FoldAll", "UnfoldAll", "UnfoldLevel", "CopyText", "CopyMinified"] as const).map(editableShortcut)}
@@ -78,7 +76,6 @@ export default function JsonSettingsPanel({ reportError, globalShortcutConflict 
         </SettingsSection>
         <SettingsSection title="对比快捷键">
             {editableShortcut("EnterDiff")}
-            {fixedShortcut(exitDiff)}
         </SettingsSection>
     </>;
 }

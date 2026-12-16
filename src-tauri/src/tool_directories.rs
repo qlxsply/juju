@@ -1,4 +1,4 @@
-use crate::{file_io, tool_documents, unified_config::UnifiedConfig};
+use crate::{data_root::DataRoot, file_io, tool_documents};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -83,7 +83,7 @@ fn root(local: &Path, selection: &Path) -> Result<PathBuf, String> {
 
 fn selection_path(window: &WebviewWindow, tool: &str) -> Result<PathBuf, String> {
     tool_documents::document_path(
-        &window.state::<UnifiedConfig>().root,
+        &window.state::<DataRoot>().path,
         &format!("directory-selections/{tool}.json"),
     )
 }

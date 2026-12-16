@@ -36,8 +36,6 @@ export interface TotoQuickPreview {
 export type TotoToolSettings = Record<string, string>;
 const shortcutDefaults = manifest.shortcutSources[0].defaults;
 const shortcutSource = manifest.shortcutSources[0];
-export const totoFixedClose = Object.entries(shortcutSource.fixedDeclarations)
-    .map(([value, entry]) => ({ value, ...entry })).find(entry => entry.id === "fixedClose")!;
 export const totoShortcutLabels = shortcutSource.labels;
 export function totoShortcuts(settings: TotoToolSettings) {
     return [
@@ -45,7 +43,6 @@ export function totoShortcuts(settings: TotoToolSettings) {
             id, contexts, owner: manifest.id, label: totoShortcutLabels[id as keyof typeof totoShortcutLabels],
             value: settings[id], scope: "window" as const,
         })),
-        { ...totoFixedClose, owner: manifest.id, label: totoFixedClose.name, scope: "window" as const },
     ];
 }
 export const defaultTotoToolSettings: TotoToolSettings = {

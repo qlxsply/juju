@@ -1,5 +1,6 @@
 import { useId, type CSSProperties } from "react";
 import "./JuSlider.css";
+import { InputPrimitive } from "../ui/input";
 
 type JuSliderProps = {
     label: string;
@@ -31,7 +32,7 @@ export function JuSlider({
             <span className="ju-slider-value" aria-hidden={readOnly ? undefined : true}>{formatted ?? current}</span>
         </div>
         <div className="ju-slider-control" style={{ "--ju-slider-position": `${percent}%` } as CSSProperties}>
-            {!readOnly && <input id={inputId} className="ju-slider-input" type="range"
+            {!readOnly && <InputPrimitive id={inputId} className="ju-slider-input" type="range"
                 min={min} max={upperBound} step={step} value={current} aria-valuetext={formatted}
                 onChange={event => onValueChange?.(event.currentTarget.valueAsNumber)} />}
             <div className="ju-slider-track" aria-hidden="true">

@@ -28,9 +28,6 @@ export function TotoTaskList({ items, selectedId, onSelect, onOpen }: {
                 const current = textControls.indexOf(event.target);
                 const next = (current + (event.key === "ArrowRight" ? 1 : -1) + textControls.length) % textControls.length;
                 textControls[next].focus({ preventScroll: true });
-            } else if (event.key === "Escape") {
-                event.preventDefault();
-                event.currentTarget.focus({ preventScroll: true });
             }
             return;
         }

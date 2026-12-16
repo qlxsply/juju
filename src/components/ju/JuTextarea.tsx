@@ -1,5 +1,6 @@
 import { useId, type TextareaHTMLAttributes } from "react";
 import { JuMessageIcon } from "./JuMessageIcon";
+import { useDraftField } from "../../hooks/useDraftField";
 import { validationMessages } from "./validation";
 
 interface JuTextareaProps extends Omit<
@@ -7,6 +8,7 @@ interface JuTextareaProps extends Omit<
     "className" | "style"
 > {
     label: string;
+    onCancelEdit?: (initial: string) => void;
     hint?: string;
     warning?: string;
     error?: string;
@@ -19,10 +21,12 @@ export function JuTextarea({
     warning,
     error,
     success,
+    onCancelEdit,
     id,
     ...props
 }: JuTextareaProps) {
     const generatedId = useId();
+    const edit = useDraftField<HTMLTextAreaElement>({ ...props, onCancelEdit });
     const fieldId = id ?? generatedId;
     const messages = validationMessages({ error, warning, info: hint, success });
     const describedBy = [props["aria-describedby"], messages.length ? `${fieldId}-validation` : null].filter(Boolean).join(" ") || undefined;
@@ -37,6 +41,7 @@ export function JuTextarea({
             </div>
             <textarea
                 {...props}
+                {...edit}
                 aria-label={label}
                 aria-describedby={describedBy}
                 aria-invalid={error ? true : props["aria-invalid"]}

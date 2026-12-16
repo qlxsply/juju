@@ -79,8 +79,7 @@ fn release_notification(path: &std::path::Path, version: &str) -> Result<(), Str
 fn send_update_notification(app: &AppHandle, version: &str) -> Result<(), String> {
     let state = app.state::<UpdateCheckState>();
     let _guard = state.notification.lock().map_err(|_| "通知状态不可用。")?;
-    let directory = crate::settings::app_data_directory(app)?;
-    crate::file_io::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let directory = app.state::<crate::app_paths::AppPaths>().updater_dir()?;
     let path = directory.join("update-notifications.json");
     if reserve_notification(&path, version)? {
         if let Err(error) = app.notification().builder()
@@ -111,7 +110,7 @@ pub fn get_update_status(app: AppHandle) -> Result<UpdateStatus, String> {
 pub fn notify_issue(app: AppHandle, message: String) -> Result<(), String> {
     log::warn!("{message}");
     log::debug!("提醒详情 类型=系统错误 标题=juju 内容={message}");
-    app.notification().builder().title("JuJu").body(message).show().map_err(|error| error.to_string())?;
+    app.notification().builder().title(crate::ENV.title("JuJu")).body(message).show().map_err(|error| error.to_string())?;
     log::info!("提醒展示 类型=系统错误 名称=juju");
     Ok(())
 }
@@ -219,6 +218,7 @@ mod tests {
 
 #[tauri::command]
 pub async fn check_for_updates(app: AppHandle) -> Result<Option<AvailableVersion>, String> {
+    if !crate::ENV.production() { return Err("开发版不支持在线更新。".into()); }
     let state = app.state::<UpdateCheckState>();
     {
         let mut status = state.status.lock().map_err(|_| "更新状态不可用。")?;
@@ -245,6 +245,7 @@ pub async fn check_for_updates(app: AppHandle) -> Result<Option<AvailableVersion
 
 #[tauri::command]
 pub async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+    if !crate::ENV.production() { return Err("开发版不支持在线更新。".into()); }
     let operation = app.state::<UpdateOperation>();
     if operation.0.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
         return Err("更新操作正在进行。".into());

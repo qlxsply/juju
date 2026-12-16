@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { registerOperation } from "../../sdk/operation";
 
 export function useClipboardCopy() {
     const [error, setError] = useState("");
@@ -20,7 +21,8 @@ export function useClipboardCopy() {
     const copyText = async (source: string | ((signal: AbortSignal) => Promise<string>), feedbackKey?: string) => {
         request.current?.abort();
         request.current = new AbortController();
-        const { signal } = request.current;
+        const controller = request.current;
+        const { signal } = controller;
         setError("");
         setFeedback(undefined);
         const finish = (message?: string) => {
@@ -29,12 +31,14 @@ export function useClipboardCopy() {
             else if (message) setError(message);
         };
         let text: string;
+        const unregister = registerOperation(() => controller.abort(), "task");
+        signal.addEventListener("abort", unregister, { once: true });
         try {
             text = typeof source === "string" ? source : await source(signal);
         } catch (error) {
             finish(error instanceof Error ? error.message : String(error));
             return;
-        }
+        } finally { unregister(); }
         if (signal.aborted) return;
         try {
             await navigator.clipboard.writeText(text);

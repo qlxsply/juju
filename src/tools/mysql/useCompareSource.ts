@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toolCloseCoordinator } from "../../services/tool-close";
+import { useOperation } from "../../sdk/operation";
 import { filterListRows } from "../../components/ju";
 import type { MysqlProfile } from "../../sdk/mysql";
 import { backupInventory, backupSnapshot, type BackupCatalog, type BackupDatabase } from "./backups";
@@ -76,6 +77,7 @@ export function useCompareSource(side: Side, context: Sources, invalidate: () =>
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
     const active = useRef<AbortController | null>(null);
+    useOperation({ active: pending, kind: "task", cancel: () => active.current?.abort() });
     useEffect(() => {
         const unregister = toolCloseCoordinator.register(`mysql-source-${side}`, () => {
             active.current?.abort();

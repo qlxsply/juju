@@ -32,7 +32,7 @@ function PeriodSelect({
                 <ChevronDown aria-hidden="true" className="ju-calendar-period-chevron" size={12} />
             </SelectTrigger>
             <SelectPortal>
-                <SelectContent className="ju-select-content ju-calendar-period-list" position="popper" sideOffset={4}>
+                <SelectContent data-juju-layer="popup" className="ju-select-content ju-calendar-period-list" position="popper" sideOffset={4}>
                     <SelectViewport>
                         {options.map((option) => (
                             <SelectItem className="ju-select-item" key={option.value} value={option.value}>

@@ -26,7 +26,7 @@ export function JuListRowActions({ actions, moreLabel = "更多操作" }: {
                 <JuButton variant="ghost" size="compact" aria-label={moreLabel} disabled={more.every(action => action.disabled)}>更多</JuButton>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
-                <DropdownMenu.Content className="ju-list-menu" align="end" sideOffset={4}>
+                <DropdownMenu.Content data-juju-layer="popup" className="ju-list-menu" align="end" sideOffset={4}>
                     {more.map(action => <DropdownMenu.Item className="ju-list-menu-item" key={action.key}
                         data-tone={action.tone} disabled={action.disabled}
                         onSelect={action.onClick}>{action.label}</DropdownMenu.Item>)}

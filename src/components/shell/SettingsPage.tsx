@@ -22,7 +22,7 @@ import {
 } from "../ju";
 import type { AppSettings } from "../../services/desktop";
 import { windowReadiness } from "../../services/window-readiness";
-import jujuIcon from "../../assets/icons/juju.png";
+import { environment, jujuIcon } from "../../services/environment";
 import {
     setPendingDataRoot,
     restartForDataRoot,
@@ -41,14 +41,11 @@ import {
 import { builtins } from "../../tools/builtins";
 import { useThemeStore } from "../../design-system/theme-store";
 import { WindowTitleBar } from "./WindowFrame";
-import { useWindowEscape } from "../../hooks/useWindowEscape";
 import { HolidaySettingsPage } from "./HolidaySettingsPage";
 import { ToolOrderSettings } from "./ToolOrderSettings";
 import { PathRow, SettingRow, SettingsSection, ShortcutRow, ToolSwitch, ValidatedNumberSetting } from "./settings-controls";
 import { canonicalShortcut } from "./shortcut-utils";
 import { invoke } from "../../services/invoke";
-import appDeclarations from "../../app/config-declarations.json";
-import { configDefault } from "../../sdk/config-defaults";
 
 type PageId =
     | "general"
@@ -110,7 +107,6 @@ export function SettingsPage({
     const [windowShortcuts, setWindowShortcuts] = useState<{ label: string; value: string }[] | null>(isTauri() ? null : []);
     const [registeredShortcuts, setRegisteredShortcuts] = useState<Record<string, string> | null>(null);
     const setThemeMode = useThemeStore((state) => state.setMode);
-    useWindowEscape(onBack, configDefault(appDeclarations, "closeSettings", "string", "shortcut"));
     useEffect(() => {
         if (!isTauri()) return;
         let active = true;
@@ -170,7 +166,7 @@ export function SettingsPage({
         let unlisten: (() => void) | undefined;
         void getAppVersion().then((version) => { if (active) setAppVersion(version); }).catch(() => undefined);
         void getLogDirectory().then((path) => { if (active) setLogDirectory(path); }).catch(() => undefined);
-        if (isTauri()) {
+        if (isTauri() && !environment.development) {
             const apply = (status: UpdateStatus) => {
                 if (!active) return;
                 setCheckingUpdate(status.checking);
@@ -202,7 +198,7 @@ export function SettingsPage({
     }, [page, onSettingsChanged]);
 
     useEffect(() => {
-        if (!isTauri()) return;
+        if (!isTauri() || environment.development) return;
         let active = true;
         let unlisten: (() => void) | undefined;
         void listen<{ downloaded: number; total: number | null }>("app:update-progress", ({ payload }) => {
@@ -306,6 +302,7 @@ export function SettingsPage({
         if (conflict) return `${conflict} 当前不生效。`;
         const canonical = canonicalShortcut(value);
         if (!registeredShortcuts || !canonical || canonical === "none") return undefined;
+        if (!environment.globalShortcuts) return "开发版默认不注册全局快捷键。可用 --dev-global-shortcuts 启动调试。";
         if (tool && settings.toolEnabled[tool] === false) return "工具已停用，快捷键未注册。";
         const actual = registeredShortcuts[tool ? `tool:${tool}` : "launcher"] ?? "";
         return canonicalShortcut(actual) === canonical ? undefined : "此组合未向系统注册，当前不生效。";
@@ -330,13 +327,13 @@ export function SettingsPage({
                         onChange={(value) => update("startMinimized", value)}
                     />
                 </SettingRow>
-                <SettingRow kind="toggle" label="开机自动启动">
+                {!environment.development && <SettingRow kind="toggle" label="开机自动启动">
                     <ToolSwitch
                         label="开机自动启动"
                         checked={settings.startAtLogin}
                         onChange={(value) => update("startAtLogin", value)}
                     />
-                </SettingRow>
+                </SettingRow>}
                 <SettingRow kind="toggle" label="显示工具状态提示">
                     <ToolSwitch
                         label="显示工具状态提示"
@@ -378,11 +375,6 @@ export function SettingsPage({
         </>
     );
 
-    const renderAppWindowShortcuts = (scope: "launcher" | "window") =>
-        appDeclarations.filter(entry => entry.kind === "shortcut" && entry.scope === scope && !entry.editable).map(entry =>
-            <ShortcutRow key={entry.id} label={entry.name} value={String(entry.default)}
-                conflict={globalShortcutConflict(String(entry.default)) ?? undefined} />);
-
     const renderShortcuts = () => (
         <>
             <SettingsSection title="主界面快捷键">
@@ -395,10 +387,9 @@ export function SettingsPage({
                     allowModifiers
                     requireModifier
                 />
-                {renderAppWindowShortcuts("launcher")}
             </SettingsSection>
-            <SettingsSection title="设置窗口快捷键">
-                {renderAppWindowShortcuts("window")}
+            <SettingsSection title="通用操作">
+                <ShortcutRow label="取消当前操作 / 逐层退出" value="Esc" />
             </SettingsSection>
         </>
     );
@@ -516,10 +507,10 @@ export function SettingsPage({
                     <section className="update-card">
                         <div className="update-versions">
                             <div><span>当前版本</span><strong>{appVersion ? `v${appVersion}` : "—"}</strong></div>
-                            <div><span>检测到的最新版本</span><strong>{latestVersion ? `v${latestVersion}` : "—"}</strong></div>
+                            {!environment.development && <div><span>检测到的最新版本</span><strong>{latestVersion ? `v${latestVersion}` : "—"}</strong></div>}
                         </div>
-                        <p className="update-status" role="status">{updateMessage}</p>
-                        <div className="update-actions">
+                        <p className="update-status" role="status">{environment.development ? "开发版不提供在线更新。" : updateMessage}</p>
+                        {!environment.development && <div className="update-actions">
                             <JuButton size="compact" variant="outline" loading={checkingUpdate} disabled={installingUpdate || checkingUpdate}
                                 onClick={() => {
                                     setCheckingUpdate(true);
@@ -540,19 +531,19 @@ export function SettingsPage({
                                         setUpdateMessage(`更新未完成：${String(reason)}`);
                                     }).finally(() => setInstallingUpdate(false));
                                 }}>下载并安装</JuButton>}
-                        </div>
+                        </div>}
                     </section>
-                    <SettingsSection title="更新设置">
+                    {!environment.development && <SettingsSection title="更新设置">
                         <SettingRow kind="toggle" label="自动检测新版本">
                             <ToolSwitch label="自动检测新版本" checked={settings.autoCheckUpdates}
                                 onChange={(value) => update("autoCheckUpdates", value)} />
                         </SettingRow>
-                    </SettingsSection>
+                    </SettingsSection>}
                     <SettingsSection title="故障排查">
-                        <SettingRow kind="toggle" label="开启调试日志">
+                        {environment.development ? <p>开发版已开启调试日志。</p> : <SettingRow kind="toggle" label="开启调试日志">
                             <ToolSwitch label="开启调试日志" checked={settings.debugLogging}
                                 onChange={(value) => update("debugLogging", value)} />
-                        </SettingRow>
+                        </SettingRow>}
                         <PathRow path={logDirectory} label="应用日志" onOpen={openLogDirectory} />
                     </SettingsSection>
                 </>

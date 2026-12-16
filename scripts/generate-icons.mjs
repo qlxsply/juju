@@ -8,6 +8,7 @@ const cli = path.join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
 const generate = (...args) => execFileSync(process.execPath, [cli, "icon", ...args], { cwd: root, stdio: "inherit" });
 
 generate("assets/icon-sources/juju.png", "-o", "src-tauri/icons");
+generate("assets/icon-sources/juju-dev.png", "-o", "src-tauri/icons/dev");
 for (const name of ["json", "toto", "mysql"]) {
     generate(`assets/icon-sources/${name}.png`, "-o", `src/assets/icons/${name}`, "-p", "64");
 }

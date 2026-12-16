@@ -20,10 +20,6 @@
             "shortcut_add": ["main"], "shortcut_history": ["main"], "shortcut_refresh": ["main"],
             "shortcut_detail": ["main"], "shortcut_edit": ["main"],
             "shortcut_complete": ["main"], "shortcut_cancel": ["main"]
-        },
-        "readOnly": [],
-        "fixedDeclarations": {
-            "Escape": { "id": "fixedClose", "name": "关闭或返回", "contexts": ["main", "history", "reminder"] }
         }
     }],
     "background": "background.ts",

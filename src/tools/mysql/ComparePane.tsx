@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useOperation } from "../../sdk/operation";
 import { ArrowLeftRight, ChevronDown, Play, Square } from "lucide-react";
 import { JuButton, JuEmptyState, JuIconButton, JuInput } from "../../components/ju";
 import { statuses, type Comparison } from "./compare";
@@ -118,12 +119,16 @@ export function ComparePane(context: Sources & { work: MysqlWork }) {
             work.setError(error instanceof Error ? error.message : String(error));
         }
     };
+    const cancelSelection = () => {
+        collapse();
+        setSelected(undefined);
+        setDestination("");
+        work.setError("");
+    };
+    useOperation({ active: !!selected && !pending, cancel: cancelSelection });
+    useOperation({ active: open && !pending, cancel: () => { collapse(); toggle.current?.focus(); } });
     return <div className="mysql-compare" data-expanded={open}>
-        <div className="mysql-settings" onKeyDown={event => {
-            if (event.key !== "Escape" || event.defaultPrevented || menu?.level || !open) return;
-            collapse();
-            toggle.current?.focus();
-        }}>
+        <div className="mysql-settings">
             <div className="mysql-source-heading" onClick={event => {
                 if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest("button")) return;
                 if (open) collapse(); else setOpen(true);
@@ -148,7 +153,7 @@ export function ComparePane(context: Sources & { work: MysqlWork }) {
                 {invalid ? <MysqlNotice level="error" text="请输入有效的执行库名称" />
                     : issues.size ? <MysqlNotice level="error" text={[...issues.values()].join("\n")} />
                     : work.error && <MysqlNotice level="error" text={work.error} />}
-                <JuButton variant="outline" onClick={() => { collapse(); setSelected(undefined); work.setError(""); }}>取消</JuButton>
+                <JuButton variant="outline" onClick={cancelSelection}>取消</JuButton>
                 <JuButton disabled={invalid || !!issues.size || !selected.size || work.busy || pending} onClick={generate}>确认</JuButton>
             </> : work.busy ? <><JuButton variant="outline" onClick={work.cancel}><Square size={13} />取消任务</JuButton>
                 <span role="status">{work.status}</span></> : <>

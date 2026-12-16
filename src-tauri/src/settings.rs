@@ -1,16 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use crate::file_io as fs;
-use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use tauri::{AppHandle, Manager};
 use crate::config_reconcile::Owner;
 use crate::config_store::{ConfigChange, ConfigFile};
 use crate::unified_config::UnifiedConfig;
 use serde_json::Value;
-
-const DATA_ROOT_POINTER: &str = "data-location.json";
-const PENDING_DATA_ROOT_POINTER: &str = "data-location.pending.json";
+use crate::{app_paths::AppPaths, data_root::{self, DataRoot}};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -39,7 +35,8 @@ pub struct AppSettings {
 
 #[cfg(test)]
 mod tool_order_tests {
-    use super::{AppSettings, DATA_ROOT_POINTER, UnifiedConfig, resolve_data_root, ensure_data_root};
+    use super::{AppSettings, UnifiedConfig};
+    use crate::data_root::ensure_data_root;
     use std::fs;
 
     #[test]
@@ -98,28 +95,6 @@ mod tool_order_tests {
     }
 
     #[test]
-    fn data_root_defaults_inside_app_data_and_honors_external_pointer() {
-        let root = std::env::temp_dir().join(format!("juju-settings-test-{}", uuid::Uuid::new_v4()));
-        fs::create_dir(&root).unwrap();
-        let external = root.join("external");
-        assert_eq!(resolve_data_root(&root).unwrap(), root.join("data"));
-        let pointer = serde_json::json!({ "dataRoot": external }).to_string();
-        fs::write(root.join(DATA_ROOT_POINTER), pointer).unwrap();
-        assert_eq!(resolve_data_root(&root).unwrap(), external);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn invalid_data_root_pointer_is_not_silently_replaced() {
-        let root = std::env::temp_dir().join(format!("juju-settings-test-{}", uuid::Uuid::new_v4()));
-        fs::create_dir(&root).unwrap();
-        fs::write(root.join(DATA_ROOT_POINTER), r#"{"dataRoot":"relative"}"#).unwrap();
-        assert!(resolve_data_root(&root).is_err());
-        assert!(root.join(DATA_ROOT_POINTER).exists());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
     fn existing_data_root_recovers_missing_and_invalid_configs() {
         let root = std::env::temp_dir().join(format!("juju-recovery-{}", uuid::Uuid::new_v4()));
         let documents = root.join("tools/json/documents");
@@ -164,6 +139,38 @@ mod tool_order_tests {
         mixed.leader_shortcut = "Ctrl+Alt+9".into();
         assert!(AppSettings::save_to_service(&service, &saved, &mixed).is_err());
         assert_eq!(AppSettings::read(&service).unwrap().theme, "dark");
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn release_memory_defaults_on_and_round_trips() {
+        let defaults: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(defaults.release_memory_on_window_close);
+        let settings: AppSettings = serde_json::from_str(r#"{"releaseMemoryOnWindowClose":false}"#).unwrap();
+        assert!(!settings.release_memory_on_window_close);
+        assert_eq!(serde_json::to_value(settings).unwrap()["releaseMemoryOnWindowClose"], false);
+    }
+    #[test]
+    fn legacy_config_is_backed_up_and_paths_are_derived() {
+        let root = std::env::temp_dir().join(format!("juju-portable-config-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("config.json");
+        fs::write(&path, r#"{"theme":"dark","dataRoot":{"invalid":true},"pendingDataRoot":42,"futureOption":{"x":1},"toolKeys":{"future":42,"future-valid":"J"},"toolEnabled":{"future":false,"future-invalid":{}},"toolGlobalShortcuts":{"future":"invalid++","future-invalid":42},"toolOrder":["future"]}"#).unwrap();
+        let original = fs::read(&path).unwrap();
+        let service = super::UnifiedConfig::new(&root).unwrap();
+        service.initialize().unwrap();
+        let settings = AppSettings::read(&service).unwrap();
+        assert_eq!(settings.theme, "system");
+        assert_eq!(settings.data_root, root.to_string_lossy());
+        assert!(settings.pending_data_root.is_none());
+        assert!(!settings.tool_enabled.contains_key("future"));
+        let backup = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap())
+            .find(|entry| entry.file_name().to_string_lossy().starts_with("config.json.backup-")).unwrap();
+        assert_eq!(fs::read(backup.path()).unwrap(), original);
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(saved.get("dataRoot").is_none());
+        assert!(saved.get("pendingDataRoot").is_none());
+        assert!(saved["app"].get("dataRoot").is_none());
+        assert!(saved["app"].get("pendingDataRoot").is_none());
         fs::remove_dir_all(root).unwrap();
     }
 }
@@ -213,15 +220,11 @@ impl Default for AppSettings {
 
 impl AppSettings {
     pub fn startup_check(app: &AppHandle) -> Result<Self, String> {
-        let directory = app_data_directory(app)?;
-        fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-        activate_pending_data_root(&directory)?;
-        let root = resolve_data_root(&directory)?;
-        ensure_data_root(&root)?;
-        let config = UnifiedConfig::new(&root)?;
+        let root = DataRoot::open(&app.state::<AppPaths>())?;
+        let config = UnifiedConfig::new(&root.path)?;
         config.initialize()?;
         let settings = Self::read(&config)?;
-        ensure_data_root_pointer(&directory, &root)?;
+        if !app.manage(root) { return Err("业务数据目录已初始化。".into()); }
         if !app.manage(config) { return Err("配置服务已初始化。".into()); }
         Ok(settings)
     }
@@ -229,7 +232,7 @@ impl AppSettings {
     pub fn load(app: &AppHandle) -> Result<Self, String> {
         let service = app.try_state::<UnifiedConfig>().ok_or("配置服务未初始化。")?;
         let mut settings = Self::read(&service)?;
-        settings.pending_data_root = read_pending_data_root(&app_data_directory(app)?)?;
+        settings.pending_data_root = data_root::read_pending_data_root(&app.state::<AppPaths>())?;
         Ok(settings)
     }
 
@@ -325,273 +328,4 @@ impl AppSettings {
         service.validate_changes(file, expected_revision, &changes)?;
         Ok(Some((file, expected_revision.clone(), changes)))
     }
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DataRootPointer {
-    data_root: String,
-}
-
-fn read_pending_data_root(directory: &Path) -> Result<Option<String>, String> {
-    let path = directory.join(PENDING_DATA_ROOT_POINTER);
-    let bytes = match fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("无法读取待切换目录 {}：{error}", path.display())),
-    };
-    let pointer: DataRootPointer = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("待切换目录文件无效：{error}"))?;
-    if !Path::new(&pointer.data_root).is_absolute() {
-        return Err("待切换数据目录必须是绝对路径。".into());
-    }
-
-    Ok(Some(pointer.data_root))
-}
-
-#[cfg(test)]
-mod pointer_tests {
-    use super::{AppSettings, DATA_ROOT_POINTER, PENDING_DATA_ROOT_POINTER, resolve_data_root,
-        ensure_data_root, stage_data_root, activate_pending_data_root,
-        write_data_root_pointer};
-    use std::fs;
-    #[test]
-    fn release_memory_defaults_on_and_round_trips() {
-        let defaults: AppSettings = serde_json::from_str("{}").unwrap();
-        assert!(defaults.release_memory_on_window_close);
-        let settings: AppSettings = serde_json::from_str(r#"{"releaseMemoryOnWindowClose":false}"#).unwrap();
-        assert!(!settings.release_memory_on_window_close);
-        assert_eq!(serde_json::to_value(settings).unwrap()["releaseMemoryOnWindowClose"], false);
-    }
-    #[test]
-    fn legacy_config_is_backed_up_and_paths_are_derived() {
-        let root = std::env::temp_dir().join(format!("juju-portable-config-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
-        let path = root.join("config.json");
-        fs::write(&path, r#"{"theme":"dark","dataRoot":{"invalid":true},"pendingDataRoot":42,"futureOption":{"x":1},"toolKeys":{"future":42,"future-valid":"J"},"toolEnabled":{"future":false,"future-invalid":{}},"toolGlobalShortcuts":{"future":"invalid++","future-invalid":42},"toolOrder":["future"]}"#).unwrap();
-        let original = fs::read(&path).unwrap();
-        let service = super::UnifiedConfig::new(&root).unwrap();
-        service.initialize().unwrap();
-        let settings = AppSettings::read(&service).unwrap();
-        assert_eq!(settings.theme, "system");
-        assert_eq!(settings.data_root, root.to_string_lossy());
-        assert!(settings.pending_data_root.is_none());
-        assert!(!settings.tool_enabled.contains_key("future"));
-        let backup = fs::read_dir(&root).unwrap().map(|entry| entry.unwrap())
-            .find(|entry| entry.file_name().to_string_lossy().starts_with("config.json.backup-")).unwrap();
-        assert_eq!(fs::read(backup.path()).unwrap(), original);
-        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert!(saved.get("dataRoot").is_none());
-        assert!(saved.get("pendingDataRoot").is_none());
-        assert!(saved["app"].get("dataRoot").is_none());
-        assert!(saved["app"].get("pendingDataRoot").is_none());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn root_change_is_staged_until_startup_and_is_idempotent() {
-        let root = std::env::temp_dir().join(format!("juju-pointer-{}", uuid::Uuid::new_v4()));
-        let local = root.join("local");
-        let old = root.join("old");
-        let new = root.join("new");
-        fs::create_dir_all(&local).unwrap();
-        ensure_data_root(&old).unwrap();
-        ensure_data_root(&new).unwrap();
-        write_data_root_pointer(&local.join(DATA_ROOT_POINTER), &old).unwrap();
-        stage_data_root(&local, &old, Some(new.to_str().unwrap())).unwrap();
-        assert_eq!(resolve_data_root(&local).unwrap(), old);
-        assert!(local.join(PENDING_DATA_ROOT_POINTER).exists());
-        activate_pending_data_root(&local).unwrap();
-        assert_eq!(resolve_data_root(&local).unwrap(), new);
-        assert!(!local.join(PENDING_DATA_ROOT_POINTER).exists());
-        // Simulate a crash after the pointer was written but before pending was removed.
-        write_data_root_pointer(&local.join(PENDING_DATA_ROOT_POINTER), &new).unwrap();
-        activate_pending_data_root(&local).unwrap();
-        assert_eq!(resolve_data_root(&local).unwrap(), new);
-        assert!(!local.join(PENDING_DATA_ROOT_POINTER).exists());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn invalid_pending_pointer_never_changes_the_active_root() {
-        let root = std::env::temp_dir().join(format!("juju-invalid-pointer-{}", uuid::Uuid::new_v4()));
-        let local = root.join("local");
-        let old = root.join("old");
-        fs::create_dir_all(&local).unwrap();
-        ensure_data_root(&old).unwrap();
-        write_data_root_pointer(&local.join(DATA_ROOT_POINTER), &old).unwrap();
-        fs::write(local.join(PENDING_DATA_ROOT_POINTER), r#"{"dataRoot":"relative"}"#).unwrap();
-        assert!(activate_pending_data_root(&local).is_err());
-        assert_eq!(resolve_data_root(&local).unwrap(), old);
-        assert!(local.join(PENDING_DATA_ROOT_POINTER).exists());
-        stage_data_root(&local, &old, None).unwrap();
-        assert!(!local.join(PENDING_DATA_ROOT_POINTER).exists());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-
-}
-
-fn write_data_root_pointer(path: &Path, root: &Path) -> Result<(), String> {
-    let contents = serde_json::to_string_pretty(&DataRootPointer {
-        data_root: root.to_string_lossy().into_owned(),
-    }).map_err(|error| error.to_string())?;
-    write_text_atomic(path, &contents)
-}
-
-fn ensure_data_root_pointer(directory: &Path, root: &Path) -> Result<(), String> {
-    let path = directory.join(DATA_ROOT_POINTER);
-    match fs::read(&path) {
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => write_data_root_pointer(&path, root),
-        Err(error) => Err(format!("无法读取数据目录指针 {}：{error}", path.display())),
-    }
-}
-
-fn stage_data_root(directory: &Path, current: &Path, pending: Option<&str>) -> Result<(), String> {
-    fs::create_dir_all(directory).map_err(|error| error.to_string())?;
-    let path = directory.join(PENDING_DATA_ROOT_POINTER);
-    match pending {
-        Some(value) => {
-            let target = Path::new(value);
-            validate_pending_data_root(target, current)?;
-            if target == current {
-                match fs::remove_file(&path) {
-                    Ok(()) => Ok(()),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                    Err(error) => Err(format!("无法取消待切换目录：{error}")),
-                }
-            } else {
-                write_data_root_pointer(&path, target)
-            }
-        }
-        None => match fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(format!("无法取消待切换目录：{error}")),
-        },
-    }
-}
-
-pub fn set_pending_data_root(app: &AppHandle, pending: Option<&str>) -> Result<(), String> {
-    stage_data_root(&app_data_directory(app)?, &app.state::<UnifiedConfig>().root, pending)
-}
-
-fn activate_pending_data_root(directory: &Path) -> Result<(), String> {
-    let Some(pending) = read_pending_data_root(directory)? else { return Ok(()) };
-    let current = resolve_data_root(directory)?;
-    let target = PathBuf::from(pending);
-    validate_pending_data_root(&target, &current)?;
-    ensure_data_root(&target)?;
-    UnifiedConfig::new(&target)?.initialize()?;
-    write_data_root_pointer(&directory.join(DATA_ROOT_POINTER), &target)?;
-    fs::remove_file(directory.join(PENDING_DATA_ROOT_POINTER))
-        .map_err(|error| format!("数据目录已切换，但无法清理待切换文件：{error}"))?;
-    Ok(())
-}
-
-pub fn app_data_directory(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .local_data_dir()
-        .map(|path| path.join("juju"))
-        .map_err(|error| format!("无法定位应用数据目录：{error}"))
-}
-
-fn resolve_data_root(app_data: &Path) -> Result<PathBuf, String> {
-    let pointer = app_data.join(DATA_ROOT_POINTER);
-    if fs::exists(&pointer) {
-        let contents = fs::read_to_string(pointer).map_err(|error| error.to_string())?;
-        let pointer: DataRootPointer =
-            serde_json::from_str(&contents).map_err(|error| error.to_string())?;
-        let root = PathBuf::from(pointer.data_root);
-        if !root.is_absolute() {
-            return Err("数据目录引导文件必须包含绝对路径。".into());
-        }
-        return Ok(root);
-    }
-
-    Ok(app_data.join("data"))
-}
-
-fn validate_pending_data_root(target: &Path, source: &Path) -> Result<(), String> {
-    if !target.is_absolute() {
-        return Err("数据目录必须是绝对路径。".into());
-    }
-    if let Ok(metadata) = fs::symlink_metadata(target) {
-        if fs::redirected(&metadata) {
-            return Err("数据目录不能是符号链接或联接目录。".into());
-        }
-    }
-    let target = canonicalize_with_missing_path(target)?;
-    let source = fs::canonicalize(source)
-        .unwrap_or_else(|_| source.to_path_buf());
-    if target.starts_with(&source) && target != source {
-        return Err("新目录不能位于当前目录内。".into());
-    }
-    if fs::exists(&target) {
-        let metadata = fs::symlink_metadata(&target).map_err(|error| error.to_string())?;
-        if fs::redirected(&metadata) {
-            return Err("数据目录不能是符号链接或联接目录。".into());
-        }
-        let marker = target.join("juju.json");
-        if fs::exists(&marker) {
-            let contents = fs::read_to_string(marker).map_err(|error| error.to_string())?;
-            let marker: serde_json::Value =
-                serde_json::from_str(&contents).map_err(|error| error.to_string())?;
-            if marker["schemaVersion"].as_u64() != Some(1) {
-                return Err("数据目录标记无效或版本不受支持。".into());
-            }
-        } else if fs::read_dir(&target)
-            .map_err(|error| error.to_string())?
-            .next()
-            .is_some()
-        {
-            return Err("目标目录必须为空或包含有效的 juju.json 标记。".into());
-        }
-    }
-    Ok(())
-}
-
-fn canonicalize_with_missing_path(path: &Path) -> Result<PathBuf, String> {
-    let mut ancestor = path;
-    let mut suffix = Vec::new();
-    while !fs::exists(ancestor) {
-        let name = ancestor
-            .file_name()
-            .ok_or_else(|| "无法解析数据目录路径。".to_string())?;
-        suffix.push(name.to_os_string());
-        ancestor = ancestor
-            .parent()
-            .ok_or_else(|| "无法解析数据目录路径。".to_string())?;
-    }
-    let mut resolved = fs::canonicalize(ancestor).map_err(|error| error.to_string())?;
-    for component in suffix.iter().rev() {
-        resolved.push(component);
-    }
-    Ok(resolved)
-}
-
-fn write_text_atomic(path: &Path, contents: &str) -> Result<(), String> {
-    fs::write_atomic(path, contents).map_err(|error| error.to_string())
-}
-
-fn ensure_data_root(root: &Path) -> Result<(), String> {
-    if !root.is_absolute() {
-        return Err("数据目录必须是绝对路径。".into());
-    }
-    fs::create_dir_all(root).map_err(|error| error.to_string())?;
-    let metadata = fs::symlink_metadata(root).map_err(|error| error.to_string())?;
-    if fs::redirected(&metadata) {
-        return Err("数据目录不能是符号链接或联接目录。".into());
-    }
-    let marker_path = root.join("juju.json");
-    let marker = match fs::read(&marker_path) {
-        Ok(marker) => serde_json::from_slice::<serde_json::Value>(&marker).ok(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("无法读取数据目录标记 {}：{error}", marker_path.display())),
-    };
-    if marker.as_ref().and_then(|value| value["schemaVersion"].as_u64()) != Some(1) {
-        write_text_atomic(&marker_path, "{\n  \"schemaVersion\": 1\n}\n")?;
-    }
-    Ok(())
 }

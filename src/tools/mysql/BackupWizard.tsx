@@ -4,6 +4,7 @@ import {
     filterListRows, JuButton, JuDialog, JuIconButton, JuInput, JuList, JuOverflowText, JuPagination, JuSelect,
 } from "../../components/ju";
 import type { MysqlProfile } from "../../sdk/mysql";
+import { useOperation } from "../../sdk/operation";
 import { checkedName, saveBackup, type BackupDatabase, type BackupVersion } from "./backups";
 import { capture, listObjects, listSchemas } from "./capture";
 import { labelKind, objectKey, type Identity } from "./model";
@@ -70,11 +71,13 @@ export function BackupWizard({ version, previous, profiles, work, refresh, onClo
     const [objects, setObjects] = useState<Identity[]>();
     const [keys, setKeys] = useState<Keys>();
     const request = useRef<AbortController | null>(null);
+    const schemaRequest = useRef<AbortController | null>(null);
     const loading = Boolean(profile && !schemas);
 
     useEffect(() => {
         if (!source.profile) return;
         const controller = new AbortController();
+        schemaRequest.current = controller;
         const { signal } = controller;
         void listSchemas(source.profile, signal).then(names => {
             if (signal.aborted) return;
@@ -148,6 +151,12 @@ export function BackupWizard({ version, previous, profiles, work, refresh, onClo
         work.setError("");
         onClose();
     }
+    useOperation({ active: selecting && !work.busy, cancel: back });
+    useOperation({ active: loading, kind: "task", cancel: () => {
+        schemaRequest.current?.abort();
+        setSchemas([]);
+        setSchema("");
+    } });
     const path = (selecting ? [...version.path, alias] : version.path).join(" / ");
     return <JuDialog open title={previous ? "重新备份" : "新建备份"}
         className={`mysql-wizard ${selecting ? "mysql-wizard-objects" : "mysql-wizard-source"}`}
