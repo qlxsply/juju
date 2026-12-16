@@ -1,3 +1,7 @@
+## 本地验证脚本
+
+仅用于本地开发验证的脚本及配套样例统一放在 `scripts/local/`，目录不存在时按需创建。该目录由 Git 忽略，构建、打包、发布和 CI 不得依赖其中的文件。
+
 <!-- code-review-graph MCP tools -->
 ## MCP Tools: code-review-graph
 

@@ -134,8 +134,7 @@ pnpm lint
 pnpm build
 pnpm rust:check
 cargo test --manifest-path src-tauri/Cargo.toml --lib -j 2
-node --test "scripts/*.test.mjs"
-node --test scripts/create-update-manifest.test.mjs
+cargo test --manifest-path src-tauri/Cargo.toml --example verify_release -j 2
 ```
 
 可另运行 `pnpm format:check` 和 `pnpm rust:fmt:check` 检查格式；仓库既有格式问题应与本次修改区分。构建可能提示较大的前端分块，这不是安装包生成成功的证明。
@@ -175,13 +174,11 @@ Tauri 更新签名不同于 Windows Authenticode 代码签名。
 pnpm release:check juju_v3.0.1
 ```
 
-该命令从当前 `HEAD` 创建独立的临时源码快照，按标签注入版本，并执行与 GitHub 工作流相同的依赖安装、Lint、发布脚本测试、Rust 测试、签名检查、NSIS 打包、安装包和版本签名验证、更新清单生成及前端产物归档。它不会创建 Git 标签、上传文件或发布 Release。工作区未提交的修改和未跟踪文件不会包含在快照中；存在这些文件时会显示警告。请确保检查的 `HEAD` 与随后推送的标签指向同一提交。
+该命令从当前 `HEAD` 创建独立的临时源码快照，按标签注入版本，执行依赖安装、Lint、预检查脚本测试、Rust 测试、签名检查、NSIS 打包、安装包和版本签名验证、更新清单生成及前端产物归档。它不会创建 Git 标签、上传文件或发布 Release。
 
-预发布会生成独立的**无密码临时测试密钥**，不需要输入密码，也不会读取或使用本机的正式签名私钥。签名私钥在正常退出或报错时删除；若进程被强制终止，请检查输出所示的临时目录。检查成功后，产物保存在命令输出的临时目录中，包含源码快照和构建缓存，可能占用较多磁盘空间，可在不再需要时手动删除。
+预检查只使用已提交的 `HEAD`，不包含暂存区和工作区的修改。若预检查脚本与 `HEAD` 不一致，或 `HEAD` 缺少配套文件，检查会在构建前停止。
 
-预发布只检查 HEAD 提交。若预发布脚本有已暂存或未暂存的修改，或 HEAD 中缺少其辅助文件，检查会在构建前停止；请先提交相关文件，避免混用工作区脚本和旧提交的源码快照。
-
-**本地生成的安装包、签名和更新清单仅供测试，不能上传或用于正式更新。** 本地测试不能验证 GitHub 环境中的正式私钥、Secret、发布权限、标签保护或 GitHub 服务状态，也不能保证与 GitHub 运行器的工具链完全一致。正式发布仍需从包含目标提交的标签触发 GitHub 工作流。
+预检查使用独立的无密码临时密钥，不读取正式签名私钥。正常退出或报错时自动删除临时私钥；强制终止后请检查输出中的临时目录。**临时目录内的安装包、签名和更新清单仅供测试，不能用于正式更新。**
 
 ## 三、参与开发
 
@@ -224,8 +221,8 @@ Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 
 | `src-tauri/src/tool_close.rs`、`logging.rs` | 跨窗口关闭协调和日志 |
 | `src-tauri/tauri.conf.json`、`capabilities/` | 应用、打包与窗口权限 |
 | `src-tauri/windows/installer-hooks.nsh` | NSIS 安装器前置检查和扩展 |
-| `scripts/`、`.github/workflows/release.yml` | 测试、产物、版本和当前 Release 流程 |
-| `assets/icon-sources/` | 图标原始文件；`pnpm icons:generate` 生成项目图标 |
+| `scripts/`、`.github/workflows/release.yml` | 工具构建、打包、版本管理和 Release 发布流程 |
+| `assets/icon-sources/` | 图标原始文件；运行 `pnpm icons:generate` 生成 JuJu 应用图标及 JSON、ToTo、设计系统工作台的 64×64 图标 |
 
 ### 定制与新增工具
 

@@ -262,7 +262,7 @@
 以下事项目前没有完整的现成用户界面；没有相应测试工具或隔离环境时可标记“未测”，不必为了执行而修改正式数据。
 
 - [ ] **JU-058 仅增加工具目录接入**  
-  **操作：**在隔离的项目副本中将 [`scripts/fixtures/discovery-fixture`](../scripts/fixtures/discovery-fixture/) 整目录复制到 `src/tools/` 后构建。打开新入口，进入设置保存测试值，打开附属窗口，分别点击主窗口和附属窗口的权限测试按钮；停用并重新启用该工具。\
+  **操作：**在隔离的项目副本中向 `src/tools/` 加入带设置、后台和附属窗口的测试工具，仅为附属窗口声明 `restoreDefaultSize: true`。构建后打开新入口，进入设置保存测试值，分别在主窗口和附属窗口测试居中权限；停用并重新启用该工具。\
   **预期：**无需修改宿主注册或权限文件。查到新入口、测试设置和窗口；只有声明权限的附属窗口能居中。停用会关闭工具窗口并停止后台；启用后能读取保存的设置，启动次数增加，后台内存状态重新初始化。
 
 - [ ] **JU-059 MySQL 状态事件与通知派发**  
@@ -335,12 +335,12 @@
 | --- | --- |
 | JU-001 | [`lib.rs`](../src-tauri/src/lib.rs) 托盘入口、展示排他和窗口就绪；就绪超时清理实例，关闭主窗口后保留进程。冷启动不再等待所有工具后台就绪。 |
 | JU-002 | [`builtins.ts`](../src/tools/builtins.ts)、六份 `manifest.json` 和 `tool_windows.rs`；没有手写工具注册表，MySQL 已接入三页，剩余占位入口由各工具自身提供。 |
-| JU-003 | [`orderedTools`](../src/tools/catalog.tsx) 对保存顺序排序；`tool-order.test.mjs` 覆盖旧顺序、增量工具和去重。 |
+| JU-003 | [`orderedTools`](../src/tools/catalog.tsx) 按保存顺序排序，检查旧顺序、增量工具和去重。 |
 | JU-004 | `lib.rs` 的 `change_tool_enabled`；先查关闭许可，停后台后再提交停用，失败恢复快捷键或后台；重启前等待旧会话的未完成操作。 |
 | JU-005 | `App.tsx` 启动器键盘入口和 `SettingsPage.tsx` 的 `updateToolKey`；声明校验单字符，已停用工具不分配可触发入口。 |
 | JU-006 | `unified_config.rs` 快捷键冲突校验和 `lib.rs` 系统注册回滚；脚本覆盖全局、窗口上下文和别名；操作系统实际占键仍复验。 |
 | JU-007 | `SettingsPage.tsx` 预加载、`builtins.ts` 保留已解析面板；缓存测试覆盖首次并发加载和刷新失败。 |
-| JU-008 | `src/sdk/ui.ts` 配置读写、设置面板重开事件、`settings-cache.test.mjs`；读取失败保留旧显示，迟到刷新不会覆盖本次保存。 |
+| JU-008 | `src/sdk/ui.ts` 配置读写、设置面板重开事件；读取失败保留旧显示，迟到刷新不会覆盖本次保存。 |
 | JU-009 | `SettingsPage.tsx` 的 `ValidatedNumberSetting` 与公共 `JuMessageIcon`；类型和范围在后端再校验，视觉布局仍复验。 |
 | JU-010 | `lib.rs` 的工具关闭路径和窗口清理；`releaseMemoryOnWindowClose` 控制隐藏或销毁，实际资源回落以任务管理器测量。 |
 | JU-011 | `tool_windows.rs` 的 `temporary`、宿主退出策略和 `tool_background.rs`；临时窗口销毁，QuickJS 不需要 WebView。 |
@@ -351,7 +351,7 @@
 | JU-016 | `tool_file_transfer.rs` 多选对话框、`JsonDocuments.import`；每个文件独立命名和保存，系统对话框交互仍复验。 |
 | JU-017 | 原生拖放绑定窗口实例；仅处理目标扩展名；同名分配独立名称，过期拖放不可被新实例取走。 |
 | JU-018 | `JsonToolWindow.tsx` 保存后复制、`tool_file_transfer.rs` 生成同名副本和 Windows `CF_HDROP`；实际资源管理器粘贴仍复验。 |
-| JU-019 | `JsonToolWindow.tsx` 的 Monaco 验证、格式化、折叠命令与 `json-editor-shortcuts.test.mjs`；输入法和 Monaco 手感仍复验。 |
+| JU-019 | `JsonToolWindow.tsx` 的 Monaco 验证、格式化、折叠命令与快捷键；输入法和 Monaco 手感仍复验。 |
 | JU-020 | `JsonToolWindow.tsx` 先验证再压缩文本；已区分 JSON 格式错误与系统剪贴板写入失败。 |
 | JU-021 | `startCompare` 按请求序号丢弃旧对比结果，两个输入为读快照；交换和退出不写磁盘。 |
 | JU-022 | `save` 合并并串行化保存、自动保存定时器和 Monaco 快捷键；写入带当前文档的修订号。 |

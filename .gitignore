@@ -5,6 +5,9 @@ ehthumbs.db
 $RECYCLE.BIN/
 *.lnk
 
+# Local development and verification scripts
+/scripts/local/
+
 # Build outputs
 [Bb]in/
 [Oo]bj/
