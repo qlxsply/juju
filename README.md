@@ -222,7 +222,7 @@ Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 
 | `src-tauri/tauri.conf.json`、`capabilities/` | 应用、打包与窗口权限 |
 | `src-tauri/windows/installer-hooks.nsh` | NSIS 安装器前置检查和扩展 |
 | `scripts/`、`.github/workflows/release.yml` | 工具构建、打包、版本管理和 Release 发布流程 |
-| `assets/icon-sources/` | 图标原始文件；运行 `pnpm icons:generate` 生成 JuJu 应用图标及 JSON、ToTo、设计系统工作台的 64×64 图标 |
+| `assets/icon-sources/` | 图标原始文件；运行 `pnpm icons:generate` 生成 JuJu 应用图标及 JSON、ToTo、MySQL、设计系统工作台的 64×64 图标 |
 
 ### 定制与新增工具
 
