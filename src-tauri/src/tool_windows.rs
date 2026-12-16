@@ -115,7 +115,7 @@ pub fn open(
     .inner_size(width, height)
     .visible(false)
     .resizable(spec.resizable)
-    .decorations(spec.decorations)
+    .decorations(false)
     .maximized(maximized);
     if !manifest.icon.is_empty() {
         builder = builder

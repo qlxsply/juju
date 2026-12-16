@@ -3,21 +3,17 @@ import { matchesShortcut } from "../../sdk/shortcuts";
 import { totoFixedClose } from "./model";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
-import { X } from "lucide-react";
-import totoIcon from "../../assets/icons/toto/64x64.png";
 import { Temporal } from "@js-temporal/polyfill";
 import { JuButton, JuList, JuDialog, JuInput, JuSelect, JuPresetDateRangePicker, JuOverflowText, JuText } from "../../components/ju";
 import { presetDateRange } from "../../components/date-time/date-range-presets";
 import type { JuListColumn } from "../../components/ju";
 import { loadTotoHistory, type TotoHistoryItem } from "./client";
 import { closeCurrentToolWindow } from "../../services/desktop";
-import { useWindowDrag } from "../../hooks/useWindowDrag";
 import { useTimeContext } from "../../components/date-time/time-context";
 
 const pageSizes = [10, 20, 50, 100, 200, 500];
 
 export function TotoHistoryWindow() {
-    const startWindowDrag = useWindowDrag();
     const appTimeContext = useTimeContext();
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
@@ -158,10 +154,6 @@ export function TotoHistoryWindow() {
 
     return (
         <div className="toto-history-window">
-            <header className="toto-tool-header draggable-titlebar" onMouseDown={startWindowDrag}>
-                <div className="toto-tool-brand"><img src={totoIcon} width={19} height={19} alt="" /><strong>ToTo 历史事项</strong></div>
-                <JuButton size="compact" variant="ghost" onMouseDown={(event) => event.stopPropagation()} onClick={() => void close()}><X size={16} /> 关闭</JuButton>
-            </header>
             <div className="toto-history-filterbar">
                 <JuInput label="搜索事项内容或备注" labelHidden value={searchDraft} placeholder="搜索事项内容或备注" onChange={(event) => setSearchDraft(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") runQuery(); }} />
                 <JuSelect ariaLabel="历史事项状态" value={statusDraft} onValueChange={setStatusDraft} options={[{ value: "all", label: "全部状态" }, { value: "已完成", label: "已完成" }, { value: "已取消", label: "已取消" }]} />

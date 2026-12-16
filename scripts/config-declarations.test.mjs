@@ -120,8 +120,13 @@ test("only adding a tool directory supplies frontend, settings, scoped ACL and b
         assert.match(native, /echo\/manifest\.json.*None/);
         const capabilities = JSON.parse(readFileSync(join(fixture, "out/tool_capabilities.json"), "utf8"));
         const scoped = capabilities.filter(entry => entry.identifier.startsWith("builtin-discovery-fixture_"));
-        assert.deepEqual(scoped.map(entry => entry.windows), [["builtin:discovery-fixture:detail:*"]]);
-        assert(scoped[0].permissions.includes("core:window:allow-center"));
+        assert.deepEqual(scoped.map(entry => entry.windows), [["builtin:discovery-fixture:main"], ["builtin:discovery-fixture:detail:*"]]);
+        assert(scoped[0].permissions.includes("core:window:allow-minimize"));
+        assert(!scoped[1].permissions.includes("core:window:allow-minimize"));
+        assert(scoped.every(entry => entry.permissions.includes("core:window:allow-unmaximize")
+            && entry.permissions.includes("core:window:allow-start-resize-dragging")));
+        assert(!scoped.some(entry => entry.permissions.includes("core:window:allow-center")));
+        assert(capabilities.find(entry => entry.identifier === "builtin-json_main").permissions.includes("core:window:allow-center"));
 
         const server = await createServer({
             root: fixture, configFile: false, cacheDir: join(fixture, ".vite"), logLevel: "silent",

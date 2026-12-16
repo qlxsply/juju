@@ -1,0 +1,31 @@
+.ju-window-controls {
+    display: flex;
+    align-self: stretch;
+    flex: none;
+    color: var(--foreground);
+}
+.ju-window-controls > button {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    cursor: default;
+}
+.ju-window-controls svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
+    pointer-events: none;
+}
+.ju-window-controls > button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.ju-window-controls > button:active { background: color-mix(in srgb, currentColor 14%, transparent); }
+.ju-window-controls > .ju-window-close:hover { background: #c42b1c; color: white; }
+.ju-window-controls > .ju-window-close:active { background: #ae271a; color: white; }
+.ju-window-controls > button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }

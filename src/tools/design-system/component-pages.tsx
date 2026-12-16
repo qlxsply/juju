@@ -5,7 +5,7 @@ import {
     LoadingExamples, OverflowTextExamples, PaginationExamples, RadioGroupExamples,
     AccordionExamples, SelectExamples, SeparatorExamples, SliderExamples, StatusBarExamples, SwitchExamples,
     TabsExamples, TextExamples, TextareaExamples, ToastExamples, ToolbarExamples,
-    TooltipExamples, MessageIconExamples, RevealTextExamples, ScrollAreaExamples,
+    TooltipExamples, MessageIconExamples, RevealTextExamples, ScrollAreaExamples, WindowControlsExamples,
 } from "./ComponentExamples";
 import {
     DatePickerExamples, DateRangePickerExamples, DateTimePickerExamples,
@@ -51,6 +51,17 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
     {
         title: "基础组件",
         pages: [
+            {
+                id: "window-controls", title: "窗口控制", content: <WindowControlsExamples />,
+                componentGuide: {
+                    name: "JuWindowControls", source: "src/components/ju/JuWindowControls.tsx",
+                    capabilities: [
+                        "统一标题栏右侧的窗口操作，按最小化、最大化或恢复、关闭的顺序排列。",
+                        "宿主按窗口声明自动组合按钮，工具通过 WindowActions 添加业务操作。",
+                        "图标跟随主题，关闭按钮悬停时使用红色背景，键盘焦点向内绘制。",
+                    ],
+                },
+            },
             {
                 id: "button", title: "按钮", content: <ButtonExamples />,
                 componentGuide: {

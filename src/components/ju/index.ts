@@ -17,6 +17,7 @@ export { JuDialogClose } from "./JuDialog";
 export { JuEmptyState } from "./JuEmptyState";
 export { JuInput } from "./JuInput";
 export { JuIconButton } from "./JuIconButton";
+export { JuWindowControls } from "./JuWindowControls";
 export { JuLoading } from "./JuLoading";
 export { JuList, type JuListColumn, type JuListTone } from "./JuList";
 export { JuListPanel } from "./JuListPanel";

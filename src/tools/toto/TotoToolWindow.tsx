@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ClipboardList, Plus, RefreshCw, Settings2, X } from "lucide-react";
-import totoIcon from "../../assets/icons/toto/64x64.png";
+import { ClipboardList, Plus, RefreshCw, Settings2 } from "lucide-react";
 import { Temporal } from "@js-temporal/polyfill";
 import {
     JuButton,
@@ -18,7 +17,7 @@ import {
 import { TotoTaskList } from "./TotoTaskList";
 import { totoCurrentWallTime, totoPickerValueToWallTime, totoReminderFromPlan, totoWallTimeToPickerValue } from "./toto-date-time";
 import type { TotoItem, TotoQuickPreview, TotoToolSettings } from "./model";
-import { useWindowDrag } from "../../hooks/useWindowDrag";
+import { WindowActions } from "../../components/shell/WindowFrame";
 import { toolCloseCoordinator } from "../../services/tool-close";
 import { findShortcutConflicts, matchesShortcut, shortcutIsEnabled } from "../../sdk/shortcuts";
 import { totoFixedClose, totoShortcuts } from "./model";
@@ -58,7 +57,6 @@ const quickEntryHint = [
 export function TotoToolWindow() {
     const timeContext = useTimeContext();
     const clockRef = useRef<{ now: string | number; startedAt: number } | null>(null);
-    const startWindowDrag = useWindowDrag();
     const mainRef = useRef<HTMLElement | null>(null);
     const initialFocusDone = useRef(false);
     const [items, setItems] = useState<TotoItem[]>([]);
@@ -350,16 +348,14 @@ export function TotoToolWindow() {
 
     return (
         <div className="toto-tool-window">
-            <header className="toto-tool-header draggable-titlebar" onMouseDown={startWindowDrag}>
-                <div className="toto-tool-brand"><img src={totoIcon} width={19} height={19} alt="" /><strong>ToTo 日程</strong></div>
+            <WindowActions>
                 <div className="toto-tool-actions">
                     <JuButton size="compact" onClick={openAdd}><Plus size={15} /> 新增</JuButton>
                     <JuButton size="compact" variant="outline" onClick={() => void openTotoHistoryWindow()}><ClipboardList size={15} /> 历史</JuButton>
                     <JuButton size="compact" variant="outline" onClick={() => void refresh()}><RefreshCw size={15} /> 刷新</JuButton>
                     <JuButton size="compact" variant="outline" onClick={() => void openSettingsWindow("toto")}><Settings2 size={15} /> 设置</JuButton>
-                    <JuButton size="compact" variant="ghost" onMouseDown={(event) => event.stopPropagation()} onClick={() => void close()}><X size={16} /> 关闭</JuButton>
                 </div>
-            </header>
+            </WindowActions>
             {error && mode === null && <p className="settings-error toto-tool-error" role="alert">{error}</p>}
             <main ref={mainRef} className="toto-main-grid">
                 <TotoTaskList items={items} selectedId={selectedId}

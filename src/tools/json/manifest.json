@@ -57,6 +57,7 @@
             "minHeight": 600,
             "decorations": false,
             "capabilities": ["custom-resize"],
+            "restoreDefaultSize": true,
             "maximizeOnFirstOpen": "openMaximized",
             "returnToLauncher": true,
             "ready": ["guard"]

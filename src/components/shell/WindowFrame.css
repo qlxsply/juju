@@ -1,0 +1,21 @@
+.ju-tool-frame {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    height: 100dvh;
+    background: var(--background);
+    color: var(--foreground);
+    overflow: hidden;
+}
+.ju-tool-content { min-width: 0; min-height: 0; overflow: hidden; }
+.ju-window-actions { display: flex; align-items: center; min-width: 0; flex: 1; }
+.titlebar > .ju-window-controls { margin-inline-start: auto; }
+.main-window .titlebar > .ju-icon-button { margin-inline: auto 14px; }
+.ju-window-edge { position: fixed; z-index: 10; }
+.ju-window-edge[data-edge^="North"] { top: 0; }
+.ju-window-edge[data-edge^="South"] { bottom: 0; }
+.ju-window-edge[data-edge$="West"] { left: 0; }
+.ju-window-edge[data-edge$="East"] { right: 0; }
+.ju-window-edge:is([data-edge="North"], [data-edge="South"]) { height: 4px; inset-inline: 8px; cursor: ns-resize; }
+.ju-window-edge:is([data-edge="West"], [data-edge="East"]) { width: 4px; inset-block: 8px; cursor: ew-resize; }
+.ju-window-edge:is([data-edge="NorthWest"], [data-edge="SouthEast"]) { width: 8px; height: 8px; cursor: nwse-resize; }
+.ju-window-edge:is([data-edge="NorthEast"], [data-edge="SouthWest"]) { width: 8px; height: 8px; cursor: nesw-resize; }

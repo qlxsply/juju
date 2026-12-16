@@ -255,7 +255,7 @@ select {
 }
 
 .design-system-workbench {
-    height: 100vh;
+    height: 100%;
     background: var(--background);
 }
 
@@ -2344,16 +2344,12 @@ h1 {
 .titlebar {
     display: flex;
     height: 48px;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 16px;
-    background: var(--surface);
-}
-
-.main-window .titlebar {
     flex: none;
-    border-bottom: var(--border-width) var(--border-style) var(--border);
-    cursor: default;
+    align-items: center;
+    padding-inline-start: 14px;
+    gap: 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
 }
 
 .draggable-titlebar {
@@ -2366,20 +2362,16 @@ h1 {
     cursor: move;
 }
 
-.main-window .brand,
-.settings-window .brand {
+.titlebar .brand {
     display: flex;
+    flex: none;
+    white-space: nowrap;
     align-items: center;
     gap: 9px;
     color: var(--foreground);
     font-size: 13px;
     font-weight: 600;
     text-decoration: none;
-}
-
-.main-window .brand svg,
-.settings-window .brand svg {
-    color: var(--primary);
 }
 
 .app-brand-icon {
@@ -2453,12 +2445,6 @@ h1 {
     max-width: 100%;
     max-height: 100%;
     flex-direction: column;
-}
-
-.settings-titlebar {
-    height: 48px;
-    flex: none;
-    border-bottom: var(--border-width) var(--border-style) var(--border);
 }
 
 .settings-body {
@@ -3098,7 +3084,7 @@ h1 {
     position: relative;
     display: flex;
     width: 100%;
-    height: 100vh;
+    height: 100%;
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
@@ -3106,7 +3092,6 @@ h1 {
     color: var(--foreground);
 }
 
-.json-toolbar,
 .json-compare-bar,
 .json-status-bar,
 .json-file-heading,
@@ -3117,28 +3102,11 @@ h1 {
     align-items: center;
 }
 
-.json-toolbar {
-    min-height: 50px;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 6px 14px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-}
-
-.json-brand,
 .json-toolbar-actions {
     display: flex;
     align-items: center;
     gap: 7px;
-}
-
-.json-brand {
-    flex: none;
-    color: var(--foreground);
-}
-
-.json-toolbar-actions {
+    margin-inline-start: auto;
     min-width: 0;
     flex-wrap: nowrap;
     justify-content: flex-end;
@@ -3147,36 +3115,6 @@ h1 {
 .json-toolbar-actions > * {
     flex-shrink: 0;
 }
-
-.json-resize-handle {
-    position: absolute;
-    z-index: 50;
-}
-
-.json-resize-north, .json-resize-south {
-    left: 6px;
-    right: 6px;
-    height: 5px;
-    cursor: ns-resize;
-}
-.json-resize-north { top: 0; }
-.json-resize-south { bottom: 0; }
-.json-resize-east, .json-resize-west {
-    top: 6px;
-    bottom: 6px;
-    width: 5px;
-    cursor: ew-resize;
-}
-.json-resize-east { right: 0; }
-.json-resize-west { left: 0; }
-.json-resize-northeast, .json-resize-northwest, .json-resize-southeast, .json-resize-southwest {
-    width: 8px;
-    height: 8px;
-}
-.json-resize-northeast { top: 0; right: 0; cursor: nesw-resize; }
-.json-resize-northwest { top: 0; left: 0; cursor: nwse-resize; }
-.json-resize-southeast { bottom: 0; right: 0; cursor: nwse-resize; }
-.json-resize-southwest { bottom: 0; left: 0; cursor: nesw-resize; }
 
 .json-toolbar-actions .ju-button {
     min-width: 0;
@@ -3493,8 +3431,8 @@ h1 {
 
 .tool-loading {
     display: grid;
-    width: 100vw;
-    height: 100vh;
+    width: 100%;
+    height: 100%;
     place-items: center;
     color: var(--muted-foreground);
 }
@@ -3503,7 +3441,7 @@ h1 {
 .toto-history-window {
     display: flex;
     width: 100%;
-    height: 100vh;
+    height: 100%;
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
@@ -3511,26 +3449,10 @@ h1 {
     color: var(--foreground);
 }
 
-.toto-tool-header {
-    display: flex;
-    height: 48px;
-    flex: none;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 14px 0 18px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-}
-
-.toto-tool-brand,
-.toto-tool-actions,
-.toto-tool-header > div:first-child {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
 .toto-tool-actions {
+    display: flex;
+    align-items: center;
+    margin-inline-start: auto;
     gap: 6px;
 }
 
@@ -3792,19 +3714,11 @@ body:has(.toto-reminder-window),
 .toto-reminder-window {
     display: flex;
     width: 100%;
-    height: 100vh;
+    height: 100%;
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
     background: var(--background);
-}
-
-.toto-reminder-heading {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
 }
 
 .toto-reminder-body { flex: 1; overflow-wrap: anywhere; }

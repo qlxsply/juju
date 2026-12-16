@@ -1,23 +1,11 @@
 .mysql-shell {
-    height: 100vh;
+    height: 100%;
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-rows: minmax(0, 1fr) auto auto;
     overflow: hidden;
     color: var(--foreground);
     background: var(--background);
 }
-.mysql-heading {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 5px 12px;
-    min-height: 44px;
-    user-select: none;
-    border-bottom: 1px solid var(--border);
-}
-.mysql-heading img { width: 24px; height: 24px; }
-.mysql-heading h1 { font-size: 14px; margin: 0; white-space: nowrap; }
-.mysql-window-controls { display: flex; align-items: center; margin-inline-start: auto; }
 .mysql-shell > main { min-width: 0; min-height: 0; overflow: hidden; }
 .mysql-connections-main { padding: 12px 16px; }
 .mysql-shell > .mysql-connections-main { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
@@ -33,18 +21,6 @@
     content: " *";
     color: var(--destructive);
 }
-.mysql-resize { position: fixed; z-index: 10; }
-.mysql-resize-north, .mysql-resize-south { height: 4px; left: 8px; right: 8px; cursor: ns-resize; }
-.mysql-resize-north { top: 0; }
-.mysql-resize-south { bottom: 0; }
-.mysql-resize-east, .mysql-resize-west { width: 4px; top: 8px; bottom: 8px; cursor: ew-resize; }
-.mysql-resize-east { right: 0; }
-.mysql-resize-west { left: 0; }
-.mysql-resize-northeast, .mysql-resize-northwest, .mysql-resize-southeast, .mysql-resize-southwest { width: 8px; height: 8px; }
-.mysql-resize-northeast { top: 0; right: 0; cursor: nesw-resize; }
-.mysql-resize-northwest { top: 0; left: 0; cursor: nwse-resize; }
-.mysql-resize-southeast { bottom: 0; right: 0; cursor: nwse-resize; }
-.mysql-resize-southwest { bottom: 0; left: 0; cursor: nesw-resize; }
 .mysql-shell .ju-toolbar { flex-wrap: wrap; gap: 8px; }
 .mysql-actions, .mysql-fields {
     display: flex;

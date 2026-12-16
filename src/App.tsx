@@ -14,7 +14,7 @@ import { JuButton, JuIconButton, JuScrollArea } from "./components/ju";
 import { useThemeStore } from "./design-system/theme-store";
 import { TimeContextProvider } from "./components/date-time/time-context-provider";
 import { SettingsPage as ReferenceSettingsPage } from "./components/shell/SettingsPage";
-import { useWindowDrag } from "./hooks/useWindowDrag";
+import { ToolWindowFrame, WindowTitleBar } from "./components/shell/WindowFrame";
 import appDeclarations from "./app/config-declarations.json";
 import { configDefault } from "./sdk/config-defaults";
 import { matchesShortcut } from "./sdk/shortcuts";
@@ -263,9 +263,11 @@ function AppContent() {
     if (view === "builtin" && builtin) {
         const View = builtin.tool.View;
         return <TimeContextProvider>
-            <Suspense fallback={<div className="tool-loading">正在加载工具…</div>}>
-                <BuiltinContent><View view={builtin.view} /></BuiltinContent>
-            </Suspense>
+            <ToolWindowFrame spec={builtin.window} icon={builtin.tool.icon}>
+                <Suspense fallback={<div className="tool-loading">正在加载工具…</div>}>
+                    <BuiltinContent><View view={builtin.view} /></BuiltinContent>
+                </Suspense>
+            </ToolWindowFrame>
         </TimeContextProvider>;
     }
     if (view === "settings") {
@@ -323,8 +325,6 @@ function Launcher({
         ...tool,
         key: settings.toolKeys[tool.id] ?? tool.defaultKey,
     }));
-
-    const startWindowDrag = useWindowDrag();
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -397,18 +397,11 @@ function Launcher({
     return (
         <div className="launcher-stage">
             <main className="window main-window" id="launcher">
-                <header
-                    className="titlebar draggable-titlebar"
-                    onMouseDown={startWindowDrag}
-                >
-                    <div className="brand">
-                        <img className="app-brand-icon" src={jujuIcon} alt="" />
-                        <span>JuJu</span>
-                    </div>
+                <WindowTitleBar title="JuJu" icon={jujuIcon}>
                     <JuIconButton label="设置" onClick={onOpenSettings}>
                         <SettingsIcon size={19} strokeWidth={1.8} />
                     </JuIconButton>
-                </header>
+                </WindowTitleBar>
                 {settingsError && <p role="alert" className="settings-error">{settingsError}。请检查日志后重试。</p>}
                 <JuScrollArea
                     className={`tool-list${settings.compactLauncher ? " compact" : ""}`}

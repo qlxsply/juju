@@ -125,6 +125,12 @@ export default defineTool({
 
 新增工具目录 → 声明窗口和可选后台入口 → 实现 TS/React 业务 → 使用 SDK → 增加测试 → 构建自动发现。已有通用服务能满足时不修改 Rust 和宿主核心；首次增加一种新的底层协议或系统能力时，允许扩展通用 Rust 服务和 SDK，而不是添加工具专用命令。
 
+**窗口统一接入**：所有工具窗口由宿主 `ToolWindowFrame` 包裹，复用启动器、设置的 `WindowTitleBar` 和 `JuWindowControls`。Rust 统一创建无系统装饰窗口。工具只渲染内容，根节点高度使用 `100%`，不要再自行创建标题栏、窗口按钮、拖动监听或缩放边缘。标题和图标来自 `manifest.json`，需要放到标题栏的业务操作以 `<WindowActions>…</WindowActions>`（`src/components/shell/WindowFrame.tsx`）提供。
+
+- 默认可缩放窗口有最小化、最大化／恢复、关闭三个按钮；`resizable: false` 默认只有关闭。明确声明 `capabilities` 时，仅包含 `minimize` 才显示最小化。缩放权限按 `resizable` 自动生成。
+- `restoreDefaultSize: true` 适用于恢复后须回到声明尺寸并居中的窗口。其他窗口使用系统恢复位置和尺寸。
+- 工具关闭按钮与 Alt+F4 走同一原生关闭请求，由宿主检查关闭守卫或交给声明 `handlesClose` 的工具处理。设计系统工作台「基础组件 → 窗口控制」提供交互示例。
+
 ## 4. Rust 通用服务与 TypeScript SDK
 
 Rust 提供稳定、与具体工具无关的能力：

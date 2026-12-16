@@ -7,7 +7,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { JuButton, JuScrollArea, JuText } from "../../components/ju";
 import { closeCurrentToolWindow } from "../../services/desktop";
 import { loadTotoItems, resolveTotoReminder, type TotoItem } from "./client";
-import { useWindowDrag } from "../../hooks/useWindowDrag";
 import { windowReadiness } from "../../services/window-readiness";
 import { toolCloseCoordinator } from "../../services/tool-close";
 
@@ -18,7 +17,6 @@ export function TotoReminderWindow() {
     const [busy, setBusy] = useState(false);
     const busyRef = useRef(false);
     const resolvedRef = useRef(false);
-    const startWindowDrag = useWindowDrag();
     useEffect(() => toolCloseCoordinator.register("toto-reminder", (reason) =>
         reason === "window" || !busyRef.current), []);
     useEffect(() => {
@@ -105,9 +103,6 @@ export function TotoReminderWindow() {
 
     return (
         <div className="toto-reminder-window">
-            <header className="ju-dialog-heading toto-reminder-heading draggable-titlebar" onMouseDown={startWindowDrag}>
-                <div className="ju-dialog-title">提醒</div>
-            </header>
             <JuScrollArea as="main" className="toto-reminder-body">
                 {item ? <dl className="toto-item-detail">{[
                     ["事项内容", item.content],

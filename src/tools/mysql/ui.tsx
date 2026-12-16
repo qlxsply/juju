@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Maximize2, Minus, Minimize2, X } from "lucide-react";
-import { JuButton, JuEmptyState, JuIconButton, JuSelect } from "../../components/ju";
-import { useWindowDrag } from "../../hooks/useWindowDrag";
+import { JuButton, JuEmptyState, JuSelect } from "../../components/ju";
+import { WindowActions } from "../../components/shell/WindowFrame";
 import { commitMysqlConnections, type MysqlCertificates, type MysqlProfile } from "../../sdk/mysql";
 import { ToolServiceError } from "../../sdk/errors";
 import { toolClient } from "../../sdk/ui";
-import { closeCurrentToolWindow } from "../../services/desktop";
 import { BackupPane } from "./BackupPane";
 import { ComparePane } from "./ComparePane";
 import { ConnectionsPane } from "./ConnectionsPane";
@@ -16,7 +13,6 @@ import { formatConnections, parseConnections } from "./connections";
 import { MysqlNotice } from "./MysqlNotice";
 import { useMysqlWork } from "./work";
 import manifest from "./manifest.json";
-import icon from "./icon.svg";
 import "./mysql.css";
 
 const files = toolClient(manifest.id);
@@ -24,7 +20,6 @@ const connectionFile = "connections.csv";
 const pages = [
     { value: "connections", label: "连接管理" }, { value: "backup", label: "结构备份" }, { value: "compare", label: "结构对比" },
 ];
-const edges = ["North", "South", "East", "West", "NorthEast", "NorthWest", "SouthEast", "SouthWest"] as const;
 
 export default function MysqlWindow() {
     const [active, setActive] = useState("connections");
@@ -33,10 +28,8 @@ export default function MysqlWindow() {
     const [connectionError, setConnectionError] = useState("");
     const [catalog, setCatalog] = useState<BackupCatalog>();
     const [catalogError, setCatalogError] = useState("");
-    const [maximized, setMaximized] = useState(false);
     const work = useMysqlWork();
-    const { run, setError } = work;
-    const drag = useWindowDrag();
+    const { run } = work;
     const readConnections = useCallback(async (signal: AbortSignal) => {
         try {
             const { text, revision } = await files.readDocument(connectionFile);
@@ -68,11 +61,6 @@ export default function MysqlWindow() {
         void run("读取连接与备份目录", async ({ signal }) => {
             await Promise.all([readConnections(signal), refresh(signal)]);
         });
-        const current = getCurrentWindow();
-        const updateSize = () => { void current.isMaximized().then(setMaximized).catch(() => undefined); };
-        updateSize();
-        const cleanup = current.onResized(updateSize);
-        return () => { void cleanup.then(remove => remove()).catch(() => undefined); };
     }, [readConnections, refresh, run]);
     const saveConnections = async (next: MysqlProfile[], id: string, certificates: MysqlCertificates) => {
         if (csvRevision === undefined) throw new Error("请先重新读取连接文档。");
@@ -89,33 +77,13 @@ export default function MysqlWindow() {
             throw error;
         }
     };
-    const windowAction = (action: () => Promise<unknown>) => { void action().catch(error => setError(String(error))); };
-    const toggleMaximized = async () => {
-        const current = getCurrentWindow();
-        if (await current.isMaximized()) await current.unmaximize();
-        else await current.maximize();
-    };
     return <div className="mysql-shell">
-        <header className="mysql-heading" onMouseDown={drag}>
-            <img src={icon} alt="" /><h1>{manifest.title}</h1>
+        <WindowActions>
             <JuSelect ariaLabel="切换功能" value={active} options={pages} disabled={work.busy} onValueChange={value => {
                 work.setError("");
                 setActive(value);
             }} />
-            <div className="mysql-window-controls">
-                <JuIconButton label="最小化" disabled={!isTauri()} onClick={() => windowAction(() => getCurrentWindow().minimize())}><Minus size={16} /></JuIconButton>
-                <JuIconButton label={maximized ? "还原" : "最大化"} disabled={!isTauri()} onClick={() => windowAction(toggleMaximized)}>
-                    {maximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                </JuIconButton>
-                <JuIconButton label={`关闭 ${manifest.title}`} disabled={!isTauri()} onClick={() => windowAction(closeCurrentToolWindow)}><X size={17} /></JuIconButton>
-            </div>
-        </header>
-        {isTauri() && !maximized && edges.map(edge => <div key={edge} aria-hidden="true" className={`mysql-resize mysql-resize-${edge.toLowerCase()}`}
-            onMouseDown={event => {
-                if (event.button !== 0) return;
-                event.preventDefault();
-                windowAction(() => getCurrentWindow().startResizeDragging(edge));
-            }} />)}
+        </WindowActions>
         {!isTauri() ? <JuEmptyState title={`请在 JuJu 桌面应用中使用 ${manifest.title}`} /> : <>
             <main className={active === "connections" ? "mysql-connections-main" : undefined}>
                 {active === "connections" && <>

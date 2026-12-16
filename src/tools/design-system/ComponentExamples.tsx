@@ -6,7 +6,7 @@ import {
     JuDialog, JuDialogClose, JuEmptyState, JuIconButton, JuInput, JuList, JuLoading,
     JuOverflowText, JuPagination, JuRadioGroup, JuRevealText, JuSelect,
     JuSeparator, JuSlider, JuStatusBar, JuSwitch, JuTabs, JuText, JuTextarea, JuToast,
-    JuToolbar, JuTooltip, JuMessageIcon, JuScrollArea, type ValidationLevel,
+    JuToolbar, JuTooltip, JuMessageIcon, JuScrollArea, JuWindowControls, type ValidationLevel,
 } from "../../components/ju";
 import { messageIconDefinitions } from "../../components/ju/message-icon-definitions";
 import { ShowcaseExample } from "./ShowcaseExample";
@@ -16,6 +16,27 @@ const accordionQuestions = [
     ["可以同时展开多项吗？", "可以。这里一次只展开一个答案，下方的配送说明可以同时展开多项。"],
     ["如何用键盘操作？", "按 Tab 将焦点移到问题标题，再按 Enter 或空格键展开。再次按下即可收起。"],
 ];
+
+export function WindowControlsExamples() {
+    const [maximized, setMaximized] = useState(false);
+    const [action, setAction] = useState("点击按钮查看操作");
+    return <>
+        <ShowcaseExample title="完整窗口" description="试用最小化、最大化、恢复与关闭。示例仅切换预览状态，不操作工作台。">
+            <div className="titlebar">
+                <span role="status">{action}</span>
+                <JuWindowControls maximized={maximized} onMinimize={() => setAction("最小化")}
+                    onToggleMaximize={() => { setAction(maximized ? "恢复窗口" : "最大化"); setMaximized(!maximized); }}
+                    onClose={() => setAction("关闭")} />
+            </div>
+        </ShowcaseExample>
+        <ShowcaseExample title="固定尺寸窗口" description="仅提供关闭操作时，按钮仍位于标题栏最右侧。">
+            <div className="titlebar">
+                <span>固定尺寸</span>
+                <JuWindowControls onClose={() => setAction("关闭固定尺寸窗口")} />
+            </div>
+        </ShowcaseExample>
+    </>;
+}
 
 export function AccordionExamples() {
     const [active, setActive] = useState<number | null>(0);

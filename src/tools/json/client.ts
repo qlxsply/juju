@@ -38,8 +38,6 @@ export const documents = new JsonDocuments(files);
 export const chooseJsonImportFiles = () => native.chooseImports("json", "导入 JSON 文档");
 export const readJsonFileDrop = () => native.readFileDrop("json");
 export const copyJsonDocumentFile = (name: string) => native.copyFile(`documents/${name}`);
-export const JSON_WINDOW_WIDTH = manifest.windows.main.width;
-export const JSON_WINDOW_HEIGHT = manifest.windows.main.height;
 
 const settingsFile = "browser-settings-v1";
 export const settingsChangedEvent = `${manifest.id}:settings-file-changed`;

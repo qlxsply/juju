@@ -1,15 +1,7 @@
-import { JuButton, JuStatusBar } from "../ju";
-import { closeCurrentToolWindow } from "../../services/desktop";
+import { JuStatusBar } from "../ju";
 
 export function PlaceholderWindow({ title }: { title: string }) {
-    return <div className="product-shell tool-window-shell">
-        <header className="app-header">
-            <a className="brand" href="#tool">
-                <span className="brand-mark" aria-hidden="true">{title.slice(0, 1)}</span>
-                <span>{title}</span>
-            </a>
-            <JuButton variant="outline" onClick={() => void closeCurrentToolWindow()}>关闭窗口</JuButton>
-        </header>
+    return <div className="tool-window-shell">
         <main className="tool-window-content">
             <p className="eyebrow">JuJu TOOL</p>
             <h1>{title} 正在开发中</h1>

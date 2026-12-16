@@ -2,7 +2,14 @@ import { lazy, type ComponentType } from "react";
 import type { ToolSettingsProps } from "../sdk/settings";
 import type { ConfigDeclaration } from "../sdk/config";
 
-interface BuiltinWindow {
+export interface BuiltinWindow {
+    title: string;
+    width: number;
+    height: number;
+    resizable?: boolean;
+    keyed?: boolean;
+    restoreDefaultSize?: boolean;
+    capabilities?: ("custom-resize" | "minimize")[];
     ready?: string[];
     handlesClose?: boolean;
 }

@@ -12,13 +12,11 @@ import {
     RefreshCw,
     Settings as SettingsIcon,
     Puzzle,
-    X,
     type LucideIcon,
 } from "lucide-react";
 import {
     JuButton,
     JuDialog,
-    JuIconButton,
     JuSelect,
     JuScrollArea,
 } from "../ju";
@@ -42,7 +40,7 @@ import {
 } from "../../services/desktop";
 import { builtins } from "../../tools/builtins";
 import { useThemeStore } from "../../design-system/theme-store";
-import { useWindowDrag } from "../../hooks/useWindowDrag";
+import { WindowTitleBar } from "./WindowFrame";
 import { useWindowEscape } from "../../hooks/useWindowEscape";
 import { HolidaySettingsPage } from "./HolidaySettingsPage";
 import { ToolOrderSettings } from "./ToolOrderSettings";
@@ -112,7 +110,6 @@ export function SettingsPage({
     const [windowShortcuts, setWindowShortcuts] = useState<{ label: string; value: string }[] | null>(isTauri() ? null : []);
     const [registeredShortcuts, setRegisteredShortcuts] = useState<Record<string, string> | null>(null);
     const setThemeMode = useThemeStore((state) => state.setMode);
-    const startWindowDrag = useWindowDrag();
     useWindowEscape(onBack, configDefault(appDeclarations, "closeSettings", "string", "shortcut"));
     useEffect(() => {
         if (!isTauri()) return;
@@ -572,18 +569,7 @@ export function SettingsPage({
     return (
         <div className="settings-stage">
             <div className="window settings-window">
-                <header
-                    className="titlebar settings-titlebar draggable-titlebar"
-                    onMouseDown={startWindowDrag}
-                >
-                    <div className="brand">
-                        <img className="app-brand-icon" src={jujuIcon} alt="" />
-                        JuJu 设置
-                    </div>
-                    <JuIconButton label="关闭设置" onMouseDown={(event) => event.stopPropagation()} onClick={onBack}>
-                        <X size={19} />
-                    </JuIconButton>
-                </header>
+                <WindowTitleBar title="JuJu 设置" icon={jujuIcon} onClose={onBack} />
                 <div className="settings-body">
                     <JuScrollArea as="aside" className="settings-sidebar">
                         <div className="app-nav-group">

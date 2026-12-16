@@ -12,7 +12,6 @@ const allowedWindowCapabilities = {
     "minimize": ["core:window:allow-minimize"],
     "custom-resize": [
         "core:window:allow-start-resize-dragging", "core:window:allow-unmaximize",
-        "core:window:allow-set-size", "core:window:allow-center",
     ],
 };
 const declarations = {
@@ -53,6 +52,8 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
             || (window.minHeight !== undefined && !(window.minHeight > 0 && window.minHeight <= window.height))
             || (window.maximizeOnFirstOpen !== undefined
                 && (!spec.settings || typeof window.maximizeOnFirstOpen !== "string" || !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(window.maximizeOnFirstOpen)))
+            || (window.decorations !== undefined && window.decorations !== false)
+            || (window.restoreDefaultSize && window.resizable === false)
             || (id === "main" && window.keyed)) {
             throw new Error(`Invalid window ${spec.id}/${id}`);
         }
@@ -74,17 +75,21 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
             entry.id === window.maximizeOnFirstOpen && entry.kind === "config" && entry.valueType === "boolean")) {
             throw new Error(`${spec.id}: maximizeOnFirstOpen must reference a boolean configuration`);
         }
-        if (window.capabilities !== undefined) {
-            const declared = window.capabilities;
-            if (!Array.isArray(declared) || !declared.length || new Set(declared).size !== declared.length
-                || declared.some(capability => typeof capability !== "string" || !Object.hasOwn(allowedWindowCapabilities, capability))
-                || (declared.includes("custom-resize") && (window.decorations !== false || window.resizable === false))) {
-                throw new Error(`Invalid window capabilities: ${spec.id}/${id}`);
-            }
+        const declared = window.capabilities ?? (window.resizable === false ? [] : ["minimize"]);
+        if (!Array.isArray(declared) || new Set(declared).size !== declared.length
+            || declared.some(capability => typeof capability !== "string" || !Object.hasOwn(allowedWindowCapabilities, capability))
+            || (declared.includes("custom-resize") && window.resizable === false)) {
+            throw new Error(`Invalid window capabilities: ${spec.id}/${id}`);
+        }
+        const capabilities = new Set(declared);
+        if (window.resizable !== false) capabilities.add("custom-resize");
+        const permissions = [...capabilities].flatMap(capability => allowedWindowCapabilities[capability]);
+        if (window.restoreDefaultSize) permissions.push("core:window:allow-set-size", "core:window:allow-center");
+        if (permissions.length) {
             windowCapabilities.push({
                 identifier: `builtin-${spec.id}_${id}`,
                 windows: [`builtin:${spec.id}:${id}${window.keyed ? ":*" : ""}`],
-                permissions: declared.flatMap(capability => allowedWindowCapabilities[capability]),
+                permissions,
             });
         }
     }

@@ -35,8 +35,6 @@ pub struct WindowSpec {
     pub maximize_on_first_open: Option<String>,
     #[serde(default = "yes")]
     pub resizable: bool,
-    #[serde(default = "yes")]
-    pub decorations: bool,
     #[serde(default)]
     pub temporary: bool,
     #[serde(default)]
