@@ -14,7 +14,7 @@ import { JuButton, JuIconButton, JuScrollArea } from "./components/ju";
 import { useThemeStore } from "./design-system/theme-store";
 import { TimeContextProvider } from "./components/date-time/time-context-provider";
 import { SettingsPage as ReferenceSettingsPage } from "./components/shell/SettingsPage";
-import { ToolWindowFrame, WindowTitleBar } from "./components/shell/WindowFrame";
+import { WindowFrame, WindowTitleBar } from "./components/shell/WindowFrame";
 import { useEscapeManager } from "./hooks/useEscapeManager";
 import type { ReactNode } from "react";
 import {
@@ -273,11 +273,11 @@ function AppContent() {
     if (view === "builtin" && builtin) {
         const View = builtin.tool.View;
         return <TimeContextProvider>
-            <ToolWindowFrame spec={builtin.window} icon={builtin.tool.icon} onClose={requestClose}>
+            <WindowFrame spec={builtin.window} icon={builtin.tool.icon} onClose={requestClose}>
                 <Suspense fallback={<div className="tool-loading">正在加载工具…</div>}>
                     <BuiltinContent><View view={builtin.view} /></BuiltinContent>
                 </Suspense>
-            </ToolWindowFrame>
+            </WindowFrame>
         </TimeContextProvider>;
     }
     if (view === "settings") {

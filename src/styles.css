@@ -2296,8 +2296,7 @@ h1 {
 }
 
 /* Launcher and settings closely follow the supplied juju.html reference. */
-.launcher-stage,
-.settings-stage {
+.launcher-stage {
     position: fixed;
     inset: 0;
     display: flex;
@@ -2309,11 +2308,6 @@ h1 {
     padding: 0;
     background: var(--background);
     overflow: hidden;
-}
-
-.launcher-stage {
-    padding: 0;
-    background: var(--background);
 }
 
 .window {
@@ -2440,17 +2434,7 @@ h1 {
 
 .settings-window {
     display: flex;
-    width: 860px;
-    height: min(590px, 100%);
-    max-width: 100%;
-    max-height: 100%;
-    flex-direction: column;
-}
-
-.settings-body {
-    display: flex;
-    min-height: 0;
-    flex: 1;
+    height: 100%;
 }
 
 .settings-sidebar {
@@ -2902,7 +2886,6 @@ h1 {
 }
 
 :root[data-theme="dark"] .window,
-:root[data-theme="dark"] .settings-window .titlebar,
 :root[data-theme="dark"] .settings-window .setting-row,
 :root[data-theme="dark"] .settings-window .ju-input,
 :root[data-theme="dark"] .settings-window .ju-select-trigger {
@@ -2915,8 +2898,7 @@ h1 {
 }
 
 @media (max-width: 650px) {
-    .launcher-stage,
-    .settings-stage {
+    .launcher-stage {
         padding: 10px;
     }
     .settings-sidebar {

@@ -72,16 +72,20 @@ export function WindowTitleBar({ title, icon, children, onClose, spec }: {
     </>;
 }
 
-export function ToolWindowFrame({ spec, icon, children, onClose }: {
-    spec: BuiltinWindow; icon: string; children: ReactNode; onClose: () => Promise<void>;
-}) {
+type FrameProps = {
+    icon: string;
+    children: ReactNode;
+    onClose: () => void | Promise<void>;
+} & ({ spec: BuiltinWindow; title?: never } | { title: string; spec?: never });
+
+export function WindowFrame({ spec, title, icon, children, onClose }: FrameProps) {
     const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-    const [title, setTitle] = useState(spec.title);
+    const [instanceTitle, setInstanceTitle] = useState<string>();
     useEffect(() => {
-        if (spec.keyed && isTauri()) void getCurrentWindow().title().then(setTitle).catch(report);
-    }, [spec.keyed]);
+        if (spec?.keyed && isTauri()) void getCurrentWindow().title().then(setInstanceTitle).catch(report);
+    }, [spec?.keyed]);
     return <div className="ju-tool-frame">
-        <WindowTitleBar spec={spec} title={title} icon={icon} onClose={onClose}>
+        <WindowTitleBar spec={spec} title={spec ? instanceTitle ?? spec.title : title} icon={icon} onClose={onClose}>
             <div className="ju-window-actions" ref={setSlot} />
         </WindowTitleBar>
         <div className="ju-tool-content"><actions.Provider value={slot}>{children}</actions.Provider></div>

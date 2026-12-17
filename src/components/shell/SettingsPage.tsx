@@ -40,7 +40,7 @@ import {
 } from "../../services/desktop";
 import { builtins } from "../../tools/builtins";
 import { useThemeStore } from "../../design-system/theme-store";
-import { WindowTitleBar } from "./WindowFrame";
+import { WindowFrame } from "./WindowFrame";
 import { HolidaySettingsPage } from "./HolidaySettingsPage";
 import { ToolOrderSettings } from "./ToolOrderSettings";
 import { PathRow, SettingRow, SettingsSection, ShortcutRow, ToolSwitch, ValidatedNumberSetting } from "./settings-controls";
@@ -561,10 +561,9 @@ export function SettingsPage({
     };
 
     return (
-        <div className="settings-stage">
-            <div className="window settings-window">
-                <WindowTitleBar title="JuJu 设置" icon={jujuIcon} onClose={onBack} />
-                <div className="settings-body">
+        <>
+            <WindowFrame title="JuJu 设置" icon={jujuIcon} onClose={onBack}>
+                <div className="settings-window">
                     <JuScrollArea as="aside" className="settings-sidebar">
                         <div className="app-nav-group">
                             <JuButton
@@ -651,7 +650,7 @@ export function SettingsPage({
                         {renderPage()}
                     </JuScrollArea>
                 </div>
-            </div>
+            </WindowFrame>
             <JuDialog
                 title="重启 JuJu"
                 description="切换数据目录需要重启 JuJu。选择稍后时，当前运行仍使用原目录；旧目录中的数据不会自动复制。"
@@ -673,6 +672,6 @@ export function SettingsPage({
                     }}>{restarting ? "正在重启…" : "重启"}</JuButton>
                 </>}
             />
-        </div>
+        </>
     );
 }
