@@ -53,11 +53,11 @@ interface JuListProps<T> {
 
 export function JuList<T>({
     label, rows, rowKey, columns, emptyMessage = "暂无数据", appearance = "striped", rowTone, rowColors,
-    maxHeight, maxWidth, rowHeight = 42, headerHeight = 36, selectedKey, onViewportKeyDown,
+    maxHeight, maxWidth, rowHeight = 40, headerHeight = 36, selectedKey, onViewportKeyDown,
     rowNavigation, onRowClick, onRowDoubleClick, selection, virtual,
 }: JuListProps<T>) {
     const sizes = columns.map(column => Math.max(column.width ?? 0, column.minWidth ?? 0) || (column.fixed ? 160 : 80));
-    const selectionWidth = selection ? 46 : 0;
+    const selectionWidth = selection ? 44 : 0;
     const minimum = sizes.reduce((sum, width) => sum + width, selectionWidth);
     const keyOf = (row: T) => typeof rowKey === "function" ? rowKey(row) : row[rowKey] as string | number;
     const scope = selection?.scope ?? rows;

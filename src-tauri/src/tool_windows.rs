@@ -87,7 +87,9 @@ pub fn open(
     if spec.fit_height
         && let Some(monitor) = &monitor
     {
-        height = height.min(monitor.work_area().size.height as f64 / monitor.scale_factor() - 24.0);
+        let available = monitor.work_area().size.height as f64 / monitor.scale_factor() - 24.0;
+        let grid = crate::window_sizes::GRID;
+        height = height.min((available / grid).floor() * grid);
     }
     height = height.max(min_height);
     let maximized = match (position, spec.maximize_on_first_open.as_deref()) {

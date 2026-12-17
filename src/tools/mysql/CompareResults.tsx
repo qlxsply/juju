@@ -52,7 +52,7 @@ function PropertyList({ rows, title, row, selection, items }: ListSelection & { 
         data-diff={item.before !== item.after && item[side] !== undefined ? side : undefined}>
         <JuOverflowText text={item[side] ?? "不存在"} />
     </span>;
-    return <JuList label={title} rowHeight={34} headerHeight={32} appearance="status"
+    return <JuList label={title} rowHeight={36} headerHeight={32} appearance="status"
         rows={rows} rowKey="name"
         columns={[
             { key: "name", title: "属性", width: 200, render: item => <span className="mysql-change-name">

@@ -25,6 +25,7 @@ mod tool_close;
 mod logging;
 mod update_check;
 mod window_ready;
+mod window_sizes;
 mod window_operations;
 mod tray_open_gate;
 mod launcher_position;
@@ -835,8 +836,9 @@ fn ensure_main_window_with_policy(app: &AppHandle, ignore_existing: bool) -> Res
         window.set_focus().map_err(|error| format!("激活主界面失败：{error}"))?;
     } else {
         let instance = uuid::Uuid::new_v4().to_string();
+        let size = &window_sizes::SHELL.launcher;
         let builder = app_environment::window(app, "main", tauri::WebviewUrl::App(format!("/?instance={instance}").into()), "JuJu")
-            .inner_size(750.0, 464.0).min_inner_size(750.0, 320.0)
+            .inner_size(size.width, size.height).min_inner_size(size.min_width, size.min_height)
             .decorations(false).resizable(false).visible(false).center()
             .on_page_load(|window, payload| {
                 log::info!("主界面页面加载 窗口={} 阶段={:?} 来源={}://{}",
@@ -902,9 +904,11 @@ fn request_settings_window(app: &AppHandle, section: Option<&str>) -> Result<(),
     let url = format!("/?window=settings&instance={instance}{}", section.map(|section| format!("&section={section}")).unwrap_or_default());
     let position = app.try_state::<WindowPositionStore>()
         .and_then(|store| store.0.lock().ok().and_then(|positions| positions.get("settings").copied()));
+    let size = &window_sizes::SHELL.settings;
     let mut builder = app_environment::window(app, "settings", tauri::WebviewUrl::App(url.into()), "JuJu 设置")
-        .inner_size(position.and_then(|p| p.width).unwrap_or(860.0).max(670.0), position.and_then(|p| p.height).unwrap_or(590.0).max(470.0))
-        .min_inner_size(670.0, 470.0).decorations(false).visible(false)
+        .inner_size(position.and_then(|p| p.width).unwrap_or(size.width).max(size.min_width),
+                    position.and_then(|p| p.height).unwrap_or(size.height).max(size.min_height))
+        .min_inner_size(size.min_width, size.min_height).decorations(false).visible(false)
         .maximized(position.is_some_and(|p| p.maximized));
     if let Some(position) = position { builder = builder.position(position.x, position.y); }
     else { builder = builder.center(); }

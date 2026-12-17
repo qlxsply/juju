@@ -152,10 +152,14 @@
 .mysql-members .ju-list-table td:nth-child(-n+2) { z-index: 2; }
 .mysql-members .ju-list-table td:not(:first-child) { padding-inline: 0; }
 .mysql-members .ju-list-cell-content { max-height: none; }
-.mysql-member-line { display: block; padding-inline: 10px; height: 31px; line-height: 31px; }
-.mysql-member-line + .mysql-member-line {
+.mysql-member-line { display: block; padding-inline: 10px; height: 32px; line-height: 32px; }
+.mysql-member-line + .mysql-member-line { position: relative; }
+.mysql-member-line + .mysql-member-line::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
     border-top: 1px dashed var(--ju-list-row-border);
-    line-height: 30px;
+    pointer-events: none;
 }
 .mysql-member-line[data-status] { font-weight: 600; font-size: var(--font-size-sm); }
 .mysql-member-line[data-status="changed"] { color: var(--primary); }

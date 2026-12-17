@@ -8,6 +8,7 @@ import { useThemeStore } from "../../design-system/theme-store";
 import { tokenCategories } from "../../design-system/tokens";
 import { componentPageGroups, listPage, type ShowcasePage } from "./component-pages";
 import { TokenExamples } from "./TokenExamples";
+import { LayoutGuide } from "./LayoutGuide";
 
 const tokenPages: ShowcasePage[] = tokenCategories.map((category) => ({
     id: `token-${category}`,
@@ -19,6 +20,10 @@ const pageGroups: { title: string; pages: ShowcasePage[] }[] = [
     {
         title: "设计令牌",
         pages: tokenPages,
+    },
+    {
+        title: "布局规范",
+        pages: [{ id: "pixel-alignment", title: "像素对齐与黄金比例", content: <LayoutGuide /> }],
     },
     ...componentPageGroups,
 ];

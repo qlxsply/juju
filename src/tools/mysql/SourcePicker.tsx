@@ -20,7 +20,7 @@ export function ObjectsPicker({ model, other, busy }: { model: CompareSource; ot
                     onClick: () => select(matchObjects(objects, other.match.objects)) },
             ]} filters={<JuInput label="搜索名称或注释" labelHidden type="search" placeholder="搜索名称或注释"
                 disabled={disabled} value={search} onChange={event => model.search(event.currentTarget.value)} />} />
-            <JuList label="表与视图" rows={visible} rowKey={objectKey} rowHeight={34} virtual
+            <JuList label="表与视图" rows={visible} rowKey={objectKey} rowHeight={36} virtual
                 selection={{ keys: checked, disabled, label: item => `${labelKind(item.kind)} ${item.name}`,
                     onChange: keys => select([...keys].map(String)) }}
                 onRowClick={item => {
@@ -32,7 +32,7 @@ export function ObjectsPicker({ model, other, busy }: { model: CompareSource; ot
                 columns={[
                     { key: "object", title: "对象名称", minWidth: 135, grow: 45, render: object =>
                         <span className="mysql-object-choice">
-                            {object.kind === "table" ? <Table2 size={15} /> : <Eye size={15} />}
+                            {object.kind === "table" ? <Table2 size={16} /> : <Eye size={16} />}
                             <JuOverflowText text={object.name} tabIndex={-1} />
                         </span> },
                     { key: "comment", title: "注释", minWidth: 165, grow: 55, render: object =>

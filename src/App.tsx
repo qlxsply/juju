@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
+import windowSizes from "./app/window-sizes.json";
 import { Settings as SettingsIcon } from "lucide-react";
 import { invoke } from "./services/invoke";
 import { jujuIcon } from "./services/environment";
@@ -189,9 +190,9 @@ function AppContent() {
 
     useEffect(() => {
         if (!isTauri() || getCurrentWindow().label !== "main") return;
-        const size = view === "settings" ? new LogicalSize(860, 590) : new LogicalSize(750, 464);
+        const { width, height } = view === "settings" ? windowSizes.settings : windowSizes.launcher;
         void getCurrentWindow()
-            .setSize(size)
+            .setSize(new LogicalSize(width, height))
             .catch(() => undefined);
         void getCurrentWindow()
             .setResizable(view === "settings")
@@ -396,7 +397,7 @@ function Launcher({
             <main className="window main-window" id="launcher">
                 <WindowTitleBar title="JuJu" icon={jujuIcon}>
                     <JuIconButton label="设置" onClick={onOpenSettings}>
-                        <SettingsIcon size={19} strokeWidth={1.8} />
+                        <SettingsIcon size={20} strokeWidth={1.8} />
                     </JuIconButton>
                 </WindowTitleBar>
                 {settingsError && <p role="alert" className="settings-error">{settingsError}。请检查日志后重试。</p>}

@@ -7,6 +7,7 @@ import { toolCloseCoordinator } from "./tool-close";
 import { builtins } from "../tools/builtins";
 import packageJson from "../../package.json";
 import declarations from "../app/config-declarations.json" with { type: "json" };
+import windowSizes from "../app/window-sizes.json" with { type: "json" };
 import { configDefault } from "../sdk/config-defaults";
 
 
@@ -81,7 +82,6 @@ export const defaultAppSettings: AppSettings = {
 };
 
 const SETTINGS_KEY = "juju-app-settings";
-// 1200 / φ ≈ 742: enough room for the date-time popup without excess height.
 
 export async function loadAppSettings(): Promise<AppSettings> {
     if (isTauri()) {
@@ -165,7 +165,8 @@ export async function openSettingsWindow(section?: string): Promise<void> {
         await invoke("open_settings_window_command", { section: section ?? null });
     } else {
         const query = section ? `&section=${encodeURIComponent(section)}` : "";
-        window.open(`/?window=settings${query}`, "juju-settings", "width=860,height=590");
+        const { width, height } = windowSizes.settings;
+        window.open(`/?window=settings${query}`, "juju-settings", `width=${width},height=${height}`);
     }
 }
 

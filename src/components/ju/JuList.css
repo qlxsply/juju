@@ -57,7 +57,7 @@
 
 .ju-list-table {
     width: 100%;
-    line-height: 20px;
+    line-height: var(--line-height-control);
     table-layout: fixed;
     border-collapse: separate;
     border-spacing: 0;
@@ -66,7 +66,9 @@
     box-sizing: border-box;
     overflow: hidden;
     padding: 0 14px;
-    border-bottom: 1px solid var(--ju-list-row-border);
+    /* A one-sided border would leave an odd content height for centered cells. */
+    --row-divider: inset 0 -1px var(--ju-list-row-border);
+    box-shadow: var(--row-divider);
     white-space: nowrap;
     text-align: start;
     text-overflow: ellipsis;
@@ -81,8 +83,8 @@
     font-weight: 600;
 }
 .ju-list-table td { height: var(--ju-list-row-height); background: var(--ju-list-row, var(--background)); }
-.ju-list-cell-content { max-height: calc(var(--ju-list-row-height) - 1px); overflow: hidden; text-overflow: ellipsis; }
-.ju-list-table tr:last-child td { border-bottom: 0; }
+.ju-list-cell-content { max-height: var(--ju-list-row-height); overflow: hidden; text-overflow: ellipsis; }
+.ju-list-table tr:last-child td { --row-divider: inset 0 0 transparent; }
 .ju-list-table tbody tr:hover td, .ju-list-table tbody tr[data-selected] td {
     background: color-mix(in srgb, var(--ju-list-row, var(--background)) 91%, var(--primary));
 }
@@ -94,7 +96,7 @@
 }
 .ju-list-table th.ju-list-fixed { z-index: 4; }
 .ju-list > .ju-scroll-area[data-covered="true"] .ju-list-fixed {
-    box-shadow: -5px 0 8px -6px color-mix(in srgb, var(--foreground) 48%, transparent);
+    box-shadow: var(--row-divider), -5px 0 8px -6px color-mix(in srgb, var(--foreground) 48%, transparent);
 }
 .ju-list[data-appearance="striped"] tbody tr:nth-child(even) { --ju-list-row: var(--surface); }
 .ju-list[data-appearance="status"] tr[data-tone="success"] { --ju-list-row: color-mix(in srgb, var(--success) 6%, var(--background)); }
@@ -105,9 +107,9 @@
 .ju-list-row-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; }
 .ju-list-row-actions .ju-button {
     flex: none;
-    height: 27px;
-    min-width: 25px;
-    padding-inline: 5px;
+    height: var(--button-height-sm);
+    min-width: 24px;
+    padding-inline: var(--space-1);
     border: 0;
     background: transparent;
     box-shadow: none;

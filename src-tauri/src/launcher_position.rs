@@ -23,8 +23,9 @@ pub fn restore(position: PhysicalPosition<i32>, areas: &[WorkArea]) -> Option<Ph
         let top = i64::from(area.y);
         let right = left + i64::from(area.width);
         let bottom = top + i64::from(area.height);
-        let width = (750.0 * area.scale).round() as i64;
-        let height = (464.0 * area.scale).round() as i64;
+        let size = &crate::window_sizes::SHELL.launcher;
+        let width = (size.width * area.scale).round() as i64;
+        let height = (size.height * area.scale).round() as i64;
         let x = i64::from(position.x);
         let y = i64::from(position.y);
         let overlap_width = (right.min(x + width) - left.max(x)).max(0);
@@ -64,7 +65,7 @@ mod tests {
         ];
         assert_eq!(restore(P::new(-1500, 100), &areas), Some(P::new(-1500, 100)));
         assert_eq!(restore(P::new(-1850, 900), &areas), Some(P::new(-1850, 576)));
-        assert_eq!(restore(P::new(2300, 1200), &areas), Some(P::new(1435, 704)));
+        assert_eq!(restore(P::new(2300, 1200), &areas), Some(P::new(1432, 704)));
         assert_eq!(restore(P::new(5000, 5000), &areas), None);
         assert_eq!(restore(P::new(-32000, -32000), &areas), None);
     }

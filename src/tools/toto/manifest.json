@@ -25,16 +25,16 @@
     "background": "background.ts",
     "windows": {
         "main": {
-            "title": "ToTo 日程", "width": 1200, "height": 742, "minWidth": 1200, "minHeight": 420,
+            "title": "ToTo 日程", "width": 1200, "height": 740, "minWidth": 1200, "minHeight": 420,
             "resizable": false, "decorations": false, "fitHeight": true, "returnToLauncher": true,
             "ready": ["guard"]
         },
         "history": {
-            "title": "ToTo 历史事项", "width": 1360, "height": 841, "minWidth": 1200, "minHeight": 425,
+            "title": "ToTo 历史事项", "width": 1360, "height": 840, "minWidth": 1200, "minHeight": 424,
             "resizable": false, "decorations": false
         },
         "reminder": {
-            "title": "提醒", "width": 600, "height": 371,
+            "title": "提醒", "width": 600, "height": 372,
             "resizable": false, "decorations": false, "temporary": true, "keyed": true, "cascade": true,
             "handlesClose": true, "ready": ["guard", "reminder-updates", "reminder-close", "reminder-data"]
         },

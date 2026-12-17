@@ -70,7 +70,7 @@ export function TotoTaskList({ items, selectedId, onSelect, onOpen }: {
     return <div className="toto-task-list">
         <JuText id={instructionsId} className="sr-only">使用上下方向键选择事项，回车查看完整详情。左右方向键查看计划时间，按 Escape 返回事项。</JuText>
         <JuList label="ToTo 进行中事项" rows={items} rowKey="id" columns={columns}
-            selectedKey={activeId ?? null} maxHeight="100%" headerHeight={42} appearance="status"
+            selectedKey={activeId ?? null} maxHeight="100%" headerHeight={40} appearance="status"
             emptyMessage="暂无进行中事项，按 Alt+A 新增。" onRowClick={onSelect} onRowDoubleClick={onOpen}
             rowNavigation={{
                 describedBy: instructionsId,

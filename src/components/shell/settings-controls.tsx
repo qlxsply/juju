@@ -107,7 +107,7 @@ export function PathRow({
                         void (onOpen ? onOpen() : openDataDirectory(path)).catch((reason: unknown) => setError(String(reason)));
                     }}
                 >
-                    <Folder size={19} strokeWidth={1.8} aria-hidden="true" />
+                    <Folder size={20} strokeWidth={1.8} aria-hidden="true" />
                 </JuIconButton>
                 {editable && (
                     <JuIconButton
@@ -118,7 +118,7 @@ export function PathRow({
                             )
                         }
                     >
-                        <Pencil size={19} />
+                        <Pencil size={20} />
                     </JuIconButton>
                 )}
             </div>
@@ -283,7 +283,7 @@ export function ShortcutRow({
                                 setOpen(true);
                             }}
                         >
-                            <Pencil size={19} />
+                            <Pencil size={20} />
                         </JuIconButton>
                     }
                     open={open}
