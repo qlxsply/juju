@@ -1,8 +1,8 @@
 {
     "id": "toto",
-    "title": "ToTo 日程",
-    "defaultKey": "T",
-    "order": 20,
+    "title": "ToTo 日程提醒",
+    "defaultKey": "Q",
+    "order": 10,
     "icon": "../../assets/icons/toto/64x64.png",
     "settings": true,
     "shortcutSources": [{
@@ -25,7 +25,7 @@
     "background": "background.ts",
     "windows": {
         "main": {
-            "title": "ToTo 日程", "width": 1200, "height": 740, "minWidth": 1200, "minHeight": 420,
+            "title": "ToTo 日程提醒", "width": 1200, "height": 740, "minWidth": 1200, "minHeight": 420,
             "resizable": false, "decorations": false, "fitHeight": true, "returnToLauncher": true,
             "ready": ["guard"]
         },

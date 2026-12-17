@@ -36,7 +36,8 @@ const icons = import.meta.glob<string>("/src/{assets/icons,tools}/**/*.{png,svg,
     eager: true, query: "?url", import: "default",
 });
 
-export const builtins = Object.values(declarations).map(manifest => {
+// New tools take the next order value so all default lists grow at the end.
+export const builtins = Object.values(declarations).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)).map(manifest => {
     const entry = entries[`./${manifest.id}/ui.tsx`];
     if (!entry) throw new Error(`工具 ${manifest.id} 没有界面入口`);
     const iconPath = new URL(manifest.icon, `https://builtin.invalid/src/tools/${manifest.id}/`).pathname;

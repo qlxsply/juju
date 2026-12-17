@@ -68,7 +68,7 @@ const appNavigation: { id: PageId; label: string; icon: LucideIcon }[] = [
 ];
 
 const toolNavigation: { id: string; label: string; color: string; icon?: LucideIcon; image?: string }[] = [
-    ...builtins.filter(tool => tool.Settings || tool.shortcutSettings).sort((a, b) => a.order - b.order).map(tool =>
+    ...builtins.filter(tool => tool.Settings || tool.shortcutSettings).map(tool =>
         ({ id: tool.id, label: tool.title, color: `var(--tool-${tool.id})`, image: tool.icon })),
 ];
 const validSection = (id: string | null): id is string =>
@@ -397,7 +397,7 @@ export function SettingsPage({
         </>
     );
 
-    const renderPlaceholderToolSettings = (tool: string) => {
+    const renderToolShortcutSettings = (tool: string) => {
         const builtin = builtins.find(entry => entry.id === tool);
         const fixed = builtin?.config.filter(entry => entry.kind === "shortcut" && !entry.editable) ?? [];
         return (
@@ -566,12 +566,12 @@ export function SettingsPage({
         const builtin = builtins.find(tool => tool.id === page);
         const Panel = builtin?.resolvedSettings();
         if (builtin?.Settings) return <>
-            {renderPlaceholderToolSettings(page)}
+            {renderToolShortcutSettings(page)}
             {Panel ? <Panel refresh={reopenRevision} reportError={setError} globalShortcutConflict={globalShortcutConflict} />
                 : preloadErrors[page] ? <p role="alert">加载工具设置失败：{preloadErrors[page]}</p>
                     : <p role="status">正在加载工具设置…</p>}
         </>;
-        return renderPlaceholderToolSettings(page);
+        return renderToolShortcutSettings(page);
     };
 
     return (

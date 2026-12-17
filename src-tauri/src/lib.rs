@@ -1152,7 +1152,7 @@ mod tool_activation_tests {
 
     #[test]
     fn settings_section_is_restricted_to_known_pages() {
-        for section in ["general", "shortcuts", "storage", "display", "holidays", "updates", "json", "toto", "echo", "kairos"] {
+        for section in ["general", "shortcuts", "storage", "display", "holidays", "updates", "toto", "json", "mysql", "design-system"] {
             assert!(super::valid_settings_section(section));
         }
         assert!(!super::valid_settings_section("../settings"));

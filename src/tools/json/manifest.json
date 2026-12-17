@@ -1,8 +1,8 @@
 {
     "id": "json",
     "title": "JSON 格式化",
-    "defaultKey": "J",
-    "order": 10,
+    "defaultKey": "W",
+    "order": 20,
     "icon": "../../assets/icons/json/64x64.png",
     "settings": true,
     "shortcutContexts": { "main": ["main", "editor", "list", "compare"] },

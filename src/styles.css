@@ -2145,15 +2145,13 @@ h1 {
 }
 
 .launcher-welcome h1,
-.settings-content h1,
-.tool-window-content h1 {
+.settings-content h1 {
     margin-bottom: 8px;
     font-size: 23px;
     font-weight: 600;
 }
 
-.launcher-welcome > p:last-child,
-.tool-window-content > p:not(.eyebrow) {
+.launcher-welcome > p:last-child {
     margin: 0;
     color: var(--muted-foreground);
     line-height: 1.6;
@@ -2312,16 +2310,6 @@ h1 {
 .settings-error {
     color: var(--destructive);
     font-size: 11px;
-}
-
-.tool-window-content {
-    width: min(100%, 740px);
-    margin: 0 auto;
-    padding: 40px 32px;
-}
-
-.tool-window-content .ju-status-bar {
-    margin-top: 30px;
 }
 
 /* Launcher and settings closely follow the supplied juju.html reference. */
