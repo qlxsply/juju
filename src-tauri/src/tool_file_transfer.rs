@@ -47,7 +47,7 @@ impl ToolFileDrops {
     }
 }
 
-pub fn record_drop(window: &tauri::Webview, paths: &[PathBuf]) {
+pub fn record_drop(window: &tauri::Window, paths: &[PathBuf]) {
     if builtin_tools::window_identity(window.label()).is_none() {
         return;
     }

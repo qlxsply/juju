@@ -5,6 +5,8 @@ import {
     BriefcaseBusiness,
     ChevronDown,
     CalendarDays,
+    CodeXml,
+    Download,
     FileText,
     Keyboard,
     List,
@@ -16,6 +18,7 @@ import {
 } from "lucide-react";
 import {
     JuButton,
+    JuBadge,
     JuDialog,
     JuSelect,
     JuScrollArea,
@@ -29,7 +32,6 @@ import {
     restartForDataRoot,
     checkForUpdates,
     installUpdate,
-    openLogDirectory,
     getLogDirectory,
     getAppVersion,
     getUpdateStatus,
@@ -504,47 +506,61 @@ export function SettingsPage({
         }
         if (page === "updates") {
             return (
-                <>
-                    <section className="update-card">
-                        <div className="update-versions">
-                            <div><span>当前版本</span><strong>{appVersion ? `v${appVersion}` : "—"}</strong></div>
-                            {!environment.development && <div><span>检测到的最新版本</span><strong>{latestVersion ? `v${latestVersion}` : "—"}</strong></div>}
+                <div className="updates-page">
+                    <SettingsSection title="版本信息">
+                        <div className="update-card-heading">
+                            <img src={jujuIcon} alt="" width={40} height={40} />
+                            <div className="update-info">
+                                <div className="update-version">
+                                    <strong>JuJu</strong>
+                                    <span><span className="sr-only">当前版本 </span>{appVersion ? `v${appVersion}` : "—"}</span>
+                                    <JuBadge variant={environment.development ? "warning" : "success"}>
+                                        {environment.development && <CodeXml size={14} aria-hidden="true" />}
+                                        {environment.development ? "开发版" : "正式版"}
+                                    </JuBadge>
+                                </div>
+                                <p className="update-status" role="status">
+                                    {environment.development ? "开发版不提供在线更新。" : updateMessage}
+                                    {!environment.development && latestVersion && !updateVersion && !checkingUpdate &&
+                                        <span>最新版本 v{latestVersion}</span>}
+                                </p>
+                            </div>
+                            {!environment.development && <div className="update-actions">
+                                <JuButton size="compact" variant="outline" loading={checkingUpdate} disabled={installingUpdate}
+                                    onClick={() => {
+                                        setCheckingUpdate(true);
+                                        setUpdateMessage("正在检查更新…");
+                                        void checkForUpdates().then((update) => {
+                                            setUpdateVersion(update?.version ?? null);
+                                            setUpdateMessage(update ? `发现新版本 v${update.version}。` : "未发现新版本。");
+                                        }).catch((reason: unknown) => {
+                                            setUpdateMessage(`检查失败：${String(reason)}`);
+                                        }).finally(() => setCheckingUpdate(false));
+                                    }}>
+                                    {!checkingUpdate && <RefreshCw size={14} aria-hidden="true" />}检查更新
+                                </JuButton>
+                                {updateVersion && <JuButton size="compact" loading={installingUpdate} disabled={checkingUpdate}
+                                    onClick={() => {
+                                        if (!window.confirm(`即将下载并安装 v${updateVersion}，安装前会检查并关闭工具窗口。继续吗？`)) return;
+                                        setInstallingUpdate(true);
+                                        setUpdateMessage("正在准备下载更新…");
+                                        void installUpdate(updateVersion).catch((reason: unknown) => {
+                                            setUpdateMessage(`更新未完成：${String(reason)}`);
+                                        }).finally(() => setInstallingUpdate(false));
+                                    }}>
+                                    {!installingUpdate && <Download size={14} aria-hidden="true" />}下载并安装
+                                </JuButton>}
+                            </div>}
                         </div>
-                        <p className="update-status" role="status">{environment.development ? "开发版不提供在线更新。" : updateMessage}</p>
-                        {!environment.development && <div className="update-actions">
-                            <JuButton size="compact" variant="outline" loading={checkingUpdate} disabled={installingUpdate || checkingUpdate}
-                                onClick={() => {
-                                    setCheckingUpdate(true);
-                                    setUpdateMessage("正在检查更新…");
-                                    void checkForUpdates().then((update) => {
-                                        setUpdateVersion(update?.version ?? null);
-                                        setUpdateMessage(update ? `发现新版本 v${update.version}。` : "未发现新版本。");
-                                    }).catch((reason: unknown) => {
-                                        setUpdateMessage(`检查失败：${String(reason)}`);
-                                    }).finally(() => setCheckingUpdate(false));
-                                }}>检查更新</JuButton>
-                            {updateVersion && <JuButton size="compact" loading={installingUpdate} disabled={checkingUpdate}
-                                onClick={() => {
-                                    if (!window.confirm(`即将下载并安装 v${updateVersion}，安装前会检查并关闭工具窗口。继续吗？`)) return;
-                                    setInstallingUpdate(true);
-                                    setUpdateMessage("正在准备下载更新…");
-                                    void installUpdate(updateVersion).catch((reason: unknown) => {
-                                        setUpdateMessage(`更新未完成：${String(reason)}`);
-                                    }).finally(() => setInstallingUpdate(false));
-                                }}>下载并安装</JuButton>}
-                        </div>}
-                    </section>
-                    {!environment.development && <SettingsSection title="更新设置">
-                        <SettingRow kind="toggle" label="自动检测新版本">
+                        {!environment.development && <SettingRow kind="toggle" label="自动检测新版本">
                             <ToolSwitch label="自动检测新版本" checked={settings.autoCheckUpdates}
                                 onChange={(value) => update("autoCheckUpdates", value)} />
-                        </SettingRow>
-                    </SettingsSection>}
-                    <SettingsSection title="故障排查">
-                        <DiagnosticsPanel settings={settings} commit={commit} />
-                        <PathRow path={logDirectory} label="应用日志" onOpen={openLogDirectory} />
+                        </SettingRow>}
                     </SettingsSection>
-                </>
+                    <SettingsSection title="故障排查">
+                        <DiagnosticsPanel settings={settings} commit={commit} logDirectory={logDirectory} />
+                    </SettingsSection>
+                </div>
             );
         }
         const builtin = builtins.find(tool => tool.id === page);

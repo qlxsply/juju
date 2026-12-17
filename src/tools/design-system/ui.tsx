@@ -23,7 +23,7 @@ const pageGroups: { title: string; pages: ShowcasePage[] }[] = [
     },
     {
         title: "布局规范",
-        pages: [{ id: "pixel-alignment", title: "像素对齐与黄金比例", content: <LayoutGuide /> }],
+        pages: [{ id: "pixel-alignment", title: "尺寸与间距", content: <LayoutGuide /> }],
     },
     ...componentPageGroups,
 ];

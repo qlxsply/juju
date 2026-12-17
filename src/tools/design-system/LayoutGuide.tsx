@@ -19,7 +19,7 @@ export function LayoutGuide() {
     const long = side === "long" ? size : snap(size * phi);
     const short = side === "short" ? size : snap(size / phi);
     return <>
-        <ShowcaseExample title="黄金比例与网格" wide
+        <ShowcaseExample title="窗口尺寸与黄金比例" wide
             description="先确定主尺寸，再将另一边取到最近的 4px 网格点。横向窗口以长边为宽，纵向窗口以长边为高。可用工作区和最小内容尺寸优先。">
             <JuSelect label="已知尺寸" value={side} onValueChange={setSide}
                 options={[{ value: "long", label: "长边" }, { value: "short", label: "短边" }]} />
@@ -29,7 +29,7 @@ export function LayoutGuide() {
                 ? `长边 ${long}px · 短边 ${short}px · 比例 ${(long / short).toFixed(4)}（目标 ${phi.toFixed(4)}）`
                 : "请输入至少 4px 的尺寸"}</output>
         </ShowcaseExample>
-        <ShowcaseExample title="控件与间距" wide
+        <ShowcaseExample title="按钮高度与间距网格" wide
             description="页面按 8px 排布，组件按 4px 排布，局部可用 2px 微调。固定控件用整数行高，悬停和聚焦时保持尺寸不变。">
             <div className="showcase-focus-actions">
                 <JuButton size="compact">紧凑 28</JuButton>
@@ -37,7 +37,7 @@ export function LayoutGuide() {
                 <JuButton size="large">大型 40</JuButton>
             </div>
         </ShowcaseExample>
-        <ShowcaseExample title="检查居中与分隔线" wide
+        <ShowcaseExample title="列表行高与内容对齐" wide
             description="分隔线不占行高。移动鼠标或勾选时，复选框、文字和行底边应保持对齐。">
             <JuList label="固定区域尺寸" rows={rows} rowKey="name"
                 selection={{ keys, onChange: setKeys, label: row => `选择${row.name}` }}

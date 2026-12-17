@@ -318,7 +318,7 @@ export class JsonDocuments {
                 document.source.originalFileName = file.name;
                 await this.files.writeDocument(documentPath(name), file.text, null);
                 names.add(folded(name));
-                snapshot.data.documents.push(document);
+                snapshot.data.documents.unshift(document);
                 await this.commit(snapshot);
                 imported.push(document);
             }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "../ui/popover";
-import { JuButton } from "./JuButton";
+import { Check, Copy } from "lucide-react";
+import { PopoverArrow, PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "../ui/popover";
+import { JuIconButton } from "./JuIconButton";
 import { JuScrollArea } from "./JuScrollArea";
 import { JuText } from "./JuText";
 
@@ -88,7 +89,8 @@ export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?
                     className="ju-overflow-popover"
                     side="bottom"
                     align="start"
-                    sideOffset={6}
+                    sideOffset={4}
+                    arrowPadding={8}
                     collisionPadding={8}
                     onOpenAutoFocus={(event) => {
                         focusedInside.current = false;
@@ -105,11 +107,16 @@ export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?
                     onDoubleClick={(event) => event.stopPropagation()}
                     onKeyDown={(event) => event.stopPropagation()}
                 >
+                    <PopoverArrow asChild>
+                        <svg className="ju-overflow-arrow" width="16" height="8" viewBox="0 0 16 8" aria-hidden="true">
+                            <path d="M0 0 8 8 16 0" />
+                        </svg>
+                    </PopoverArrow>
                     <JuScrollArea className="ju-overflow-full-text" label="完整文本">{text}</JuScrollArea>
-                    <div className="ju-overflow-actions">
-                        <JuButton size="compact" variant="outline" onClick={() => void copy()}>复制</JuButton>
-                        <span role="status">{message}</span>
-                    </div>
+                    <JuIconButton label="复制全文" title="复制全文" size="compact" onClick={() => void copy()}>
+                        {message === "已复制" ? <Check size={16} color="var(--success)" /> : <Copy size={16} />}
+                    </JuIconButton>
+                    <span role="status" className={message && message !== "已复制" ? "ju-overflow-error" : "sr-only"}>{message}</span>
                 </PopoverContent>
             </PopoverPortal>
         </PopoverRoot>

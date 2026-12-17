@@ -219,6 +219,8 @@ export function JsonToolWindow() {
         try {
             if (currentRef.current && contentRef.current !== currentRef.current.content && !(await save())) return;
             const imported = await library.import(files);
+            setSearch("");
+            listRef.current?.closest(".ju-scroll-viewport")?.scrollTo(0, 0);
             await refresh(imported.at(-1)?.id);
         } catch (reason) {
             setError(`导入失败：${String(reason)}`);
@@ -228,7 +230,8 @@ export function JsonToolWindow() {
     useEffect(() => {
         if (!isTauri() || compareMode) return;
         let active = true;
-        const stop = listen("app:tool-files-dropped", () => {
+        const stop = getCurrentWindow().listen("app:tool-files-dropped", () => {
+            if (!active) return;
             void readJsonFileDrop().then(files => { if (active) void importFiles(files); })
                 .catch((reason: unknown) => { if (active) setError(`导入失败：${String(reason)}`); });
         });

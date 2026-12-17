@@ -1253,12 +1253,11 @@ pub fn run() {
     let context = tauri::generate_context!();
     assert_eq!(context.config().identifier, ENV.identifier(), "构建渠道与应用标识不匹配");
     let mut builder = tauri::Builder::default()
-        .on_webview_event(|window, event| {
-            if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+        .on_window_event(|window, event| {
+            // Wry routes drops on a WebviewWindow's main webview to its window.
+            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 tool_file_transfer::record_drop(window, paths);
             }
-        })
-        .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Destroyed)
                 && let Some(readers) = window.app_handle().try_state::<connections::MysqlReaders>()
             {
