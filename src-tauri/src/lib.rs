@@ -309,26 +309,35 @@ impl Default for WindowPositionStore {
 }
 
 #[tauri::command]
-async fn load_app_settings(app: AppHandle) -> Result<AppSettings, String> {
-    tauri::async_runtime::spawn_blocking(move || AppSettings::load(&app))
+async fn load_app_settings(app: AppHandle, window: tauri::WebviewWindow, diagnostic: Option<logging::Trace>) -> Result<AppSettings, String> {
+    let trace = logging::Trace::from_ipc(diagnostic, window.label(), "settings.read");
+    tauri::async_runtime::spawn_blocking(move || {
+        let _scope = trace.enter();
+        AppSettings::load(&app)
+    })
         .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-async fn load_settings_page_settings(app: AppHandle) -> Result<AppSettings, String> {
-    load_app_settings(app).await
+async fn load_settings_page_settings(app: AppHandle, window: tauri::WebviewWindow, diagnostic: Option<logging::Trace>) -> Result<AppSettings, String> {
+    load_app_settings(app,window,diagnostic).await
 }
 
 #[tauri::command]
 async fn save_app_settings(
     window: tauri::WebviewWindow,
+    diagnostic: Option<logging::Trace>,
     changes: serde_json::Map<String, serde_json::Value>,
     config_revision: String,
     shortcuts_revision: String,
 ) -> Result<(), String> {
     if window.label() != "settings" { return Err("只能在设置窗口修改应用设置。".into()); }
     let app = window.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || commit_app_settings(&app, changes, config_revision, shortcuts_revision))
+    let trace = logging::Trace::from_ipc(diagnostic, window.label(), "settings.save");
+    tauri::async_runtime::spawn_blocking(move || {
+        let _scope = trace.enter();
+        commit_app_settings(&app, changes, config_revision, shortcuts_revision)
+    })
         .await.map_err(|error| error.to_string())?
 }
 
@@ -374,7 +383,8 @@ fn commit_app_settings(
         };
     }
     let saved = AppSettings::load(app)?;
-    logging::set_debug(saved.debug_logging);
+    logging::configure(&saved);
+    let _ = app.emit("app:log-policy", logging::policy());
     log::info!("应用配置已提交 文件={}", file.name());
     let _ = app.emit("app:settings-changed", saved);
     Ok(())
@@ -501,8 +511,9 @@ async fn hide_main_window(window: tauri::WebviewWindow, instance: String) -> Res
 }
 
 #[tauri::command]
-async fn show_main_window(app: AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || ensure_main_window(&app))
+async fn show_main_window(app: AppHandle, window: tauri::WebviewWindow, diagnostic: Option<logging::Trace>) -> Result<(), String> {
+    let trace = logging::Trace::from_ipc(diagnostic,window.label(),"launcher.show");
+    tauri::async_runtime::spawn_blocking(move || trace.step("windows","launcher.show",1000,serde_json::json!({}),||ensure_main_window(&app)))
         .await.map_err(|error| error.to_string())?
 }
 
@@ -530,8 +541,9 @@ fn remember_window_position(
 }
 
 #[tauri::command]
-async fn open_settings_window_command(app: AppHandle, section: Option<String>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || request_settings_window(&app, section.as_deref()))
+async fn open_settings_window_command(app: AppHandle, window: tauri::WebviewWindow, section: Option<String>, diagnostic: Option<logging::Trace>) -> Result<(), String> {
+    let trace = logging::Trace::from_ipc(diagnostic, window.label(), "settings.open");
+    tauri::async_runtime::spawn_blocking(move || trace.step("windows", "settings.open", 1000, serde_json::json!({}), || request_settings_window(&app, section.as_deref())))
         .await.map_err(|error| error.to_string())?
 }
 
@@ -726,12 +738,15 @@ fn build_managed_window(
 
 fn request_tool_window(app: &AppHandle, id: &str) -> Result<(), String> {
     let tool = builtin_tools::resolve(id).ok_or("Unknown built-in tool.")?;
-    tool_windows::open(app, &tool.id, "main", None, None, None, None)
+    let trace = logging::Trace::current().unwrap_or_else(|| logging::Trace::root(&tool.id,"window.open","shortcut"));
+    trace.step("windows", "window.open", 1000, serde_json::json!({"target":tool.id}),
+        || tool_windows::open(app, &tool.id, "main", None, None, None, None))
 }
 
 #[tauri::command]
-async fn close_window_command(window: tauri::WebviewWindow, label: String, instance: Option<String>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || close_window(window, label, instance))
+async fn close_window_command(window: tauri::WebviewWindow, label: String, instance: Option<String>, diagnostic: Option<logging::Trace>) -> Result<(), String> {
+    let trace = logging::Trace::from_ipc(diagnostic,window.label(),"window.close");
+    tauri::async_runtime::spawn_blocking(move || trace.step("windows","window.close",1000,serde_json::json!({}),|| close_window(window, label, instance)))
         .await.map_err(|error| error.to_string())?
 }
 
@@ -760,17 +775,24 @@ fn report_window_readiness(
 }
 
 #[tauri::command]
-async fn open_registered_tool_window(app: AppHandle, id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || request_tool_window(&app, &id))
+async fn open_registered_tool_window(app: AppHandle, window: tauri::WebviewWindow, id: String, diagnostic: Option<logging::Trace>) -> Result<(), String> {
+    let trace = logging::Trace::from_ipc(diagnostic,window.label(),"window.open");
+    tauri::async_runtime::spawn_blocking(move || {
+        let _scope = trace.enter();
+        request_tool_window(&app, &id)
+    })
         .await.map_err(|error| error.to_string())?
 }
 
 fn show_main(app: &AppHandle) {
+    show_main_from(app, "internal");
+}
+
+fn show_main_from(app: &AppHandle, source: &str) {
+    let trace = logging::Trace::current().unwrap_or_else(|| logging::Trace::root("launcher","launcher.show",source));
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(error) = ensure_main_window(&app) {
-            log::error!("无法打开主界面：{error}");
-        }
+        let _ = trace.step("windows","launcher.show",1000,serde_json::json!({}),||ensure_main_window(&app));
     });
 }
 
@@ -933,7 +955,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     builder
         .on_menu_event(|app, event| {
             match tray_action(event.id().as_ref()) {
-                Some(TrayAction::Show) => show_main(app),
+                Some(TrayAction::Show) => show_main_from(app,"user"),
                 Some(TrayAction::Settings) => {
                     let app = app.clone();
                     std::thread::spawn(move || {
@@ -1356,7 +1378,7 @@ pub fn run() {
                                     }
                                 }
                             });
-                        } else { show_main(app); }
+                        } else { show_main_from(app,"shortcut"); }
                     }
                 })
                 .build(),
@@ -1407,7 +1429,8 @@ pub fn run() {
             tool_windows::open_builtin_window,
             logging::open_log_directory,
             logging::log_frontend_error,
-            logging::log_frontend_debug,
+            logging::log_frontend_events,
+            logging::diagnostics,
             logging::log_directory_path,
             holidays::holiday_snapshot,
             holidays::holiday_set_overrides,
@@ -1446,7 +1469,7 @@ pub fn run() {
             app.manage(WindowPositionStore::default());
             let settings = AppSettings::startup_check(app.handle()).map_err(startup_error)?;
             build_tray(app)?;
-            logging::set_debug(settings.debug_logging);
+            logging::configure(&settings);
             holidays::start_background(app.handle());
             if ENV.production() {
                 let autostart = app.autolaunch();
@@ -1478,7 +1501,7 @@ pub fn run() {
                 }
             }
 
-            if !settings.start_minimized { show_main(app.handle()); }
+            if !settings.start_minimized { show_main_from(app.handle(),"startup"); }
 
             if ENV.production() && settings.auto_check_updates {
                 update_check::start_automatic_check(app.handle().clone());
@@ -1488,6 +1511,7 @@ pub fn run() {
         .build(context)
         .expect("error while building juju desktop application")
         .run(|_app, event| {
+            if matches!(event, tauri::RunEvent::Exit) { logging::shutdown(); }
             if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
                 if should_keep_running_without_windows(code) {
                     api.prevent_exit();

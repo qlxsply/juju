@@ -110,6 +110,7 @@ async function request(method: string, data: unknown) {
         case "finish": {
             const item = requireItem(items, payload.id, payload.original);
             if (typeof payload.completed !== "boolean") throw new Error("事项结束状态无效。");
+            host.diagnostic(payload.completed ? "item.complete" : "item.cancel", items.length);
             const status = await finishItem(active, {
                 ...item, notes: payload.note === undefined ? item.notes : inputString(payload.note),
                 end_status: payload.completed ? "已完成" : "已取消", ended_at: now,

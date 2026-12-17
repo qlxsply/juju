@@ -60,9 +60,12 @@ export async function finishItem(active: Awaited<ReturnType<typeof readActive>>,
         if (recorded) break;
     }
     if (!recorded) await writeHistory(currentFile, [...current.items, item], current.revision);
+    host.diagnostic(recorded ? "history.duplicate" : "history.saved", recorded ? 0 : 1);
     try {
         await writeActive(active.items.filter(row => row.id !== item.id), active.revision);
+        host.diagnostic("active.removed", active.items.length - 1);
     } catch (error) {
+        host.diagnostic("active.removeFailed.historyPreserved");
         throw new Error(`历史记录已保存，进行中列表更新失败。请刷新后重试完成或取消，原历史记录会保留。${String(error)}`, { cause: error });
     }
     return (recorded ?? item).end_status;

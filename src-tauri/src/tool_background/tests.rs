@@ -7,6 +7,7 @@ const TEST_HOST: &str = r#"
 const documents = new Map();
 const runtimeFiles = new Map();
 const openings = [];
+const diagnostics = [];
 const tasks = new Map();
 let now = '2026-12-11 08:59:00';
 let workday = true;
@@ -45,6 +46,7 @@ function jujuHost(message) {
         case 'isWorkday': value = workday; break;
         case 'openWindow': openings.push(request); break;
         case 'schedule': tasks.set(request.id, request.at); break;
+        case 'diagnostic': diagnostics.push(request); break;
         case 'uuid': value = 'a4fef2b0-2d9e-46cc-8423-a3281b006767'; break;
         case 'emit':
         case 'warn':
@@ -226,6 +228,8 @@ fn history_first_retry_preserves_first_result_even_after_archiving() {
 
         ctx.eval::<(), _>("failSave = 'toto_ing.csv'").unwrap();
         assert!(event(&ctx, finish)["error"].is_string());
+        assert_eq!(inspect(&ctx, "diagnostics.slice(-2).map(d => d.event)"),
+            json!(["history.saved", "active.removeFailed.historyPreserved"]));
         assert_eq!(event(&ctx, active.clone())["value"][0]["id"], *id);
         let saved = event(&ctx, history.clone());
         assert_eq!(saved["value"][0]["notes"], "a,\"b\"\r\n第二行");
@@ -240,6 +244,9 @@ fn history_first_retry_preserves_first_result_even_after_archiving() {
             "id":id,"completed":true,"note":"different"
         }}));
         assert_eq!(retry["value"], "已取消");
+        assert_eq!(inspect(&ctx, "diagnostics.slice(-2).map(d => d.event)"),
+            json!(["history.duplicate", "active.removed"]));
+        assert_eq!(inspect(&ctx, "diagnostics.every(d => Object.keys(d).every(k => ['op','event','count','durationMs'].includes(k)))"), true);
         assert_eq!(event(&ctx, active)["value"], json!([]));
         assert_eq!(event(&ctx, history), saved);
         assert_eq!(inspect(&ctx, "documents.get('toto_end.csv').text.split('\\n').length"), 2);

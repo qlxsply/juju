@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../services/invoke";
+import { traceFor, type Trace } from "./diagnostics";
 import { decodeServiceError } from "./errors";
 import type { MysqlConnectionConfig } from "./ui";
 import type { SqlResult } from "./background";
@@ -31,14 +32,14 @@ export type MysqlMetadataRequest =
     | { kind: "columns" | "indexes" | "foreignKeys" | "checks"; schema: string; name: string; after?: string };
 
 // Responses and parameters may include credentials or database definitions.
-function call<T>(command: string, args: Record<string, unknown> = {}) {
+function call<T>(command: string, args: Record<string, unknown> = {}, trace?: Trace) {
     const instance = new URLSearchParams(window.location.search).get("instance");
-    return invoke<T>(command, { ...args, instance }).catch((error: unknown) => { throw decodeServiceError(error); });
+    return invoke<T>(command, { ...args, instance }, undefined, trace).catch((error: unknown) => { throw decodeServiceError(error); });
 }
 
 export function commitMysqlConnections(text: string, revision: string | null, id: string,
-    mode: MysqlConnectionConfig["transport"], certificates: MysqlCertificates) {
-    return call<string>("commit_mysql_connections", { text, revision, id, mode, certificates });
+    mode: MysqlConnectionConfig["transport"], certificates: MysqlCertificates, signal: AbortSignal) {
+    return call<string>("commit_mysql_connections", { text, revision, id, mode, certificates }, traceFor(signal));
 }
 
 export type MysqlReaderOptions = Pick<MysqlProfile, "config" | "password"> & { certificates?: MysqlCertificates };
@@ -48,12 +49,13 @@ export async function openMysqlReader(
 ) {
     signal.throwIfAborted();
     const { hasCaCert, useClientCert } = config;
-    const reader = await call<string>("open_mysql_reader", { config, password, certificates: certificates ?? { hasCaCert, useClientCert } });
+    const trace = traceFor(signal);
+    const reader = await call<string>("open_mysql_reader", { config, password, certificates: certificates ?? { hasCaCert, useClientCert } }, trace);
     const cancel = () => { void close().catch(() => undefined); };
     let closing: Promise<void> | undefined;
     const close = () => {
         signal.removeEventListener("abort", cancel);
-        closing ??= call<void>("close_mysql_reader", { reader });
+        closing ??= call<void>("close_mysql_reader", { reader }, trace);
         return closing;
     };
     signal.addEventListener("abort", cancel, { once: true });
@@ -65,7 +67,7 @@ export async function openMysqlReader(
         close,
         async read(request: MysqlMetadataRequest) {
             signal.throwIfAborted();
-            const result = await call<SqlResult & { next?: string }>("read_mysql_metadata", { reader, request });
+            const result = await call<SqlResult & { next?: string }>("read_mysql_metadata", { reader, request }, trace);
             signal.throwIfAborted();
             return result;
         },

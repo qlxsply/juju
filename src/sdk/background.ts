@@ -70,6 +70,10 @@ export const host = {
     notify: (title: string, body: string) => io<void>("notify", { title, body }),
     emit: (event: string, data: unknown = null) => call<void>("emit", { event, data }),
     warn: (message: string) => call<void>("warn", { message }),
+    diagnostic(event: string, count?: number, durationMs?: number) {
+        try { call<void>("diagnostic", { event, count, durationMs }); }
+        catch { /* Diagnostics must never interrupt persistence. */ }
+    },
 };
 
 export function defineBackground(dispatch: (event: BackgroundEvent) => unknown) {

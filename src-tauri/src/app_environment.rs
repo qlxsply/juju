@@ -49,9 +49,11 @@ pub fn window<'a>(
         .data_directory(app.state::<AppPaths>().webview_dir())
         .devtools(!ENV.production())
         .initialization_script(format!(
-            "window.__JUJU_ENV__ = Object.freeze({{ development: {}, globalShortcuts: {} }});",
+            "window.__JUJU_ENV__ = Object.freeze({{ development: {}, globalShortcuts: {} }});window.__JUJU_LOG__={};window.__JUJU_START__={};",
             !ENV.production(),
-            ENV.global_shortcuts()
+            ENV.global_shortcuts(),
+            crate::logging::policy(),
+            serde_json::to_string(&crate::logging::Trace::current()).unwrap_or_default()
         ))
 }
 

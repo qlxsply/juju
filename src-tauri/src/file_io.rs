@@ -37,17 +37,13 @@ fn operation<T>(path: &Path, op: impl FnOnce() -> io::Result<T>) -> io::Result<T
 }
 
 fn report<T>(action: &str, path: &Path, result: io::Result<T>, bytes: Option<usize>) -> io::Result<T> {
-    let absolute = if path.is_absolute() { path.to_path_buf() } else {
-        std::env::current_dir().unwrap_or_default().join(path)
-    };
-    match &result {
-        Ok(_) => log::debug!("文件操作 类型={action} 路径={} 名称={:?} 字节数={bytes:?} 结果=成功", absolute.display(), path.file_name()),
-        Err(error) => {
-            log::debug!("文件操作 类型={action} 路径={} 名称={:?} 字节数={bytes:?} 结果=失败 错误={error}", absolute.display(), path.file_name());
-            if error.kind() != io::ErrorKind::NotFound {
-                log::error!("文件操作失败 类型={action} 路径={} 错误={error}", absolute.display());
-            }
-        }
+    let error = result.as_ref().err().filter(|e|e.kind()!=io::ErrorKind::NotFound);
+    if error.is_some() || log::log_enabled!(log::Level::Trace) {
+        use crate::logging::Trace;
+        let context = Trace::current().unwrap_or_else(||Trace::root("files","file.io","system"));
+        context.child().event(if error.is_some(){log::Level::Error}else{log::Level::Trace},
+            "files","io",action,serde_json::json!({"bytes":bytes,
+                "resource":crate::logging::resource(path),"errorCode":error.map(|e|format!("{:?}",e.kind()))}));
     }
     result
 }
@@ -78,16 +74,12 @@ pub fn read_dir(path: impl AsRef<Path>) -> io::Result<std::vec::IntoIter<io::Res
 
 pub fn exists(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();
-    let result = path.exists();
-    log::debug!("文件查询 类型=存在 路径={} 结果={result:?}", path.display());
-    result
+    path.exists()
 }
 
 pub fn is_dir(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();
-    let result = path.is_dir();
-    log::debug!("文件查询 类型=目录 路径={} 结果={result:?}", path.display());
-    result
+    path.is_dir()
 }
 
 pub fn canonicalize(path: impl AsRef<Path>) -> io::Result<PathBuf> {
@@ -127,7 +119,7 @@ pub(crate) fn write_atomic_if_unchanged(
         if result.is_err() && created {
             if let Err(error) = fs::remove_file(&temporary) {
                 if error.kind() != io::ErrorKind::NotFound {
-                    log::error!("清理临时文件失败 路径={}：{error}", temporary.display());
+                    log::error!("清理临时文件失败：{error}");
                 }
             }
         }
@@ -223,7 +215,7 @@ pub fn write_atomic(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::R
         if result.is_err() && created {
             if let Err(error) = fs::remove_file(&temporary) {
                 if error.kind() != io::ErrorKind::NotFound {
-                    log::error!("清理临时文件失败 路径={}：{error}", temporary.display());
+                    log::error!("清理临时文件失败：{error}");
                 }
             }
         }
@@ -234,7 +226,7 @@ pub fn write_atomic(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::R
 
 pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     let result = operation(to, || move_new(from, to));
-    log::debug!("文件重命名 来源={} 目标={} 成功={}", from.display(), to.display(), result.is_ok());
+    log::trace!("文件重命名 成功={}", result.is_ok());
     report("重命名", from, result, None)
 }
 
@@ -264,7 +256,7 @@ pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
     let (from, to) = (from.as_ref(), to.as_ref());
     let result = operation(to, || fs::copy(from, to));
     let size = result.as_ref().ok().and_then(|size| usize::try_from(*size).ok());
-    log::debug!("文件复制 来源={} 目标={} 成功={}", from.display(), to.display(), result.is_ok());
+    log::trace!("文件复制 成功={}", result.is_ok());
     report("复制", from, result, size)
 }
 

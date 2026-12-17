@@ -198,6 +198,7 @@ pub fn dismiss(app: &AppHandle, label: &str, live: &AtomicBool) -> Result<(), St
 #[tauri::command]
 pub async fn open_builtin_window(
     caller: tauri::WebviewWindow,
+    diagnostic: Option<crate::logging::Trace>,
     tool: String,
     window: String,
     key: Option<String>,
@@ -207,8 +208,10 @@ pub async fn open_builtin_window(
         return Err("窗口无权打开此工具的附属窗口。".into());
     }
     let app = caller.app_handle().clone();
+    let trace = crate::logging::Trace::from_ipc(diagnostic,caller.label(),"window.open");
     tauri::async_runtime::spawn_blocking(move || {
-        open(&app, &tool, &window, key.as_deref(), None, data, None)
+        trace.step("windows","window.open",1000,serde_json::json!({}),||
+            open(&app, &tool, &window, key.as_deref(), None, data, None))
     })
     .await
     .map_err(|e| e.to_string())?

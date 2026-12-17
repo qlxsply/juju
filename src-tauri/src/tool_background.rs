@@ -48,14 +48,17 @@ fn suspended_ms() -> u64 {
     0
 }
 
+use crate::logging::Trace;
+
 enum Message {
     Request {
+        trace: Trace,
         method: String,
         data: Value,
         reply: tokio::sync::oneshot::Sender<Result<Value, ServiceError>>,
         expires: Instant,
     },
-    Window(Value),
+    Window(Value, Trace),
     Wake,
 }
 
@@ -184,7 +187,7 @@ impl Backgrounds {
             .spawn(move || {
                 let result = tool_documents::directory(&app, &id).map_err(ServiceError::from).and_then(|directory| {
                     let host = Host {
-                        app, tool: id.clone(), generation, live: active.clone(), writes: host_writes,
+                        app, tool: id.clone(), live: active.clone(), writes: host_writes,
                         tx: host_tx, directory, tasks: HashMap::new(), watcher: Arc::default(),
                         files_changed: host_files_changed, window_jobs: Arc::new(AtomicUsize::new(0)),
                         io: IoJobs::default(), external_files: Arc::default(), external_dirty: Arc::default(),
@@ -244,7 +247,7 @@ impl Backgrounds {
         Ok(())
     }
 
-    async fn request(&self, window: &tauri::WebviewWindow, tool: &str, instance: &str, method: String, data: Value) -> Result<Value, ServiceError> {
+    async fn request(&self, window: &tauri::WebviewWindow, tool: &str, instance: &str, method: String, data: Value, trace: Trace) -> Result<Value, ServiceError> {
         let (reply, value) = tokio::sync::oneshot::channel();
         let expires = Instant::now() + RESPONSE_LIMIT;
         {
@@ -260,6 +263,7 @@ impl Backgrounds {
             session
                 .tx
                 .try_send(Message::Request {
+                    trace,
                     method,
                     data,
                     reply,
@@ -278,7 +282,6 @@ impl Backgrounds {
 struct Host {
     app: AppHandle,
     tool: String,
-    generation: uuid::Uuid,
     live: Arc<AtomicBool>,
     writes: Arc<InFlightWrites>,
     tx: SyncSender<Message>,
@@ -337,7 +340,14 @@ impl Host {
                         return Err(ServiceError::new(ErrorCode::Stopped, "工具后台正在停止。"));
                     }
                     let directory = if runtime { tool_documents::runtime_directory(&app, &tool)? } else { directory };
-                    wrap(tool_documents::write(&directory, &name, &text, revision.as_deref())?)
+                    let start = Instant::now();
+                    let result = tool_documents::write(&directory, &name, &text, revision.as_deref());
+                    if let Some(trace) = Trace::current() {
+                        trace.duration("files","document.save",start,300,result.is_ok(),
+                            json!({"resource":crate::logging::resource(std::path::Path::new(&name)),"bytes":text.len(),
+                                   "errorCode":result.as_ref().err().map(|e|e.code)}));
+                    }
+                    wrap(result?)
                 })
             }
             "readConfig" => {
@@ -539,8 +549,23 @@ impl Host {
                     .map_err(|e| e.to_string())?;
                 Ok(Value::Null)
             }
+            "diagnostic" => {
+                let name = field("event")?;
+                if name.len() > 64 || !name.bytes().all(|b|b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+                    return Err("诊断事件名称无效。".into());
+                }
+                if let Some(trace) = Trace::current() {
+                    trace.child().event(log::Level::Debug,"background",name,"后台步骤",
+                        json!({"count":request["count"].as_u64(),"durationMs":request["durationMs"].as_u64()}));
+                }
+                Ok(Value::Null)
+            }
             "warn" => {
-                log::warn!("工具={} {}", self.tool, field("message")?);
+                let message = field("message")?;
+                if let Some(trace) = Trace::current() {
+                    trace.event(log::Level::Warn,"background","warning","后台操作异常",
+                        json!({"errorCode":crate::logging::category(message)}));
+                }
                 Ok(Value::Null)
             }
             _ => Err("未知工具后台能力。".into()),
@@ -549,8 +574,12 @@ impl Host {
 
     fn blocking(&mut self, operation: impl FnOnce() -> Result<Value, ServiceError> + Send + 'static) -> Result<Value, ServiceError> {
         let wake = self.tx.clone();
+        let trace = Trace::current().map(|t|t.child());
         self.io.start(async move {
-            tauri::async_runtime::spawn_blocking(operation).await.map_err(|error| error.to_string())?
+            tauri::async_runtime::spawn_blocking(move || {
+                let _scope = trace.as_ref().map(Trace::enter);
+                operation()
+            }).await.map_err(|error| error.to_string())?
         }, move || { let _ = wake.try_send(Message::Wake); })
     }
 
@@ -643,7 +672,10 @@ impl Host {
             self.live.clone(),
             self.tx.clone(),
         );
+        let trace = Trace::current().map(|t|t.child()).unwrap_or_else(||Trace::root(&tool,"window.open","scheduler"));
         tauri::async_runtime::spawn_blocking(move || {
+            let _scope = trace.enter();
+            let start = Instant::now();
             let _lease = lease;
             let result = if !live.load(Ordering::Acquire) {
                 Err("工具后台正在停止。".into())
@@ -660,8 +692,9 @@ impl Host {
             } else {
                 tool_windows::dismiss(&app, &label, &live)
             };
+            trace.duration("windows",if open {"window.open"} else {"window.close"},start,1000,result.is_ok(),json!({"target":window}));
             if live.load(Ordering::Acquire) {
-                let _ = tx.send(Message::Window(json!({ "type": "window", "id": id, "error": result.err() })));
+                let _ = tx.send(Message::Window(json!({ "type": "window", "id": id, "error": result.err() }),trace));
             } else if let Err(error) = result {
                 log::debug!("工具窗口请求结束 工具={tool} 标签={label} 错误={error}");
             }
@@ -796,7 +829,9 @@ fn dispatch_event(
             let completion = poll_io(remaining.min(Duration::from_millis(50)));
             if let Some(completion) = completion {
                 *deadline.borrow_mut() = expires.min(Instant::now() + JS_LIMIT);
+                let _scope = completion.trace.as_ref().map(Trace::enter);
                 complete_io(ctx, completion)?;
+                drain_jobs(ctx, deadline)?;
             }
         }
     } else {
@@ -833,7 +868,6 @@ fn run(
     runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > *timeout.borrow())));
     let context = Context::full(&runtime).map_err(|error| error.to_string())?;
     let live = host.live.clone();
-    let generation = host.generation;
     let host = Rc::new(RefCell::new(host));
     let binding = host.clone();
     context.with(|ctx| -> Result<(), String> {
@@ -858,8 +892,20 @@ fn run(
     })?;
 
     let dispatch = |event: Value, expires: Instant, stopping| -> Result<Value, ServiceError> {
+        let kind = event["type"].as_str().unwrap_or("event");
+        let source = match kind {
+            "start" => "startup", "stop" => "shutdown", "files" | "fileChanged" => "watcher",
+            "clock" if event["reason"] == "resumeOrClockChange" => "system", _ => "scheduler",
+        };
+        let trace = Trace::current().map(|t|t.child()).unwrap_or_else(||
+            Trace::root(&host.borrow().tool,&format!("background.{kind}"),source));
+        let _scope = trace.enter();
+        let started_at = Instant::now();
+        let important = matches!(kind,"start"|"stop") || (kind=="request" &&
+            !matches!(event["method"].as_str(),Some("items"|"history"|"preview")));
+        if important { trace.event(log::Level::Debug,"background","start","后台开始",json!({})); }
         *deadline.borrow_mut() = expires.min(Instant::now() + JS_LIMIT);
-        context.with(|ctx| {
+        let result = context.with(|ctx| {
             let result = dispatch_event(
                 &ctx,
                 event,
@@ -877,14 +923,20 @@ fn run(
                 }
             }
             result?
-        })
+        });
+        if important || result.is_err() || started_at.elapsed().as_secs() >= 1 {
+            trace.duration("background","dispatch",started_at,1000,result.is_ok(),
+                json!({"errorCode":result.as_ref().err().map(|e|e.code)}));
+        } else if trace.automatic() {
+            trace.event(log::Level::Debug,"background","dispatch","后台已恢复",json!({"recoveryOnly":true}));
+        }
+        result
     };
     dispatch(
         json!({ "type": "start" }),
         Instant::now() + RESPONSE_LIMIT,
         false,
     )?;
-    log::debug!("工具后台就绪 工具={} 会话={generation}", host.borrow().tool);
     // Cold startup does not wait on the receiver. Enable and rollback do.
     let _ = started.send(Ok(()));
     let sample_clock = || {
@@ -902,6 +954,7 @@ fn run(
         for _ in 0..io::JOB_LIMIT {
             let completion = host.borrow_mut().io.result(Duration::ZERO);
             let Some(completion) = completion else { break };
+            let _scope = completion.trace.as_ref().map(Trace::enter);
             *deadline.borrow_mut() = Instant::now() + JS_LIMIT;
             if let Err(error) = context.with(|ctx| {
                 complete_io(&ctx, completion)?;
@@ -931,11 +984,9 @@ fn run(
             (due, wait, host.files_changed.swap(false, Ordering::AcqRel))
         };
         let handle = |event: Value| {
-            if live.load(Ordering::Acquire)
-                && let Err(error) = dispatch(event, Instant::now() + RESPONSE_LIMIT, false)
-            {
-                log::warn!("工具后台处理失败 工具={} 会话={generation} 类别={:?} 错误={error}",
-                    host.borrow().tool, error.code);
+            if live.load(Ordering::Acquire) {
+                // Dispatch reports failures with the originating trace and service code.
+                let _ = dispatch(event, Instant::now() + RESPONSE_LIMIT, false);
             }
         };
         let file_events = external_scan.events(&host.borrow(), clock, changed_clock, &mut wait);
@@ -969,11 +1020,17 @@ fn run(
         match rx.recv_timeout(if timing_changed { Duration::ZERO } else { wait }) {
             Ok(message) if live.load(Ordering::Acquire) => match message {
                 Message::Request {
+                    trace,
                     method,
                     data,
                     reply,
                     expires,
                 } => {
+                    let _scope = trace.enter();
+                    let queued = Instant::now().saturating_duration_since(expires - RESPONSE_LIMIT);
+                    if queued.as_secs() >= 1 {
+                        trace.event(log::Level::Warn,"background","queue","后台请求排队缓慢",json!({"durationMs":queued.as_millis()}));
+                    }
                     let result = if Instant::now() >= expires {
                         Err(ServiceError::new(ErrorCode::Timeout, "工具后台请求排队超时，尚未执行。"))
                     } else {
@@ -985,7 +1042,7 @@ fn run(
                     };
                     let _ = reply.send(result);
                 }
-                Message::Window(event) => handle(event),
+                Message::Window(event,trace) => { let _scope = trace.enter(); handle(event); }
                 Message::Wake => {}
             },
             Ok(_) | Err(RecvTimeoutError::Disconnected) => break,
@@ -1000,6 +1057,7 @@ fn run(
 #[tauri::command]
 pub async fn run_tool_request(
     window: tauri::WebviewWindow,
+    diagnostic: Option<Trace>,
     tool: String,
     instance: String,
     method: String,
@@ -1011,7 +1069,8 @@ pub async fn run_tool_request(
     {
         return Err(ServiceError::new(ErrorCode::InvalidInput, "窗口无权请求此工具后台。"));
     }
-    window.state::<Backgrounds>().request(&window, &tool, &instance, method, data).await
+    let trace = Trace::from_ipc(diagnostic,window.label(),&format!("{tool}.{method}"));
+    window.state::<Backgrounds>().request(&window, &tool, &instance, method, data,trace).await
 }
 
 pub fn stop_all(app: &AppHandle) -> Result<Vec<String>, String> {

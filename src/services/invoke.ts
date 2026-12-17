@@ -1,31 +1,32 @@
 import { invoke as tauriInvoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { begin, record, windowReady, type Trace } from "../sdk/diagnostics";
 
-function describe(value: unknown): string {
+const quiet = /^(load_|get_|read_|list_|remember_|check_|complete_|log_|is_|diagnostics|heartbeat)/;
+const propagated = new Set(["run_tool_request", "open_registered_tool_window", "open_builtin_window",
+    "open_settings_window_command", "close_window_command", "read_tool_document", "write_tool_document",
+    "read_mysql_metadata", "save_app_settings", "load_app_settings", "load_settings_page_settings",
+    "tool_directory_operation", "read_tool_config", "update_tool_config", "commit_mysql_connections", "show_main_window"]);
+
+export async function invoke<T>(command: string, args?: InvokeArgs, options?: InvokeOptions, parent?: Trace): Promise<T> {
+    const fields = args as Record<string, unknown> | undefined;
+    const tool = command === "open_registered_tool_window" ? fields?.id : fields?.tool;
+    const kind = (fields?.request as { kind?: string } | undefined)?.kind;
+    const name = command === "run_tool_request" ? `${tool}.${fields?.method}` :
+        command === "read_mysql_metadata" ? `mysql.metadata.${kind}` : command;
+    const trace = begin(name, parent, undefined, typeof tool === "string" ? tool : undefined);
+    const start = performance.now();
+    const threshold = command.includes("mysql") ? 2000 : command.includes("settings") && command.startsWith("load") ? 100
+        : command === "read_tool_document" ? 200 : command === "write_tool_document" ? 300 : 1000;
+    const detail = quiet.test(command) || /^(toto\.(items|history|preview)|close_mysql_reader|tool_directory_operation)$/.test(name)
+        || (parent !== undefined && command === "write_tool_document");
     try {
-        return JSON.stringify(value) ?? String(value);
-    } catch {
-        return String(value);
-    }
-}
-
-function trace(message: string): void {
-    void tauriInvoke("log_frontend_debug", { message }).catch((error: unknown) => {
-        console.error("无法记录调试日志", error);
-    });
-}
-
-export function invoke<T>(command: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
-    const stack = new Error(`调用 ${command}`).stack ?? "";
-    trace(`命令开始 名称=${command} 参数=${describe(args)}`);
-    return tauriInvoke<T>(command, args, options).then((result) => {
-        trace(`命令完成 名称=${command} 参数=${describe(args)} 结果=${describe(result)}`);
+        const result = await tauriInvoke<T>(command, propagated.has(command) ? { ...fields, diagnostic: trace } : args, options);
+        record(trace, name, start, threshold, detail, undefined, Array.isArray(result) ? result.length : undefined);
         return result;
-    }, (reason: unknown) => {
-        const errorStack = reason instanceof Error ? `${reason.stack ?? ""}\n${stack}` : stack;
-        void tauriInvoke("log_frontend_error", {
-            message: `命令 ${command} 失败: ${reason instanceof Error ? reason.message : describe(reason)}`,
-            stack: errorStack,
-        }).catch((error: unknown) => console.error("无法记录命令错误", error));
-        throw reason;
-    });
+    } catch (error) {
+        record(trace, name, start, threshold, detail, error ?? "failed");
+        throw error;
+    } finally {
+        if (command === "complete_window_ready") windowReady();
+    }
 }

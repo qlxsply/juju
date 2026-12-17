@@ -108,8 +108,7 @@ pub fn get_update_status(app: AppHandle) -> Result<UpdateStatus, String> {
 
 #[tauri::command]
 pub fn notify_issue(app: AppHandle, message: String) -> Result<(), String> {
-    log::warn!("{message}");
-    log::debug!("提醒详情 类型=系统错误 标题=juju 内容={message}");
+    log::warn!("系统问题通知：{message}");
     app.notification().builder().title(crate::ENV.title("JuJu")).body(message).show().map_err(|error| error.to_string())?;
     log::info!("提醒展示 类型=系统错误 名称=juju");
     Ok(())
@@ -158,8 +157,7 @@ async fn published_version() -> Option<String> {
     let manifest: serde_json::Value = response.json().await
         .map_err(|error| log::error!("解析版本清单失败：{error}")).ok()?;
     let result = parse_published_version(&manifest);
-    log::debug!("后端查询 名称=发布版本 参数=latest.json 清单={manifest} 结果={result:?}");
-    if result.is_none() { log::error!("版本清单缺少有效版本：{manifest}"); }
+    if result.is_none() { log::error!("版本清单缺少有效版本"); }
     result
 }
 

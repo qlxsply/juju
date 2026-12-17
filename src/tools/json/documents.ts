@@ -1,4 +1,5 @@
 import type { DocumentSnapshot } from "../../sdk/background";
+import type { Trace } from "../../sdk/diagnostics";
 import type { ImportedText, ToolFileEntry } from "../../sdk/ui";
 import { ToolServiceError } from "../../sdk/errors.ts";
 
@@ -18,8 +19,8 @@ export interface JsonDocumentSnapshot {
 }
 
 export interface DocumentFiles {
-    readDocument(name: string): Promise<DocumentSnapshot>;
-    writeDocument(name: string, text: string, revision: string | null): Promise<string>;
+    readDocument(name: string, trace?: Trace): Promise<DocumentSnapshot>;
+    writeDocument(name: string, text: string, revision: string | null, trace?: Trace): Promise<string>;
     listFiles(folder: string): Promise<ToolFileEntry[]>;
     moveFile(from: string, to: string): Promise<void>;
 }
@@ -120,8 +121,8 @@ export class JsonDocuments {
         snapshot.revision = await this.files.writeDocument(metadataFile, `${JSON.stringify(snapshot.data, null, 2)}\n`, snapshot.revision);
     }
 
-    private async load(): Promise<MetadataSnapshot> {
-        const stored = await this.files.readDocument(metadataFile);
+    private async load(trace?: Trace): Promise<MetadataSnapshot> {
+        const stored = await this.files.readDocument(metadataFile, trace);
         let data: Metadata = { schemaVersion: 1, sequence: { date: "", last: 0 }, documents: [] };
         let rebuild = stored.text === null;
         if (stored.text !== null) {
@@ -234,13 +235,13 @@ export class JsonDocuments {
         });
     }
 
-    save(id: string, content: string, expected?: string): Promise<string> {
+    save(id: string, content: string, expected?: string, trace?: Trace): Promise<string> {
         return this.serialize(async () => {
-            const { data } = await this.load();
+            const { data } = await this.load(trace);
             const path = documentPath(getDocument(data, id).fileName);
-            const revision = expected ?? (await this.files.readDocument(path)).revision;
+            const revision = expected ?? (await this.files.readDocument(path, trace)).revision;
             try {
-                return await this.files.writeDocument(path, content, revision);
+                return await this.files.writeDocument(path, content, revision, trace);
             } catch (error) {
                 if (error instanceof ToolServiceError && error.details.code === "conflict") {
                     throw new Error("文件已在外部修改；请重新加载或确认覆盖。", { cause: error });

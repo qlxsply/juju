@@ -152,7 +152,7 @@ async function selectedCertificates(editor: Editor): Promise<MysqlCertificates> 
 }
 
 export function ConnectionsPane({ profiles, onChange, canSave, work }: {
-    profiles: MysqlProfile[]; onChange: (profiles: MysqlProfile[], id: string, certificates: MysqlCertificates) => Promise<void>; canSave: boolean; work: MysqlWork;
+    profiles: MysqlProfile[]; onChange: (profiles: MysqlProfile[], id: string, certificates: MysqlCertificates, signal: AbortSignal) => Promise<void>; canSave: boolean; work: MysqlWork;
 }) {
     const [search, setSearch] = useState("");
     const [selected, setSelected] = useState<string | null>(null);
@@ -282,7 +282,7 @@ export function ConnectionsPane({ profiles, onChange, canSave, work }: {
                 && editing.password === editing.original.password
                 && JSON.stringify(result.config) === JSON.stringify(editing.original.config);
             await onChange([...profiles.filter(profile => profile.config.id !== id), result].sort((a, b) => a.name.localeCompare(b.name)),
-                id, certificates);
+                id, certificates, signal);
             if (onlyName && checked[id]) setChecked(value => ({ ...value, [id]: { ...value[id], revision: result.revision } }));
             setEditing(null);
         });
@@ -290,10 +290,10 @@ export function ConnectionsPane({ profiles, onChange, canSave, work }: {
     const confirmDelete = () => {
         if (!deleting) return;
         probe.cancel();
-        void work.run("删除连接", async ({ committing }) => {
+        void work.run("删除连接", async ({ committing, signal }) => {
             committing();
             await onChange(profiles.filter(item => item.config.id !== deleting.config.id), deleting.config.id,
-                { hasCaCert: false, useClientCert: false });
+                { hasCaCert: false, useClientCert: false }, signal);
         });
     };
 

@@ -62,11 +62,11 @@ export default function MysqlWindow() {
             await Promise.all([readConnections(signal), refresh(signal)]);
         });
     }, [readConnections, refresh, run]);
-    const saveConnections = async (next: MysqlProfile[], id: string, certificates: MysqlCertificates) => {
+    const saveConnections = async (next: MysqlProfile[], id: string, certificates: MysqlCertificates, signal: AbortSignal) => {
         if (csvRevision === undefined) throw new Error("请先重新读取连接文档。");
         try {
             const mode = next.find(profile => profile.config.id === id)?.config.transport ?? "disabled";
-            const revision = await commitMysqlConnections(formatConnections(next), csvRevision, id, mode, certificates);
+            const revision = await commitMysqlConnections(formatConnections(next), csvRevision, id, mode, certificates, signal);
             setCsvRevision(revision);
             setProfiles(next);
         } catch (error) {

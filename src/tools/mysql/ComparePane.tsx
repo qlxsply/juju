@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useOperation } from "../../sdk/operation";
+import { record, step } from "../../sdk/diagnostics";
 import { ArrowLeftRight, ChevronDown, Play, Square } from "lucide-react";
 import { JuButton, JuEmptyState, JuIconButton, JuInput } from "../../components/ju";
 import { statuses, type Comparison } from "./compare";
@@ -94,10 +95,12 @@ export function ComparePane(context: Sources & { work: MysqlWork }) {
         collapse();
         setFilter("different");
         void work.run("采集结构", async task => {
-            const left = await a.obtain(task);
-            const right = await b.obtain(task);
+            const left = await step(task.trace, "source.a", () => a.obtain(task), 2000);
+            const right = await step(task.trace, "source.b", () => b.obtain(task), 2000);
             task.progress("比较结构");
+            const started = performance.now();
             const comparison = await calculate(left, right, task.signal);
+            record(task.trace, "differences", started, 1000, false, undefined, comparison.differences.length);
             setOutput({ comparison, a: left, b: right });
         });
     };

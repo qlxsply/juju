@@ -13,6 +13,7 @@ pub(super) const JOB_LIMIT: usize = 8;
 const CONNECTION_LIMIT: usize = 8;
 
 pub struct IoResult {
+    pub trace: Option<crate::logging::Trace>,
     pub id: String,
     pub value: Result<Value, ServiceError>,
 }
@@ -46,10 +47,11 @@ impl IoJobs {
         let id = Uuid::new_v4().to_string();
         let tx = self.tx.clone();
         let key = id.clone();
+        let trace = crate::logging::Trace::current();
         let task = tauri::async_runtime::spawn(async move {
             let value = job.await;
             // Each outstanding task holds one slot until its response is consumed.
-            let _ = tx.try_send(IoResult { id: key, value });
+            let _ = tx.try_send(IoResult { id: key, value, trace });
             wake();
         });
         self.jobs.insert(id.clone(), task);

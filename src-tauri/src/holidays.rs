@@ -82,7 +82,7 @@ fn mark_dirty(dir: &Path) -> Result<(), String> {
 fn rebuild(dir: &Path) -> Result<BTreeMap<String, DayInfo>, String> {
     let index = build_index(&announcements(dir)?, &load_overrides(dir)?)?;
     write_json(&dir.join("index.json"), &index)?;
-    log::debug!("缓存更新 名称=节假日索引 路径={} 内容={index:?}", dir.display());
+    log::trace!("节假日索引已更新");
     match fs::remove_file(dir.join("index-dirty.json")) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -93,7 +93,7 @@ fn rebuild(dir: &Path) -> Result<BTreeMap<String, DayInfo>, String> {
 
 fn current_index(dir: &Path) -> Result<BTreeMap<String, DayInfo>, String> {
     if fs::exists(dir.join("index-dirty.json")) || !fs::exists(dir.join("index.json")) {
-        log::debug!("缓存失效 名称=节假日索引 路径={} 原因=标记或缺失", dir.display());
+        log::trace!("节假日索引缺失或已标记失效");
         return rebuild(dir);
     }
     let cached: BTreeMap<String, DayInfo> = match fs::read_to_string(dir.join("index.json")) {
@@ -107,11 +107,10 @@ fn current_index(dir: &Path) -> Result<BTreeMap<String, DayInfo>, String> {
     // Never use stale official or manual entries merely because the cache parses.
     let actual = build_index(&announcements(dir)?, &load_overrides(dir)?)?;
     if cached != actual {
-        log::debug!("缓存失效 名称=节假日索引 路径={} 原因=源数据变化", dir.display());
+        log::trace!("节假日源数据变化");
         mark_dirty(dir)?;
         return rebuild(dir);
     }
-    log::debug!("缓存命中 名称=节假日索引 路径={} 内容={cached:?}", dir.display());
     Ok(cached)
 }
 
@@ -183,7 +182,7 @@ pub fn holiday_set_overrides(
     let mut overrides = load_overrides(&dir)?;
     let before = overrides.clone();
     mark_dirty(&dir)?;
-    log::debug!("节假日设置 日期={dates:?} 调整={}", serde_json::to_string(&adjustment).unwrap_or_default());
+    log::debug!("节假日设置已提交");
     for date in &dates {
         if let Some(value) = &adjustment {
             overrides.insert(date.clone(), value.clone());
@@ -231,7 +230,7 @@ fn toggle_overrides(
     }
     let mut overrides = load_overrides(dir)?;
     let before = overrides.clone();
-    log::debug!("节假日调整 选择={selections:?} 原状态={expected_is_off_day} 备注={remark:?}");
+    log::debug!("调整节假日");
     let index = build_index(&announcements(dir)?, &overrides)?;
     let mut seen = HashSet::new();
     for selected in selections {

@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../../services/invoke";
+import { traceFor } from "../../sdk/diagnostics";
 import type { Selection } from "./capture";
 import { objectKey, type Identity, type ObjectDefinition, type Snapshot } from "./model";
 import manifest from "./manifest.json";
@@ -17,8 +18,8 @@ type DirectoryOperation =
     | { kind: "edit"; path: string[]; name: string; file: Document; revision: string }
     | { kind: "remove"; path: string[]; marker: string; revision: string; empty: boolean };
 
-function directory<T>(operation: DirectoryOperation) {
-    return invoke<T>("tool_directory_operation", { tool, operation });
+function directory<T>(operation: DirectoryOperation, signal?: AbortSignal) {
+    return invoke<T>("tool_directory_operation", { tool, operation }, undefined, signal && traceFor(signal));
 }
 
 export const revealBackup = (path: string[], file?: string) => directory<void>({ kind: "reveal", path, file });
@@ -40,7 +41,7 @@ export interface BackupVersion extends Folder { databases: BackupDatabase[] }
 export interface BackupEnvironment extends Folder { versions: BackupVersion[] }
 export interface BackupCatalog { root: string; environments: BackupEnvironment[] }
 
-const readFiles = (path: string[], names: string[]) => directory<ReadDocument[]>({ kind: "read", path, names });
+const readFiles = (path: string[], names: string[], signal?: AbortSignal) => directory<ReadDocument[]>({ kind: "read", path, names }, signal);
 const list = (path: string[]) => directory<string[]>({ kind: "list", path });
 const jsonFile = (name: string, value: unknown) => ({ name, text: JSON.stringify(value, null, 2) + "\n" });
 
@@ -129,7 +130,7 @@ export function deleteFolder(item: Folder | BackupDatabase) {
         revision: item.revision, empty: !database });
 }
 
-export function saveBackup(path: string[], snapshot: Snapshot, note: string, revision: string | null) {
+export function saveBackup(path: string[], snapshot: Snapshot, note: string, revision: string | null, signal?: AbortSignal) {
     const { objects, ...scope } = snapshot;
     if (!objects.length) throw new Error("至少选择一个表或视图。");
     const metadata: BackupMetadata = {
@@ -139,7 +140,7 @@ export function saveBackup(path: string[], snapshot: Snapshot, note: string, rev
     };
     const files = [jsonFile(backupMarker, metadata),
         ...objects.map((object, at) => jsonFile(metadata.objects[at].file, object))];
-    return directory<void>({ kind: "publish", path, files, marker: backupMarker, revision });
+    return directory<void>({ kind: "publish", path, files, marker: backupMarker, revision }, signal);
 }
 
 // Older backup indexes only contain names. Read missing comments lazily, scoped
@@ -153,7 +154,7 @@ export async function backupInventory(database: BackupDatabase, signal: AbortSig
     for (let start = 0; start < missing.length; start += 64) {
         signal.throwIfAborted();
         const batch = missing.slice(start, start + 64);
-        const [meta, ...files] = await readFiles(database.path, [backupMarker, ...batch.map(item => item.file)]);
+        const [meta, ...files] = await readFiles(database.path, [backupMarker, ...batch.map(item => item.file)], signal);
         signal.throwIfAborted();
         if (meta.revision !== database.revision) throw new Error("备份已变化，请刷新目录后重新选择。");
         batch.forEach((item, i) => {
@@ -170,7 +171,7 @@ export async function backupSnapshot(database: BackupDatabase, selection: Select
     signal.throwIfAborted();
     const selected = selection === "all" ? database.objects : database.objects.filter(item => selection.includes(objectKey(item)));
     if (selection !== "all" && selected.length !== selection.length) throw new Error("所选备份对象已变化，请重新选择。");
-    const [meta, ...files] = await readFiles(database.path, [backupMarker, ...selected.map(item => item.file)]);
+    const [meta, ...files] = await readFiles(database.path, [backupMarker, ...selected.map(item => item.file)], signal);
     signal.throwIfAborted();
     if (meta.revision !== database.revision) throw new Error("备份已变化，请刷新目录后重新选择。");
     const objects = files.map((file, at): ObjectDefinition => {

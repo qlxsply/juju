@@ -220,6 +220,7 @@ fn csv_conflict_restores_the_previous_certificate_files() {
 #[tauri::command]
 pub async fn commit_mysql_connections(
     window: WebviewWindow,
+    diagnostic: Option<crate::logging::Trace>,
     instance: String,
     id: Uuid,
     mode: Transport,
@@ -233,7 +234,9 @@ pub async fn commit_mysql_connections(
         .ok_or("未知工具。")?
         .0
         .to_owned();
+    let trace = crate::logging::Trace::from_ipc(diagnostic,window.label(),"mysql.connection.save");
     tauri::async_runtime::spawn_blocking(move || {
+        let _scope = trace.enter();
         let checks = app.state::<crate::tool_close::ToolCloseChecks>();
         let _operation = checks.begin_creation()?;
         commit(

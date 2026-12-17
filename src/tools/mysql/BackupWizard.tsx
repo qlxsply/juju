@@ -140,7 +140,7 @@ export function BackupWizard({ version, previous, profiles, work, refresh, onClo
             const path = [...version.path, alias];
             task.committing();
             task.progress("保存备份…");
-            await saveBackup(path, snapshot, previous?.note ?? "", previous?.revision ?? null);
+            await saveBackup(path, snapshot, previous?.note ?? "", previous?.revision ?? null, task.signal);
             await refresh();
             onClose(path);
         });

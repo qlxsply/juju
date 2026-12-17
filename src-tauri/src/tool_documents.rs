@@ -250,14 +250,17 @@ pub async fn delete_tool_document(window: WebviewWindow, tool: String, name: Str
 #[tauri::command]
 pub async fn read_tool_document(
     window: WebviewWindow,
+    diagnostic: Option<crate::logging::Trace>,
     tool: String,
     name: String,
 ) -> Result<Snapshot, ServiceError> {
     if !owns_window(&window, &tool) {
         return Err("窗口无权读取此工具文档。".into());
     }
+    let trace = crate::logging::Trace::from_ipc(diagnostic,window.label(),"document.read");
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _scope = trace.enter();
         let directory = directory(&app, &tool)?;
         snapshot(&document_path(&directory, &name)?, None)
     })
@@ -268,6 +271,7 @@ pub async fn read_tool_document(
 #[tauri::command]
 pub async fn write_tool_document(
     window: WebviewWindow,
+    diagnostic: Option<crate::logging::Trace>,
     tool: String,
     name: String,
     text: String,
@@ -276,15 +280,18 @@ pub async fn write_tool_document(
     if !owns_window(&window, &tool) {
         return Err("窗口无权写入此工具文档。".into());
     }
+    let trace = crate::logging::Trace::from_ipc(diagnostic,window.label(),"document.save");
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        write_text(
+        trace.step("files","document.save",300,serde_json::json!({
+            "resource":crate::logging::resource(Path::new(&name)),"bytes":text.len()
+        }),||write_text(
             &directory(&app, &tool)?,
             &name,
             &text,
             revision.as_deref(),
             None,
-        )
+        ))
     })
     .await
     .map_err(|e| ServiceError::from(e.to_string()))?

@@ -1,3 +1,4 @@
+import { operation } from "../../sdk/diagnostics";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react";
 import {
     Columns2,
@@ -176,7 +177,7 @@ export function JsonToolWindow() {
         [documents, search],
     );
 
-    const save = useCallback(async (force = false) => {
+    const save = useCallback(async (force = false, automatic = false) => {
         while (saving.current) {
             if (!(await saving.current) && !force) return false;
         }
@@ -187,7 +188,9 @@ export function JsonToolWindow() {
         setStatus("正在保存…");
         const write = (async () => {
             try {
-                const revision = await library.save(snapshot.document.id, submitted, force ? undefined : snapshot.revision);
+                const revision = await operation(force ? "json.overwrite" : automatic ? "json.autosave" : "json.save",
+                    trace => library.save(snapshot.document.id, submitted, force ? undefined : snapshot.revision, trace),
+                    { thresholdMs: 300, source: automatic ? "scheduler" : undefined });
                 if (currentRef.current?.document.id !== snapshot.document.id) return false;
                 const next = { document: currentRef.current.document, content: submitted, revision };
                 currentRef.current = next;
@@ -235,7 +238,7 @@ export function JsonToolWindow() {
     useEffect(() => {
         if (!current || status !== "有未保存更改") return;
         if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
-        saveTimer.current = window.setTimeout(() => void save(), Math.max(100, autosaveDelay));
+        saveTimer.current = window.setTimeout(() => void save(false, true), Math.max(100, autosaveDelay));
         return () => {
             if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
         };

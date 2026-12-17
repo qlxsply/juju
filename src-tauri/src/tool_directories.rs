@@ -447,13 +447,16 @@ pub async fn choose_tool_directory(window: WebviewWindow, tool: String) -> Resul
 #[tauri::command]
 pub async fn tool_directory_operation(
     window: WebviewWindow,
+    diagnostic: Option<crate::logging::Trace>,
     tool: String,
     operation: DirectoryOperation,
 ) -> Result<Value, String> {
     if !tool_documents::owns_window(&window, &tool) {
         return Err("窗口无权访问此工具目录。".into());
     }
+    let trace = crate::logging::Trace::from_ipc(diagnostic,window.label(),"directory.operation");
     tauri::async_runtime::spawn_blocking(move || {
+        let _scope = trace.enter();
         let local = tool_documents::directory(window.app_handle(), &tool)?;
         apply(&root(&local, &selection_path(&window, &tool)?)?, operation)
     })

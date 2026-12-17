@@ -23,6 +23,8 @@ export interface AppSettings {
     showToolNotifications: boolean;
     autoCheckUpdates: boolean;
     debugLogging: boolean;
+    logLevel: "auto" | "info" | "debug" | "trace";
+    logModules: string[];
     returnToLauncherOnToolClose: boolean;
     releaseMemoryOnWindowClose: boolean;
     launcherTimeoutMilliseconds: number;
@@ -66,6 +68,8 @@ export const defaultAppSettings: AppSettings = {
     showToolNotifications: configDefault(declarations, "showToolNotifications", "boolean"),
     autoCheckUpdates: configDefault(declarations, "autoCheckUpdates", "boolean"),
     debugLogging: configDefault(declarations, "debugLogging", "boolean"),
+    logLevel: configDefault(declarations, "logLevel", "string") as AppSettings["logLevel"],
+    logModules: configDefault(declarations, "logModules", "stringArray"),
     returnToLauncherOnToolClose: configDefault(declarations, "returnToLauncherOnToolClose", "boolean"),
     releaseMemoryOnWindowClose: configDefault(declarations, "releaseMemoryOnWindowClose", "boolean"),
     launcherTimeoutMilliseconds: configDefault(declarations, "launcherTimeoutMilliseconds", "number"),

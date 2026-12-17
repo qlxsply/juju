@@ -23,6 +23,7 @@ import {
 import type { AppSettings } from "../../services/desktop";
 import { windowReadiness } from "../../services/window-readiness";
 import { environment, jujuIcon } from "../../services/environment";
+import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import {
     setPendingDataRoot,
     restartForDataRoot,
@@ -540,10 +541,7 @@ export function SettingsPage({
                         </SettingRow>
                     </SettingsSection>}
                     <SettingsSection title="故障排查">
-                        {environment.development ? <p>开发版已开启调试日志。</p> : <SettingRow kind="toggle" label="开启调试日志">
-                            <ToolSwitch label="开启调试日志" checked={settings.debugLogging}
-                                onChange={(value) => update("debugLogging", value)} />
-                        </SettingRow>}
+                        <DiagnosticsPanel settings={settings} commit={commit} />
                         <PathRow path={logDirectory} label="应用日志" onOpen={openLogDirectory} />
                     </SettingsSection>
                 </>

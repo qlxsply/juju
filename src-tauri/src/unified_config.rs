@@ -212,12 +212,16 @@ fn can_access(window: &WebviewWindow, tool: &str) -> bool {
 }
 
 #[tauri::command]
-pub async fn read_tool_config(window: WebviewWindow, tool: String, file: ConfigFile) -> Result<ToolConfigSnapshot, ServiceError> {
+pub async fn read_tool_config(window: WebviewWindow, tool: String, file: ConfigFile, diagnostic: Option<crate::logging::Trace>) -> Result<ToolConfigSnapshot, ServiceError> {
     if !can_access(&window, &tool) {
         return Err(ServiceError::new(ErrorCode::InvalidInput, "窗口无权读取此工具的配置。"));
     }
     let app = window.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || tool_snapshot(&app, &tool, file))
+    let trace = crate::logging::Trace::from_ipc(diagnostic,window.label(),"config.read");
+    tauri::async_runtime::spawn_blocking(move || {
+        let _scope = trace.enter();
+        tool_snapshot(&app, &tool, file)
+    })
         .await.map_err(|error| ServiceError::from(error.to_string()))?
 }
 
@@ -228,6 +232,7 @@ pub(crate) fn tool_snapshot(app: &tauri::AppHandle, tool: &str, file: ConfigFile
 
 #[tauri::command]
 pub async fn update_tool_config(
+    diagnostic: Option<crate::logging::Trace>,
     window: WebviewWindow, tool: String, file: ConfigFile, revision: String,
     changes: std::collections::BTreeMap<String, Value>,
 ) -> Result<(), ServiceError> {
@@ -235,7 +240,11 @@ pub async fn update_tool_config(
         return Err(ServiceError::new(ErrorCode::InvalidInput, "窗口无权修改此工具的配置。"));
     }
     let app = window.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || commit_tool(&app, &tool, file, &revision, changes, None))
+    let trace = crate::logging::Trace::from_ipc(diagnostic,window.label(),"config.save");
+    tauri::async_runtime::spawn_blocking(move || {
+        let _scope = trace.enter();
+        commit_tool(&app, &tool, file, &revision, changes, None)
+    })
         .await.map_err(|error| ServiceError::from(error.to_string()))?
 }
 

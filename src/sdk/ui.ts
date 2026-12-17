@@ -1,5 +1,5 @@
 import { invoke } from "../services/invoke";
-import { invoke as invokePrivate } from "@tauri-apps/api/core";
+import type { Trace } from "./diagnostics";
 import type { DocumentSnapshot } from "./background";
 import type { ConfigFile, ConfigSnapshot } from "./config";
 import { decodeServiceError } from "./errors";
@@ -32,25 +32,24 @@ export interface MysqlConnectionConfig {
 }
 
 export function saveMysqlConnection(config: MysqlConnectionConfig, password: string | null) {
-    // The application invoke wrapper logs arguments when debug logging is enabled.
-    return invokePrivate<void>("save_mysql_connection", { config, password });
+    return invoke<void>("save_mysql_connection", { config, password });
 }
 
 export function toolClient(tool: string) {
     return {
-        request: <T>(method: string, data: unknown = null) => unwrap(invoke<T>("run_tool_request", {
+        request: <T>(method: string, data: unknown = null, trace?: Trace) => unwrap(invoke<T>("run_tool_request", {
             tool, method, data, instance: new URLSearchParams(window.location.search).get("instance"),
-        })),
-        readDocument: (name: string) => unwrap(invokePrivate<DocumentSnapshot>("read_tool_document", { tool, name })),
-        writeDocument: (name: string, text: string, revision: string | null) =>
-            unwrap(invokePrivate<string>("write_tool_document", { tool, name, text, revision })),
+        }, undefined, trace)),
+        readDocument: (name: string, trace?: Trace) => unwrap(invoke<DocumentSnapshot>("read_tool_document", { tool, name }, undefined, trace)),
+        writeDocument: (name: string, text: string, revision: string | null, trace?: Trace) =>
+            unwrap(invoke<string>("write_tool_document", { tool, name, text, revision }, undefined, trace)),
         deleteDocument: (name: string, revision: string) =>
-            unwrap(invokePrivate<void>("delete_tool_document", { tool, name, revision })),
+            unwrap(invoke<void>("delete_tool_document", { tool, name, revision })),
         exportText: (name: string, extension: string, text: string) =>
-            unwrap(invokePrivate<boolean>("export_tool_text", { tool, name, extension, text })),
-        readConfig: (file: ConfigFile) => unwrap(invokePrivate<ConfigSnapshot>("read_tool_config", { tool, file })),
+            unwrap(invoke<boolean>("export_tool_text", { tool, name, extension, text })),
+        readConfig: (file: ConfigFile) => unwrap(invoke<ConfigSnapshot>("read_tool_config", { tool, file })),
         updateConfig: (file: ConfigFile, revision: string, changes: Record<string, unknown>) =>
-            unwrap(invokePrivate<void>("update_tool_config", { tool, file, revision, changes })),
+            unwrap(invoke<void>("update_tool_config", { tool, file, revision, changes })),
         listFiles: (folder: string) => invoke<ToolFileEntry[]>("list_tool_files", { tool, folder }),
         moveFile: (from: string, to: string) => invoke<void>("move_tool_file", { tool, from, to }),
         chooseImports: (extension: string, title: string) =>
@@ -59,8 +58,8 @@ export function toolClient(tool: string) {
         copyFile: (name: string) => invoke<void>("copy_tool_file", { tool, name }),
         chooseExternalFile: () => invoke<string | null>("choose_external_file", { tool }),
         open: (window: string, key: string | null = null, data: unknown = null) =>
-            invokePrivate<void>("open_builtin_window", { tool, window, key, data }),
-        readWindowData: <T>(instance: string) => invokePrivate<T | null>("read_builtin_window_data", { instance }),
+            invoke<void>("open_builtin_window", { tool, window, key, data }),
+        readWindowData: <T>(instance: string) => invoke<T | null>("read_builtin_window_data", { instance }),
     };
 }
 

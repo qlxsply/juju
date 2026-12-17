@@ -243,6 +243,7 @@ pub async fn open_mysql_reader(
 #[tauri::command]
 pub async fn read_mysql_metadata(
     window: WebviewWindow,
+    diagnostic: Option<crate::logging::Trace>,
     instance: String,
     reader: Uuid,
     request: MetadataRequest,
@@ -268,6 +269,7 @@ pub async fn read_mysql_metadata(
             | MetadataRequest::Checks { .. }
     );
     let (sql, args) = request.statement()?;
+    let started = Instant::now();
     let result = select(
         Box::pin(connection.request(sql, args, false)),
         Box::pin(cancelled.changed()),
@@ -276,6 +278,16 @@ pub async fn read_mysql_metadata(
     let Either::Left((rows, _)) = result else {
         return Err(ServiceError::new(ErrorCode::Stopped, "元数据读取已取消。"));
     };
+    if started.elapsed().as_secs() >= 2 || rows.is_err() || log::log_enabled!(log::Level::Trace) {
+        let trace = crate::logging::Trace::from_ipc(diagnostic,window.label(),"mysql.metadata");
+        let level = if rows.is_err() { log::Level::Error } else if started.elapsed().as_secs() >= 2 {
+            log::Level::Warn
+        } else { log::Level::Trace };
+        trace.child().event(level,"rust","metadata","读取数据库元数据",json!({
+            "durationMs":started.elapsed().as_millis(),
+            "count":rows.as_ref().ok().and_then(|r|r["rows"].as_array()).map(Vec::len),
+        }));
+    }
     let mut result = rows?;
     if paged {
         let data = result["rows"]
