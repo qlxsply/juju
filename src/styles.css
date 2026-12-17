@@ -1941,6 +1941,8 @@ h1 {
 .ju-dialog-title-row,
 .ju-dialog-title {
     font-size: 15px;
+    /* Keep the scrollable content below the heading on whole CSS pixels. */
+    line-height: 24px;
 }
 .ju-dialog-title {
     font-weight: 600;

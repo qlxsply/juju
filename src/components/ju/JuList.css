@@ -57,6 +57,7 @@
 
 .ju-list-table {
     width: 100%;
+    line-height: 20px;
     table-layout: fixed;
     border-collapse: separate;
     border-spacing: 0;
