@@ -9,6 +9,11 @@
     "shortcutSources": [{
         "defaults": {
             "Save": "Alt+S", "Format": "Alt+F",
+            "Minify": "Alt+M", "DecodeAll": "Alt+J", "DecodeOnce": "Alt+Shift+J",
+            "Serialize": "Alt+T", "Deserialize": "Alt+Shift+T", "CopySerialized": "Alt+Shift+C",
+            "SortAsc": "Alt+K", "SortDesc": "Alt+Shift+K",
+            "CopyPath": "Alt+P", "CopyKey": "Alt+Shift+P", "CopyValue": "Alt+V",
+            "StructureDiff": "Alt+Shift+D",
             "FoldAll": "Alt+Q", "UnfoldAll": "Alt+W",
             "New": "Alt+A", "UnfoldLevel": "Alt+E",
             "CopyText": "Ctrl+C", "CopyMinified": "Ctrl+Shift+C",
@@ -18,13 +23,23 @@
         },
         "labels": {
             "Save": "保存", "Format": "格式化", "FoldAll": "折叠",
+            "Minify": "压缩", "DecodeAll": "解析全部嵌套", "DecodeOnce": "解析一层",
+            "Serialize": "序列化", "Deserialize": "反序列化", "CopySerialized": "序列化复制",
+            "SortAsc": "按键名升序排列", "SortDesc": "按键名降序排列",
+            "CopyPath": "复制 JSON 路径", "CopyKey": "复制当前键名", "CopyValue": "复制当前值",
+            "StructureDiff": "JSON 结构对比",
             "UnfoldAll": "展开", "New": "新建", "UnfoldLevel": "逐层展开",
-            "CopyText": "复制文本", "CopyMinified": "复制压缩文本",
-            "CopyFile": "复制文件", "EnterDiff": "进入对比",
+            "CopyText": "复制文本", "CopyMinified": "压缩复制",
+            "CopyFile": "复制文件", "EnterDiff": "文本对比",
             "Rename": "重命名", "Delete": "删除"
         },
         "contexts": {
             "Save": ["editor", "list"], "Format": ["editor", "list"],
+            "Minify": ["editor", "list"], "DecodeAll": ["editor", "list"], "DecodeOnce": ["editor", "list"],
+            "Serialize": ["editor", "list"], "Deserialize": ["editor", "list"], "CopySerialized": ["editor", "list"],
+            "SortAsc": ["editor", "list"], "SortDesc": ["editor", "list"],
+            "CopyPath": ["editor"], "CopyKey": ["editor"], "CopyValue": ["editor"],
+            "StructureDiff": ["editor", "list", "compare"],
             "FoldAll": ["editor", "list"], "UnfoldAll": ["editor", "list"],
             "New": ["editor", "list"], "UnfoldLevel": ["editor", "list"],
             "CopyText": ["editor"], "CopyMinified": ["editor", "list"],

@@ -1,0 +1,5 @@
+.ju-relative-time { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.ju-relative-time-normal { color: var(--foreground); }
+.ju-relative-time-reminder { color: var(--primary); }
+.ju-relative-time-warning { color: var(--warning); }
+.ju-relative-time-danger { color: var(--destructive); }

@@ -1,0 +1,30 @@
+.ju-empty-state {
+    display: grid;
+    justify-items: center;
+    gap: 7px;
+    padding: 18px;
+    color: var(--muted-foreground);
+    text-align: center;
+}
+
+.ju-empty-icon {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+}
+
+.ju-empty-state h3,
+.ju-empty-state p {
+    margin: 0;
+}
+
+.ju-empty-state h3 {
+    color: var(--foreground);
+    font-size: 12px;
+}
+.ju-empty-state p {
+    font-size: 11px;
+}

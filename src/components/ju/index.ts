@@ -5,6 +5,7 @@ export { JuSplitter } from "./JuSplitter";
 export { JuAccordion } from "./JuAccordion";
 export { JuTree, type JuTreeNode } from "./JuTree";
 export { JuButton } from "./JuButton";
+export { JuSplitButton } from "./JuSplitButton";
 export { JuCheckbox } from "./JuCheckbox";
 export { JuConfirmDialog } from "./JuConfirmDialog";
 export { JuDatePicker } from "./JuDatePicker";

@@ -1,3 +1,4 @@
+import "./JuTooltip.css";
 import type { ReactElement, ReactNode } from "react";
 import {
     TooltipContent,

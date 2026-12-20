@@ -1,3 +1,4 @@
+import "./JuBadge.css";
 import type { HTMLAttributes, ReactNode } from "react";
 
 export function JuBadge({

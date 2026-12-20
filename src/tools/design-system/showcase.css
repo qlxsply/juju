@@ -1,0 +1,291 @@
+.design-system-workbench {
+    height: 100%;
+    background: var(--background);
+}
+
+.showcase-body {
+    display: grid;
+    grid-template-columns: 205px minmax(0, 1fr);
+    height: 100%;
+}
+
+.showcase-sidebar {
+    padding: 20px 12px;
+    border-right: 1px solid var(--border);
+    background: var(--surface);
+}
+
+.showcase-sidebar nav {
+    display: grid;
+    gap: 3px;
+}
+
+.showcase-sidebar summary,
+.showcase-nav-link {
+    display: block;
+    padding: 7px 10px;
+    border-radius: var(--radius-control);
+    color: var(--foreground);
+    font-size: var(--font-size-sm);
+    text-decoration: none;
+}
+
+.showcase-sidebar summary {
+    display: list-item;
+    cursor: pointer;
+    font-weight: var(--font-weight-semibold);
+}
+
+.showcase-nav-link:hover,
+.showcase-nav-link[aria-current="page"],
+.showcase-sidebar summary:hover {
+    background: var(--selection);
+    color: var(--primary);
+}
+
+.showcase-nav-link[aria-current="page"] {
+    font-weight: var(--font-weight-semibold);
+}
+
+.showcase-nav-children {
+    margin-left: 16px;
+    border-left: 1px solid var(--border);
+}
+
+.showcase-main {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+}
+
+.showcase-content {
+    width: min(100%, 1400px);
+    margin-inline: auto;
+    padding: var(--space-6) var(--space-8) 56px;
+}
+
+.showcase-environment,
+.showcase-component-guide {
+    margin-bottom: var(--space-4);
+    padding-bottom: var(--space-4);
+    border-bottom: var(--border-width) var(--border-style) var(--border);
+}
+
+.showcase-region-title {
+    margin: 0 0 var(--space-3);
+    color: var(--foreground);
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+}
+
+.showcase-component-details {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+}
+
+.showcase-component-details dt {
+    font-weight: var(--font-weight-medium);
+}
+
+.showcase-component-details dd {
+    margin: 0;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+}
+
+.showcase-component-details ul {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding-inline-start: 1.25em;
+    list-style: disc;
+}
+
+.showcase-environment-controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(190px, 1.2fr);
+    align-items: end;
+    gap: var(--space-3);
+}
+
+.showcase-environment-controls .ju-field {
+    min-width: 0;
+}
+
+.showcase-environment-controls .ju-select-trigger {
+    width: 100%;
+}
+
+.showcase-example-list {
+    display: grid;
+    gap: 0;
+}
+
+.showcase-example {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(120px, 25%);
+    align-items: center;
+    gap: var(--space-4);
+    min-height: var(--control-height);
+    margin-inline: calc(-1 * var(--space-2));
+    padding: var(--space-2);
+    border-radius: var(--radius-md);
+    transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+@media (hover: hover) {
+    .showcase-example:hover { background-color: var(--surface-hover); }
+}
+.showcase-example:has(:focus-visible) { background-color: var(--surface-hover); }
+@media (prefers-reduced-motion: reduce) {
+    .showcase-example { transition: none; }
+}
+
+.showcase-example-preview {
+    min-width: 0;
+}
+.component-examples .showcase-example {
+    grid-template-columns: minmax(180px, 1fr) minmax(240px, 2fr);
+}
+.component-examples .showcase-example-preview {
+    display: grid;
+    gap: var(--space-3);
+}
+.component-examples .showcase-example-wide {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.showcase-menu-example {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.showcase-menu-result {
+    color: var(--muted-foreground);
+    font-size: var(--font-size-sm);
+}
+
+.showcase-action-menu {
+    z-index: var(--z-dropdown);
+    min-width: 120px;
+    padding: var(--space-1);
+    border: var(--border-width) var(--border-style) var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-menu);
+}
+
+.showcase-action-menu-item {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    color: var(--foreground);
+    cursor: pointer;
+    outline: none;
+}
+
+.showcase-action-menu-item[data-highlighted] {
+    background: var(--selection);
+    color: var(--primary);
+}
+
+.showcase-scroll-example { height: 160px; max-width: 600px; border: 1px solid var(--border); border-radius: 6px; }
+.showcase-menu-target, .showcase-splitter { border: 1px solid var(--border); border-radius: var(--radius-control); }
+.showcase-accordion {
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--background);
+}
+.showcase-accordion .ju-accordion + .ju-accordion { border-top: 1px solid var(--border); }
+.showcase-accordion .ju-accordion-heading { padding: 3px var(--space-2); gap: var(--space-1); }
+.showcase-accordion .ju-accordion-trigger { min-height: 38px; }
+.showcase-accordion .ju-accordion-trigger[aria-expanded="true"],
+.showcase-accordion .ju-accordion-trigger[aria-expanded="true"] > svg { color: var(--primary); }
+.showcase-accordion p {
+    margin: 0;
+    padding: 0 var(--space-4) var(--space-4);
+    color: var(--muted-foreground);
+    line-height: 1.65;
+}
+.showcase-menu-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; }
+.showcase-menu-row > .ju-button { flex: none; }
+.showcase-menu-target {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-3);
+    border-style: dashed;
+    background: var(--surface);
+    cursor: context-menu;
+}
+.showcase-menu-target:is(:hover, :focus-visible, [data-state="open"]) { border-color: var(--primary); background: var(--selection); }
+.showcase-menu-target svg { flex: none; color: var(--primary); }
+.showcase-menu-target small { display: block; margin-top: var(--space-1); color: var(--muted-foreground); }
+.showcase-menu-row + [role="status"] { font-size: var(--font-size-sm); color: var(--muted-foreground); }
+.showcase-splitter { height: 140px; }
+.showcase-splitter .ju-split-pane { display: grid; place-items: center; }
+.showcase-scroll-example .ju-scroll-content { width: max-content; }
+.showcase-scroll-example .ju-scroll-content > div { display: flex; }
+.showcase-scroll-example .ju-scroll-content > div:nth-child(even) { background: var(--surface); }
+.showcase-scroll-example span:not(.ju-scroll-thumb) { width: 148px; padding: 10px 16px; }
+
+.showcase-focus-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+
+.showcase-list-demo { display: grid; gap: 12px; min-width: 0; }
+.showcase-list-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.showcase-list-controls > .ju-field { flex: 1 1 170px; max-width: 250px; }
+.showcase-list-status { color: var(--muted-foreground); }
+.showcase-list-status[data-tone="success"] { color: var(--success); }
+.showcase-list-status[data-tone="danger"] { color: var(--destructive); }
+.showcase-list-status[data-tone="warning"] { color: var(--warning); }
+
+.dialog-copy {
+    margin: 0;
+}
+.showcase-dialog-fields { display: grid; gap: var(--space-3); }
+
+.overflow-demo-width { width: 180px; max-width: 100%; }
+
+@media (max-width: 850px) {
+    .showcase-body {
+        grid-template-columns: 160px minmax(0, 1fr);
+    }
+    .showcase-content {
+        padding-inline: 20px;
+    }
+}
+
+@media (max-width: 640px) {
+    .component-examples .showcase-example {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .showcase-example {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-2);
+    }
+    .showcase-body {
+        grid-template-columns: 140px minmax(0, 1fr);
+    }
+    .showcase-sidebar {
+        padding: 20px 6px;
+    }
+    .showcase-content {
+        padding-inline: var(--space-3);
+    }
+    .showcase-environment-controls {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (min-width: 641px) and (max-width: 960px) {
+    .showcase-environment-controls {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

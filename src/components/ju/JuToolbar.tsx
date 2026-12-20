@@ -1,3 +1,4 @@
+import "./JuToolbar.css";
 import type { HTMLAttributes, ReactNode } from "react";
 
 export function JuToolbar({

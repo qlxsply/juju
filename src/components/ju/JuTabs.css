@@ -1,0 +1,25 @@
+.ju-tabs-list {
+    display: flex;
+    gap: 2px;
+    border-bottom: 1px solid var(--border);
+}
+.ju-tab-trigger {
+    height: var(--control-height);
+    line-height: var(--line-height-control);
+    padding: 0 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--muted-foreground);
+    cursor: pointer;
+}
+.ju-tab-trigger[data-state="active"] {
+    border-bottom-color: var(--primary);
+    color: var(--primary);
+}
+.ju-tab-content {
+    padding: 12px 2px;
+}
+.ju-tab-content p {
+    margin: 0;
+}

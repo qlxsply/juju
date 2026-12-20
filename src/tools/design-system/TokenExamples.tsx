@@ -1,3 +1,4 @@
+import "./tokens.css";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Plus } from "lucide-react";
 import { colorTokenDetails, designTokens, layoutTokenDetails, type TokenCategory } from "../../design-system/tokens";

@@ -1,0 +1,23 @@
+.ju-icon-button {
+    display: inline-grid;
+    width: var(--icon-button-size);
+    height: var(--icon-button-size);
+    place-items: center;
+    border: var(--border-width) var(--border-style) transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--foreground);
+    cursor: pointer;
+}
+.ju-icon-button-compact {
+    width: var(--icon-button-size-sm);
+    height: var(--icon-button-size-sm);
+}
+
+.ju-icon-button:hover:not(:disabled) {
+    background: var(--surface-hover);
+}
+
+.ju-icon-button-destructive {
+    color: var(--destructive);
+}

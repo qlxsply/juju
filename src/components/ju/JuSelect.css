@@ -1,0 +1,59 @@
+.ju-select-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+}
+
+.ju-select-chevron {
+    display: block;
+    width: 15px;
+    height: 15px;
+    flex: none;
+    color: var(--muted-foreground);
+    transition: transform 140ms ease;
+}
+
+.ju-select-trigger[data-state="open"] .ju-select-chevron {
+    transform: rotate(180deg);
+}
+.ju-select-trigger[data-state="open"]:not([aria-invalid="true"]) { border-color: var(--primary); }
+.ju-select-placeholder { color: var(--muted-foreground); }
+
+.ju-select-content {
+    /* Select menus are portalled to the body, including those opened inside a dialog. */
+    z-index: 22;
+    width: var(--radix-popover-trigger-width);
+    max-height: min(240px, var(--radix-popover-content-available-height));
+    display: flex;
+    flex-direction: column;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--background);
+    box-shadow: var(--shadow-menu);
+}
+
+.ju-select-group-label { padding: 6px 8px; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+
+.ju-select-item {
+    display: flex;
+    min-height: 30px;
+    align-items: center;
+    padding: 0 8px;
+    border-radius: 3px;
+    outline: none;
+    cursor: pointer;
+}
+
+.ju-select-item[data-highlighted] {
+    background: var(--selection);
+    color: var(--primary);
+}
+.ju-select-item[aria-selected="true"]:not([data-highlighted]) { font-weight: var(--font-weight-semibold); }
+
+.ju-select-item[data-disabled] {
+    color: var(--disabled-foreground);
+    cursor: not-allowed;
+}

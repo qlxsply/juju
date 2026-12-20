@@ -1,0 +1,293 @@
+.settings-window {
+    display: flex;
+    height: 100%;
+}
+
+.settings-sidebar {
+    width: 216px;
+    flex: none;
+    border-right: var(--border-width) var(--border-style) var(--border);
+    background: var(--surface);
+}
+.settings-sidebar > .ju-scroll-viewport > .ju-scroll-content { padding: 12px; }
+
+.settings-sidebar .ju-button-navHead {
+    color: var(--muted-foreground);
+}
+
+.settings-sidebar .nav-chevron {
+    margin-left: auto;
+}
+
+.settings-content-main {
+    min-width: 0;
+    flex: 1;
+    background: var(--background);
+}
+
+.settings-content-main > .ju-scroll-viewport > .ju-scroll-content { padding: 40px 48px 28px 40px; }
+
+.settings-section {
+    margin-bottom: var(--settings-section-gap);
+}
+
+.settings-section-title {
+    margin: 0 0 var(--settings-section-heading-gap);
+    color: var(--foreground);
+    font-size: 12px;
+    font-weight: 650;
+    line-height: var(--line-height-label);
+}
+
+.settings-group {
+    display: block;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+    border: var(--border-width) var(--border-style) var(--border);
+    border-radius: var(--radius-control);
+}
+
+.settings-window .setting-row {
+    display: flex;
+    height: var(--settings-row-height);
+    min-height: var(--settings-row-height);
+    align-items: center;
+    gap: var(--settings-row-gap);
+    padding: 0 var(--settings-row-padding-inline);
+    box-shadow: inset 0 -1px var(--settings-row-separator);
+}
+
+.settings-window .setting-row--toggle {
+    height: var(--settings-row-height-toggle);
+    min-height: var(--settings-row-height-toggle);
+}
+
+.settings-window .setting-row--numeric,
+.settings-window .setting-row--time,
+.settings-window .setting-row--select {
+    height: var(--settings-row-height-input);
+    min-height: var(--settings-row-height-input);
+}
+
+.settings-window .setting-row--shortcut {
+    height: var(--settings-row-height-shortcut);
+    min-height: var(--settings-row-height-shortcut);
+}
+
+.settings-window .setting-row--info {
+    height: var(--settings-row-height-info);
+    min-height: var(--settings-row-height-info);
+}
+
+.settings-window .setting-row--path {
+    height: var(--settings-row-height-path);
+    min-height: var(--settings-row-height-path);
+    gap: 12px;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.settings-window .setting-row:last-child {
+    box-shadow: none;
+}
+
+.settings-window .setting-label {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: center;
+    color: var(--foreground);
+    font-weight: 600;
+    line-height: var(--settings-label-line-height);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+}
+
+.settings-window .setting-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.settings-window .setting-description {
+    margin-top: 5px;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 400;
+}
+
+.settings-window .setting-control {
+    display: flex;
+    height: 100%;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+}
+
+.settings-window .ju-field {
+    gap: 0;
+}
+
+.settings-window .ju-field-label.sr-only {
+    position: absolute;
+}
+
+.settings-window .ju-input,
+.settings-window .ju-select-trigger {
+    height: var(--settings-control-height);
+    min-width: 100px;
+    border-radius: var(--radius-control);
+    background: var(--ju-field-background, var(--background));
+}
+
+.settings-window .ju-input[type="number"] {
+    width: 100px;
+}
+
+.settings-window .ju-choice-row {
+    min-height: 0;
+}
+
+.settings-window .shortcut-value {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.settings-window .shortcut-value kbd {
+    padding: 4px 7px;
+    border-radius: 3px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-family: inherit;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.settings-window .path-value {
+    min-width: 0;
+    max-width: none;
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+}
+
+.settings-window .setting-row .path-label {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    text-align: left;
+}
+
+.settings-window .path-name {
+    flex: none;
+    margin: 0;
+    color: var(--foreground);
+    font-weight: 600;
+    text-align: left;
+}
+
+.settings-window .ju-error { margin: 8px 0; }
+
+.settings-window .nav-head-inner {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.settings-window .app-nav-group,
+.settings-window .tools-nav-group {
+    margin-bottom: 10px;
+}
+
+.settings-window .settings-subnav {
+    display: grid;
+}
+
+.settings-sidebar .ju-button-navigation,
+.settings-sidebar .ju-button-navigationActive,
+.settings-sidebar .ju-button-navHead {
+    box-sizing: border-box;
+    flex: 0 0 36px;
+    height: 36px;
+    min-height: 36px;
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: var(--line-height-control);
+}
+
+.settings-sidebar .ju-button-subnav,
+.settings-sidebar .ju-button-subnavActive {
+    box-sizing: border-box;
+    flex: 0 0 32px;
+    height: 32px;
+    min-height: 32px;
+    padding-left: 28px;
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: var(--line-height-label);
+}
+
+.settings-sidebar .settings-subnav-app .ju-button-navigation,
+.settings-sidebar .settings-subnav-app .ju-button-navigationActive {
+    padding-left: 28px;
+}
+
+.settings-sidebar .settings-subnav-app svg,
+.settings-sidebar .settings-subnav-tools svg {
+    width: var(--icon-size);
+    height: var(--icon-size);
+    flex: 0 0 var(--icon-size);
+}
+
+.settings-sidebar .ju-button-navigationActive,
+.settings-sidebar .ju-button-subnavActive {
+    font-weight: 400;
+}
+
+.settings-window .settings-subnav.hidden {
+    display: none;
+}
+
+:root[data-theme="dark"] .settings-window .setting-row,
+:root[data-theme="dark"] .settings-window .ju-input,
+:root[data-theme="dark"] .settings-window .ju-select-trigger {
+    background: var(--ju-field-background, var(--background));
+    color: var(--foreground);
+}
+
+:root[data-theme="dark"] .settings-sidebar {
+    background: var(--surface);
+}
+
+@media (max-width: 650px) {
+    .settings-sidebar {
+        width: 165px;
+    }
+    .settings-sidebar > .ju-scroll-viewport > .ju-scroll-content {
+        padding: 12px 7px;
+    }
+    .settings-content-main > .ju-scroll-viewport > .ju-scroll-content {
+        padding: 24px 15px;
+    }
+    .settings-window .setting-row {
+        padding: 11px;
+    }
+}

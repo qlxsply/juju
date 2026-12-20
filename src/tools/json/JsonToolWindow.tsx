@@ -1,3 +1,4 @@
+import "./editor.css";
 import { isDesktop, onAppEvent, onWindowEvent, focusToolWindow, openSettingsWindow } from "../../sdk/windows/host";
 import { writeClipboardText } from "../../sdk/system/clipboard";
 import { operation } from "../../sdk/diagnostics";
@@ -7,13 +8,12 @@ import {
     ChevronsDown,
     ChevronsUp,
     Copy,
-    CopyCheck,
-    Download,
-    FilePlus2,
+    Layers,
+    Quote,
+    Plus,
     FileText,
     FolderInput,
     Pencil,
-    ListTree,
     RefreshCw,
     Search,
     Settings2,
@@ -28,7 +28,7 @@ import "monaco-editor/editor/contrib/suggest/browser/suggestController.js";
 import "monaco-editor/language/json/monaco.contribution.js";
 import "./monaco";
 import { WindowActions } from "../../components/shell/WindowFrame";
-import { JuButton, JuIconButton, JuScrollArea, JuTooltip } from "../../components/ju";
+import { JuButton, JuIconButton, JuScrollArea, JuSplitButton, JuTooltip } from "../../components/ju";
 import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
 import { matchesShortcut, shortcutIsEnabled } from "../../sdk/config/shortcuts";
 import { useThemeStore } from "../../design-system/theme-store";
@@ -36,7 +36,8 @@ import { registerOperation, useOperation } from "../../sdk/operation";
 import { InputPrimitive } from "../../components/ui/input";
 import type { ImportedText } from "../../sdk/ui";
 import type { JsonDocument, JsonDocumentSnapshot } from "./documents";
-import { defaults, jsonShortcutConflicts, refreshShortcut, type JsonCommand } from "./preferences";
+import { commandsFor, defaults, jsonShortcutConflicts, refreshShortcut, shortcutLabels, type JsonCommand } from "./preferences";
+import { useJsonEditor } from "./json-editor";
 import { blockEditorShortcut, monacoShortcuts } from "./editor-shortcuts";
 import {
     chooseJsonImportFiles,
@@ -51,7 +52,9 @@ loader.config({ monaco });
 
 type Status = "已保存" | "有未保存更改" | "正在保存…" | "保存失败" | "外部修改冲突" | "已复制文件";
 
-const editorCommands = ["New", "Save", "Format", "CopyText", "CopyMinified", "CopyFile", "FoldAll", "UnfoldAll", "UnfoldLevel", "EnterDiff"] as const;
+const editorCommands = commandsFor("editor");
+const listCommands = commandsFor("list");
+const compareCommands = commandsFor("compare");
 
 export function JsonToolWindow() {
     const theme = useThemeStore(state => state.mode);
@@ -70,13 +73,13 @@ export function JsonToolWindow() {
     const [compareA, setCompareA] = useState<string | null>(null);
     const [compareB, setCompareB] = useState<string | null>(null);
     const [diff, setDiff] = useState<[string, string] | null>(null);
-    const [validJson, setValidJson] = useState(true);
+    const [structural, setStructural] = useState(false);
+    const { editorRef, attach, convert, compare, diagnosis, notice } = useJsonEditor(indentSize, compareMode);
     const [draggedId, setDraggedId] = useState<string | null>(null);
     const [dropTarget, setDropTarget] = useState<{ id: string; after: boolean } | null>(null);
     const [cursor, setCursor] = useState({ line: 1, column: 1 });
     const [selectionCount, setSelectionCount] = useState({ characters: 0, lineBreaks: 0 });
     const saveTimer = useRef<number | undefined>(undefined);
-    const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
     const saving = useRef<Promise<boolean> | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
     const renameSession = useRef(0);
@@ -144,7 +147,6 @@ export function JsonToolWindow() {
         setCurrent(snapshot);
         setContent(snapshot.content);
         setStatus("已保存");
-        validateJson(snapshot.content, setValidJson);
     }, []);
 
     useEffect(() => {
@@ -257,7 +259,6 @@ export function JsonToolWindow() {
             const saved = currentRef.current.content;
             contentRef.current = saved;
             setContent(saved);
-            validateJson(saved, setValidJson);
             setStatus("已保存");
             setError("");
         }
@@ -276,7 +277,6 @@ export function JsonToolWindow() {
                 contentRef.current = snapshot.content;
                 setCurrent(snapshot);
                 setContent(snapshot.content);
-                validateJson(snapshot.content, setValidJson);
                 setStatus("已保存");
                 setError("");
             }).catch(() => undefined);
@@ -328,7 +328,6 @@ export function JsonToolWindow() {
         contentRef.current = snapshot.content;
         setContent(snapshot.content);
         setStatus("已保存");
-        validateJson(snapshot.content);
         setError("");
     };
 
@@ -421,19 +420,6 @@ export function JsonToolWindow() {
         if (lines.length) editor.trigger("juju", "editor.unfold", { levels: 1, selectionLines: lines });
     };
 
-    const format = () => {
-        try {
-            const formatted = JSON.stringify(JSON.parse(contentRef.current), null, indentSize);
-            setContent(formatted);
-            contentRef.current = formatted;
-            setStatus("有未保存更改");
-            setValidJson(true);
-            setError("");
-        } catch (reason) {
-            setError(`JSON 格式错误：${String(reason)}`);
-        }
-    };
-
     const exitComparison = () => {
         compareRequest.current++;
         setDiff(null);
@@ -449,12 +435,11 @@ export function JsonToolWindow() {
         listRef.current?.focus();
     } });
 
-    const runCommand = (command: string) => {
-        if (compareMode && command !== "EnterDiff") return;
+    const runCommand = (command: JsonCommand) => {
+        if (compareMode && !compareCommands.includes(command)) return;
         switch (command) {
             case "New": void create(); break;
             case "Save": void save(); break;
-            case "Format": format(); break;
             case "CopyText": {
                 const editor = editorRef.current;
                 const model = editor?.getModel();
@@ -465,28 +450,29 @@ export function JsonToolWindow() {
                 void copy(selected);
                 break;
             }
-            case "CopyMinified": void copyMinified(); break;
             case "CopyFile": void downloadCurrent(); break;
             case "FoldAll": unfoldDepth.current = 0; void editorRef.current?.getAction("editor.foldAll")?.run(); break;
             case "UnfoldAll": void editorRef.current?.getAction("editor.unfoldAll")?.run(); break;
             case "UnfoldLevel": unfoldNextLevel(); break;
-            case "EnterDiff":
-                if (compareMode) void startCompare();
-                else { setCompareMode(true); setDiff(null); }
+            case "StructureDiff":
+            case "EnterDiff": {
+                const structure = command === "StructureDiff";
+                setStructural(structure);
+                setDiff(null);
+                if (compareMode) void startCompare(structure);
+                else setCompareMode(true);
                 break;
+            }
             case "Rename": beginRename(); break;
             case "Delete": void remove(); break;
-            default: break;
+            default: void convert(command, ["CopyKey", "CopyValue", "CopyPath"].includes(command));
         }
     };
 
     useEffect(() => () => { dragCleanup.current?.(); }, []);
 
     const onEditorMount = (editor: monaco.editor.IStandaloneCodeEditor, api: typeof monaco) => {
-        editorRef.current = editor;
-        editor.onDidDispose(() => {
-            if (editorRef.current === editor) editorRef.current = null;
-        });
+        attach(editor);
         editor.onDidChangeCursorPosition(({ position }) => setCursor({
             line: position.lineNumber,
             column: position.column,
@@ -524,7 +510,7 @@ export function JsonToolWindow() {
             return;
         }
         if (compareMode) return;
-        for (const command of ["New", "Save", "Format", "CopyMinified", "CopyFile", "FoldAll", "UnfoldAll", "UnfoldLevel", "EnterDiff", "Rename", "Delete"]) {
+        for (const command of listCommands) {
             if (matchesShortcut(shortcutLabel(command), event.nativeEvent)) {
                 event.preventDefault();
                 runCommand(command);
@@ -540,17 +526,6 @@ export function JsonToolWindow() {
         } catch (reason) {
             setError(`无法写入剪贴板：${String(reason)}`);
         }
-    };
-
-    const copyMinified = async () => {
-        const source = contentRef.current;
-        try {
-            JSON.parse(source);
-        } catch (reason) {
-            setError(`JSON 格式错误，无法压缩复制：${String(reason)}`);
-            return;
-        }
-        await copy(minifyJson(source));
     };
 
     const downloadCurrent = async () => {
@@ -576,14 +551,16 @@ export function JsonToolWindow() {
         URL.revokeObjectURL(url);
     };
 
-    const startCompare = async () => {
+    const startCompare = async (structure = structural) => {
         if (!compareA || !compareB || compareA === compareB) return;
         const request = ++compareRequest.current;
         try {
             if (current && status !== "已保存" && !(await save())) return;
             const [left, right] = await Promise.all([library.open(compareA), library.open(compareB)]);
             if (request !== compareRequest.current) return;
-            setDiff([projectJsonForDiff(left.content), projectJsonForDiff(right.content)]);
+            const pair: [string, string] | undefined = structure ? await compare(left.content, right.content) : [left.content, right.content];
+            if (request !== compareRequest.current || !pair) return;
+            setDiff(pair);
             setError("");
         } catch (reason) {
             if (request === compareRequest.current) setError(`加载对比文档失败：${String(reason)}`);
@@ -630,7 +607,6 @@ export function JsonToolWindow() {
             contentRef.current = snapshot.content;
             setCurrent(snapshot);
             setContent(snapshot.content);
-            validateJson(snapshot.content, setValidJson);
             setStatus("已保存");
             setError(copyFirst ? "当前编辑文本已复制，已重新加载磁盘版本。" : "");
         } catch (error) {
@@ -722,7 +698,6 @@ export function JsonToolWindow() {
             setContent(next.content);
             setStatus("已保存");
             setError("");
-            validateJson(next.content, setValidJson);
         } catch (reason) {
             setError(`刷新文件列表失败：${String(reason)}`);
         }
@@ -739,14 +714,15 @@ export function JsonToolWindow() {
                 if (!compareMode && shortcutIsEnabled(conflicts, refreshShortcut.id)) void refreshList();
             } else {
                 if (compareMode) {
-                    if (matchesShortcut(shortcutLabel("EnterDiff"), event)) {
+                    const compareCommand = compareCommands.find(id => matchesShortcut(shortcutLabel(id), event));
+                    if (compareCommand) {
                         event.preventDefault();
                         event.stopPropagation();
-                        runCommand("EnterDiff");
+                        runCommand(compareCommand);
                         return;
                     }
                     if (!(target instanceof Element) || !target.closest("input, textarea:not(.inputarea), select")) {
-                        for (const command of ["New", "Save", "Format", "CopyText", "CopyMinified", "CopyFile", "FoldAll", "UnfoldAll", "UnfoldLevel", "Rename", "Delete"]) {
+                        for (const command of Object.keys(shortcutMap)) {
                             if (!matchesShortcut(shortcutMap[command as JsonCommand], event)) continue;
                             event.preventDefault();
                             event.stopPropagation();
@@ -756,7 +732,7 @@ export function JsonToolWindow() {
                     return;
                 }
                 if (!(target instanceof Element) || target.closest(".monaco-editor, .json-document-list, input, textarea, select")) return;
-                for (const command of ["New", "Save", "Format", "CopyMinified", "CopyFile", "FoldAll", "UnfoldAll", "UnfoldLevel", "EnterDiff", "Rename", "Delete"]) {
+                for (const command of listCommands) {
                     if (!matchesShortcut(shortcutLabel(command), event)) continue;
                     event.preventDefault();
                     runCommand(command);
@@ -781,6 +757,9 @@ export function JsonToolWindow() {
     };
 
     const activeRenameSession = renameSession.current;
+    const action = (command: JsonCommand, separator = false) => ({
+        label: shortcutLabels[command], shortcut: shortcutLabel(command, compareMode ? "compare" : "editor"), separator, onClick: () => runCommand(command),
+    });
     return (
         <div className="json-tool-window" onDragOver={(event) => { event.preventDefault(); if (compareMode) event.dataTransfer.dropEffect = "none"; }} onDrop={(event) => void handleDrop(event)}>
             <WindowActions>
@@ -793,27 +772,42 @@ export function JsonToolWindow() {
                         event.currentTarget.value = "";
                     }} />
                     {compareMode ? <>
+                        <JuSplitButton size="compact" label={structural ? "结构对比" : "文本对比"} icon={<Columns2 size={16} />}
+                            primary={action(structural ? "StructureDiff" : "EnterDiff")}
+                            alternatives={[action(structural ? "EnterDiff" : "StructureDiff")]} />
                         <JuButton disabled={!compareA || !compareB} onClick={() => void startCompare()}>开始对比</JuButton>
                         <JuButton variant="outline" disabled={!compareA || !compareB} onClick={() => { compareRequest.current++; setCompareA(compareB); setCompareB(compareA); setDiff((previous) => previous ? [previous[1], previous[0]] : null); }}>交换 AB</JuButton>
                         <JuButton variant="outline" disabled={!compareA && !compareB} onClick={() => { compareRequest.current++; setCompareA(null); setCompareB(null); setDiff(null); }}>重新选择</JuButton>
                         <JuButton variant="outline" onClick={exitComparison}>退出对比</JuButton>
                     </> : <>
-                    {tooltip(<JuButton variant="outline" onClick={format}><WandSparkles size={15} /> 格式化</JuButton>, "格式化", "Format", "bottom")}
-                    {tooltip(<JuButton variant="outline" disabled={!!diff} onClick={() => runCommand("FoldAll")}><ChevronsUp size={15} /> 折叠</JuButton>, "折叠", "FoldAll", "bottom")}
-                    {tooltip(<JuButton variant="outline" disabled={!!diff} onClick={() => runCommand("UnfoldAll")}><ChevronsDown size={15} /> 展开</JuButton>, "展开", "UnfoldAll", "bottom")}
-                    {tooltip(<JuButton variant="outline" disabled={!!diff} onClick={() => runCommand("UnfoldLevel")}><ListTree size={15} /> 逐层展开</JuButton>, "逐层展开", "UnfoldLevel", "bottom")}
-                    {tooltip(<JuButton variant="outline" onClick={() => void copy(content)}><Copy size={15} /> 复制</JuButton>, "复制", "CopyText", "bottom")}
-                    {tooltip(<JuButton variant="outline" onClick={() => void copyMinified()}><CopyCheck size={15} /> 压缩复制</JuButton>, "压缩复制", "CopyMinified", "bottom")}
-                    {tooltip(<JuButton variant="outline" onClick={() => void downloadCurrent()}><Download size={15} /> 复制文件</JuButton>, "复制文件", "CopyFile", "bottom")}
-                    {tooltip(<JuButton variant="outline" onClick={() => { setCompareMode(true); setDiff(null); }}><Columns2 size={15} /> 文本对比</JuButton>, "文本对比", "EnterDiff", "bottom")}
-                    <JuButton variant="outline" onClick={() => void openSettingsWindow("json")}><Settings2 size={15} /> 设置</JuButton>
-                    <JuTooltip content={refreshShortcut.value} side="bottom"><JuButton variant="outline" onClick={() => void refreshList()}><RefreshCw size={15} /> 刷新</JuButton></JuTooltip>
+                        <JuSplitButton size="compact" label="格式化" icon={<WandSparkles size={16} />} primary={action("Format")}
+                            alternatives={[action("Minify"), action("SortAsc", true), action("SortDesc")]} />
+                        <JuSplitButton size="compact" label="解析嵌套" icon={<Layers size={16} />} primary={action("DecodeAll")}
+                            alternatives={[action("DecodeOnce")]} />
+                        <JuSplitButton size="compact" label="序列化" icon={<Quote size={16} />} primary={action("Serialize")}
+                            alternatives={[action("Deserialize")]} />
+                        <span className="json-tool-divider" />
+                        {tooltip(<JuButton variant="outline" onClick={() => runCommand("FoldAll")}><ChevronsUp size={16} /> 折叠</JuButton>, "折叠", "FoldAll", "bottom")}
+                        <JuSplitButton size="compact" label="展开" icon={<ChevronsDown size={16} />} primary={action("UnfoldAll")}
+                            alternatives={[action("UnfoldLevel")]} />
+                        <span className="json-tool-divider" />
+                        <JuSplitButton size="compact" label="复制" icon={<Copy size={16} />} primary={action("CopyText")}
+                            alternatives={[action("CopyMinified"), action("CopySerialized"), action("CopyFile", true)]} />
+                        <JuSplitButton size="compact" label="文本对比" icon={<Columns2 size={16} />} primary={action("EnterDiff")}
+                            alternatives={[action("StructureDiff")]} />
+                        <JuTooltip content="设置" side="bottom"><JuIconButton label="设置" size="compact" onClick={() => void openSettingsWindow("json")}><Settings2 size={16} /></JuIconButton></JuTooltip>
                     </>}
                 </div>
             </WindowActions>
             <div className="json-tool-body">
                 <aside className="json-document-sidebar">
-                    <div className="json-file-heading"><div className="json-file-heading-title"><strong>文件列表</strong>{compareMode && <span className="json-compare-mode-label">对比模式</span>}</div><span>{documents.length} 个</span></div>
+                    <div className="json-file-heading">
+                        <div className="json-file-heading-title"><strong>文件列表</strong><span>{documents.length} 个</span></div>
+                        {compareMode ? <span className="json-compare-mode-label">对比模式</span> : <div className="json-heading-actions">
+                            <JuTooltip content={`刷新 · ${refreshShortcut.value}`} side="bottom"><JuIconButton label="刷新" size="compact" onClick={() => void refreshList()}><RefreshCw size={16} /></JuIconButton></JuTooltip>
+                            {tooltip(<JuIconButton label="新建文档" size="compact" onClick={() => void create()}><Plus size={16} /></JuIconButton>, "新建文档", "New")}
+                        </div>}
+                    </div>
                     <label className="json-filter"><Search size={15} /><InputPrimitive aria-label="搜索文件" value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="搜索文件" /></label>
                     <JuScrollArea className="json-documents-scroll" tabIndex={-1}>
                     <div ref={listRef} className="json-document-list" tabIndex={-1} onKeyDown={onDocumentListKeyDown} onClickCapture={(event) => { if (suppressDragClick.current) { event.preventDefault(); event.stopPropagation(); suppressDragClick.current = false; } }}>
@@ -838,7 +832,6 @@ export function JsonToolWindow() {
                     </div>
                     </JuScrollArea>
                     <div className="json-sidebar-actions">
-                        {tooltip(<JuIconButton label="新建文档" disabled={compareMode} onClick={() => void create()}><FilePlus2 size={15} /></JuIconButton>, "新建文档", "New")}
                         {tooltip(<JuIconButton label="导入文件" disabled={compareMode} onClick={() => void importNativeFiles()}><FolderInput size={15} /></JuIconButton>, "导入文件")}
                         {tooltip(<JuIconButton label="重命名文档" disabled={compareMode || !current} onClick={() => beginRename()}><Pencil size={15} /></JuIconButton>, "重命名文档", "Rename")}
                         {tooltip(<JuIconButton label="删除文档" disabled={compareMode || !current} onClick={() => void remove()}><Trash2 size={15} /></JuIconButton>, "删除文档", "Delete")}
@@ -870,11 +863,25 @@ export function JsonToolWindow() {
                         <div className="json-diff-view">
                             <DiffEditor
                                 height="100%"
+                                keepCurrentOriginalModel
+                                keepCurrentModifiedModel
+                                onMount={editor => {
+                                    // Release both models after the diff widget has detached its listeners.
+                                    const pair = editor.getModel();
+                                    editor.onDidDispose(() => queueMicrotask(() => {
+                                        pair?.original.dispose();
+                                        pair?.modified.dispose();
+                                    }));
+                                }}
                                 original={diff[0]}
                                 modified={diff[1]}
                                 language="json"
                                 theme={theme === "dark" ? "vs-dark" : "vs"}
-                                options={{ readOnly: true, automaticLayout: true, renderSideBySide: true, minimap: { enabled: false } }}
+                                options={{
+                                    readOnly: true, ignoreTrimWhitespace: false, automaticLayout: true,
+                                    renderSideBySide: true, renderGutterMenu: false, renderMarginRevertIcon: false,
+                                    minimap: { enabled: false },
+                                }}
                             />
                         </div>
                     ) : (
@@ -884,8 +891,9 @@ export function JsonToolWindow() {
                         </div>
                     ))}
                     <div className="json-editor-session" hidden={compareMode}>
-                            <div className="json-editor-heading"><strong>{current?.document.fileName ?? "正在加载…"}</strong><span>{validJson ? "JSON 有效" : "JSON 格式无效"}</span></div>
+                            <div className="json-editor-heading"><strong>{current?.document.fileName ?? "正在加载…"}</strong><span>{diagnosis}</span></div>
                             <Editor
+                                key={current?.document.id}
                                 height="100%"
                                 language="json"
                                 theme={theme === "dark" ? "vs-dark" : "vs"}
@@ -896,7 +904,6 @@ export function JsonToolWindow() {
                                     setContent(nextContent);
                                     contentRef.current = nextContent;
                                     setStatus("有未保存更改");
-                                    validateJson(nextContent, setValidJson);
                                 }}
                                 options={{
                                     automaticLayout: true,
@@ -915,48 +922,17 @@ export function JsonToolWindow() {
                 </main>
             </div>
             <footer className="json-status-bar">
-                {compareMode ? <span>对比模式</span> : <>
+                {compareMode ? <>
+                    <span>{structural ? "JSON 结构对比" : "文本对比"}</span>
+                    <span role="status">{notice || (diff && diff[0] === diff[1] ? "内容一致" : structural ? "忽略对象键顺序，保留数组顺序与值类型" : "")}</span>
+                </> : <>
                     <span>{status}</span>
-                    <span>JSON {validJson ? "有效" : "无效"}</span>
+                    <span>{diagnosis}</span>
+                    <span role="status">{notice}</span>
                     <span>Ln {cursor.line}, Col {cursor.column}{selectionCount.characters > 0 && `（${selectionCount.characters} 字符${selectionCount.lineBreaks > 0 ? `，${selectionCount.lineBreaks} 换行符` : ""}）`}</span>
                     <span>{current?.document.fileName ?? "—"}</span>
                 </>}
             </footer>
         </div>
     );
-}
-
-function validateJson(content: string, setValid: (value: boolean) => void = () => undefined) {
-    try {
-        JSON.parse(content);
-        setValid(true);
-    } catch {
-        setValid(false);
-    }
-}
-
-function minifyJson(source: string): string {
-    let output = "";
-    let inString = false;
-    let escaped = false;
-    for (const character of source) {
-        if (inString) {
-            output += character;
-            if (escaped) escaped = false;
-            else if (character === "\\") escaped = true;
-            else if (character === '"') inString = false;
-        } else if (character === '"') {
-            inString = true;
-            output += character;
-        } else if (!/\s/.test(character)) output += character;
-    }
-    return output;
-}
-
-function projectJsonForDiff(source: string): string {
-    try {
-        return JSON.stringify(JSON.parse(source), null, 2);
-    } catch {
-        return source;
-    }
 }

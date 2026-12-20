@@ -1,3 +1,5 @@
+import "./settings.css";
+import "./updates.css";
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
@@ -657,7 +659,7 @@ export function SettingsPage({
                     </JuScrollArea>
                     <JuScrollArea as="main" className="settings-content-main" key={page}>
                         {error && (
-                            <p className="settings-error" role="alert">
+                            <p className="ju-error" role="alert">
                                 {error}
                             </p>
                         )}

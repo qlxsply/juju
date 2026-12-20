@@ -1,0 +1,92 @@
+.launcher-stage {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background: var(--background);
+    overflow: hidden;
+}
+
+.window {
+    overflow: hidden;
+    border: var(--border-width) var(--border-style) var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--background);
+    box-shadow: none;
+}
+
+.main-window {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.main-window *,
+.main-window *::before,
+.main-window *::after {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.main-window .titlebar > .ju-icon-button { margin-inline: auto 14px; }
+
+.tool-list {
+    flex: 1;
+    min-height: 0;
+}
+.tool-list > .ju-scroll-viewport > .ju-scroll-content {
+    padding: 4px 16px 12px;
+}
+
+.tool-list.compact .ju-button-launcher {
+    height: 48px;
+}
+
+.launcher-tool-icon {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    place-items: center;
+}
+
+.launcher-tool-name {
+    flex: 1;
+    color: var(--foreground);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.main-window .key {
+    display: inline-flex;
+    min-width: 28px;
+    height: 28px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 7px;
+    border: var(--border-width) var(--border-style) var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--muted-foreground);
+    font-size: 11px;
+}
+
+:root[data-theme="dark"] .window {
+    background: var(--ju-field-background, var(--background));
+    color: var(--foreground);
+}
+
+@media (max-width: 650px) {
+    .launcher-stage {
+        padding: 10px;
+    }
+}

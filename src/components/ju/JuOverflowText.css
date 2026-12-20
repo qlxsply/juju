@@ -1,0 +1,54 @@
+.ju-overflow-text {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ju-overflow-text[role="button"] { cursor: pointer; }
+.ju-overflow-text:focus-visible {
+    outline: var(--focus-outline);
+    outline-offset: var(--focus-outline-offset);
+}
+.ju-overflow-popover {
+    z-index: var(--z-popover);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-2);
+    width: max-content;
+    max-width: min(400px, calc(100vw - 16px));
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--background);
+    color: var(--foreground);
+    box-shadow: 0 0 0 1px var(--border), 0 4px 16px rgb(15 23 42 / 12%);
+}
+.ju-overflow-arrow {
+    fill: var(--background);
+    stroke: var(--border);
+    stroke-linejoin: round;
+    overflow: visible;
+}
+.ju-overflow-popover .ju-icon-button {
+    color: var(--muted-foreground);
+}
+.ju-overflow-popover .ju-icon-button:hover {
+    color: var(--primary);
+    background: var(--primary-soft);
+}
+.ju-overflow-full-text {
+    max-height: min(240px, calc(var(--radix-popover-content-available-height) - 16px));
+    padding-block: calc((var(--icon-button-size-sm) - var(--line-height-control)) / 2);
+    line-height: var(--line-height-control);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    user-select: text;
+}
+.ju-overflow-error {
+    grid-column: 1 / -1;
+    color: var(--destructive);
+    font-size: var(--font-size-sm);
+}

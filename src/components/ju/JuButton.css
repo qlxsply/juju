@@ -1,0 +1,158 @@
+.ju-button {
+    display: inline-flex;
+    min-width: 72px;
+    line-height: var(--line-height-control);
+    height: var(--button-height);
+    align-items: center;
+    justify-content: center;
+    gap: var(--button-icon-gap);
+    padding: 0 var(--button-padding-inline);
+    border: var(--border-width) var(--border-style) transparent;
+    border-radius: var(--radius-control);
+    cursor: pointer;
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
+    transition:
+        background-color 100ms ease,
+        border-color 100ms ease;
+}
+
+.ju-button-primary {
+    background: var(--primary);
+    color: var(--primary-foreground);
+}
+
+.ju-button-primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+}
+
+.ju-button-secondary {
+    border-color: var(--border);
+    background: var(--surface);
+    color: var(--foreground);
+}
+
+.ju-button-secondary:hover:not(:disabled),
+.ju-button-outline:hover:not(:disabled) {
+    background: var(--surface-hover);
+}
+
+.ju-button-outline {
+    border-color: var(--border);
+    background: var(--background);
+    color: var(--foreground);
+}
+
+.ju-button-ghost {
+    background: transparent;
+    color: var(--foreground);
+}
+
+.ju-button-ghost:hover:not(:disabled) {
+    background: var(--surface-hover);
+}
+
+.ju-button-destructive {
+    background: var(--destructive);
+    color: var(--destructive-foreground);
+}
+
+.ju-button-launcher {
+    width: 100%;
+    height: 56px;
+    justify-content: flex-start;
+    padding: 0 9px;
+    border: 0;
+    background: transparent;
+    color: var(--foreground);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 400;
+    text-align: left;
+}
+
+.ju-button-launcher:hover:not(:disabled) {
+    background: var(--primary-soft);
+}
+
+.ju-button-navigation,
+.ju-button-navigationActive,
+.ju-button-navHead,
+.ju-button-subnav,
+.ju-button-subnavActive {
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    text-align: left;
+}
+
+.ju-button-navigation,
+.ju-button-navigationActive {
+    height: 40px;
+    padding: 0 12px;
+}
+.ju-button-navHead {
+    height: 40px;
+    padding: 0 12px;
+    color: var(--muted-foreground);
+    font-weight: 600;
+}
+.ju-button-subnav,
+.ju-button-subnavActive {
+    height: 40px;
+    padding-left: 28px;
+    font-size: 11px;
+}
+.ju-button-navigation:hover:not(:disabled),
+.ju-button-navHead:hover:not(:disabled),
+.ju-button-subnav:hover:not(:disabled) {
+    background: var(--surface-hover);
+}
+.ju-button-navigationActive,
+.ju-button-subnavActive {
+    position: relative;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 600;
+}
+.ju-button-navigationActive::before,
+.ju-button-subnavActive::before {
+    position: absolute;
+    top: 10px;
+    bottom: 10px;
+    left: 0;
+    width: 3px;
+    border-radius: 3px;
+    background: var(--primary);
+    content: "";
+}
+
+.ju-button-compact {
+    min-width: 60px;
+    line-height: var(--line-height-label);
+    height: var(--button-height-sm);
+    padding: 0 var(--space-2);
+    font-size: var(--font-size-sm);
+}
+
+.ju-button-large {
+    height: var(--button-height-lg);
+    font-size: var(--font-size-lg);
+}
+
+.ju-button:disabled {
+    background: var(--disabled-background);
+    color: var(--disabled-foreground);
+    cursor: not-allowed;
+}
+
+.ju-button-outline:disabled {
+    border-color: var(--border);
+}

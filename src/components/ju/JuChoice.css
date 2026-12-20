@@ -1,0 +1,106 @@
+.ju-choice-row {
+    display: flex;
+    min-height: var(--control-height-sm);
+    line-height: var(--line-height-control);
+    align-items: center;
+    gap: 8px;
+}
+
+.ju-choice-label {
+    color: var(--foreground);
+    cursor: pointer;
+}
+
+.ju-checkbox,
+.ju-radio {
+    display: grid;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--border);
+    background: var(--background);
+    color: var(--primary-foreground);
+    cursor: pointer;
+}
+
+.ju-checkbox {
+    border-radius: 3px;
+}
+.ju-checkbox[aria-invalid="true"],
+.ju-switch[aria-invalid="true"] {
+    border-color: var(--destructive);
+}
+.ju-radio {
+    border-radius: 50%;
+}
+.ju-checkbox[data-state="checked"],
+.ju-checkbox[data-state="indeterminate"],
+.ju-radio[data-state="checked"] {
+    border-color: var(--primary);
+    background: var(--primary);
+}
+.ju-checkbox:disabled,
+.ju-radio:disabled {
+    background: var(--disabled-background);
+    cursor: not-allowed;
+}
+.ju-checkbox-indicator {
+    font-size: 11px;
+    font-weight: 700;
+}
+.ju-radio-indicator {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.ju-switch {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    padding: 2px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--border);
+    cursor: pointer;
+}
+
+.ju-switch[data-state="checked"] {
+    background: var(--primary);
+}
+.ju-switch:disabled {
+    background: var(--disabled-background);
+    cursor: not-allowed;
+}
+.ju-switch-thumb {
+    display: block;
+    width: 16px;
+    height: 16px;
+    transform: translateX(0);
+    border-radius: 50%;
+    background: var(--background);
+    transition: transform 100ms ease;
+}
+.ju-switch-thumb[data-state="checked"] {
+    transform: translateX(16px);
+}
+
+.ju-radio-fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.ju-radio-fieldset legend {
+    margin-bottom: 6px;
+}
+.ju-radio-group {
+    display: grid;
+    gap: 3px;
+}
+
+.ju-checkbox[data-state="checked"] .ju-checkbox-minus,
+.ju-checkbox[data-state="indeterminate"] .ju-checkbox-check { display: none; }

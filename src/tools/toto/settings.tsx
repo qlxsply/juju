@@ -58,7 +58,7 @@ export default function TotoSettings({ reportError, globalShortcutConflict }: To
         ? `与 ${conflicts.get(id)?.map(conflict => entries.find(entry => entry.id === conflict.other)?.label).join("、")} 冲突，当前不生效。`
         : "";
     return <>
-        {error && <p className="settings-error" role="alert">刷新 ToTo 设置失败：{error}</p>}
+        {error && <p className="ju-error" role="alert">刷新 ToTo 设置失败：{error}</p>}
         <SettingsSection title="提醒设置">
             <SettingRow kind="numeric" label="默认提前提醒分钟">
                 <JuInput label="默认提前提醒分钟" labelHidden type="number" min={0} step={1}

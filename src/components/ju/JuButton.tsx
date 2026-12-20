@@ -1,3 +1,5 @@
+import "./JuLoading.css";
+import "./JuButton.css";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { ButtonPrimitive } from "../ui/button";
 

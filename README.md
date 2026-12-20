@@ -11,7 +11,7 @@ juju 是一个面向 Windows 的开源桌面工具箱。它提供一个可用键
 | 入口 | 用途 | 说明 |
 | --- | --- | --- |
 | [ToTo 日程提醒](docs/toto/README.md) | 记录事项、安排提醒和查看历史 | 支持快速新增、事项提醒、每日盘点与复盘 |
-| [JSON 格式化](docs/json/README.md) | 本地 JSON 文件管理、编辑、格式化和文本对比 | 支持自动保存、外部修改冲突提示、导入与复制 |
+| [JSON 格式化](docs/json/README.md) | 本地 JSON 编辑、嵌套解析、序列化、文本与结构对比 | 支持大整数保真、重复键检测、自动保存、导入与复制 |
 | [MySQL](docs/mysql-design.md) | 连接管理、结构备份与结构对比 | 支持预览、复制和导出 SQL |
 | 设计系统工作台 | 查看 juju 的界面组件 | 面向设计和开发参考 |
 
@@ -231,7 +231,7 @@ Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 
 | `src/tools/design-system/` | 设计令牌和公共组件的交互工作台 |
 | `src/components/shell/` | 设置、工具排序/开关、节假日设置 |
 | `src/components/ju/`、`src/components/ui/` | juju 公共组件与底层 UI 组件 |
-| `src/design-system/`、`src/styles.css` | 主题、设计令牌与样式 |
+| `src/design-system/`、`src/styles.css` | 设计令牌、明暗主题、基础样式和焦点规则 |
 | `src/services/tauri/`、`src/services/browser/` | 原生调用和浏览器模拟实现 |
 | `src/sdk/windows/` | 窗口事件、就绪通知和关闭检测 |
 | `src/sdk/database/`、`src/sdk/filesystem/` | MySQL 会话、元数据解码与分页、目录操作 |
@@ -251,6 +251,8 @@ Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 
 ### 定制与新增工具
 
 新增内置工具时，在 `src/tools/<工具 ID>/` 放置 `manifest.json`、`ui.tsx`、图标和可选的 `settings.tsx`、`background.ts`；[ToTo](src/tools/toto/manifest.json) 提供了完整示例。声明描述启动器入口、窗口规格、就绪条件和后台入口。使用已有 SDK 能力的工具由前端和 Rust 构建自动发现。
+
+工具样式放在各自的 `src/tools/<工具 ID>/`，由 `ui.tsx` 或对应视图引入。使用工具前缀限定选择器，覆盖公共组件时限定在当前工具的容器或专用类内。公共组件样式与组件放在同一目录，由组件显式引入；使用 `src/design-system/` 中的颜色、尺寸、行高和间距令牌。`src/styles.css` 仅汇总全局基础样式和第三方样式。
 
 `pnpm build` 和 Cargo 共用 `scripts/tool-manifest.mjs` 与 `scripts/build-builtin-tools.mjs` 校验清单、资源、窗口及配置引用。新增工具使用唯一 ID、单键和顺序值，顺序值取现有最大值之后。运行 `node scripts/build-builtin-tools.mjs --check` 可单独检查。
 

@@ -1,3 +1,4 @@
+import "./JuInput.css";
 import { useId, type InputHTMLAttributes } from "react";
 import { InputPrimitive } from "../ui/input";
 import { JuMessageIcon } from "./JuMessageIcon";

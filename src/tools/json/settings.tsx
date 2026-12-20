@@ -45,7 +45,7 @@ export default function JsonSettingsPanel({ reportError, globalShortcutConflict 
     );
 
     return <>
-        {error && <p className="settings-error" role="alert">刷新 JSON 设置失败：{error}</p>}
+        {error && <p className="ju-error" role="alert">刷新 JSON 设置失败：{error}</p>}
         <SettingsSection title="窗口与进程">
             <SettingRow kind="toggle" label="默认最大化打开">
                 <ToolSwitch label="默认最大化打开" checked={settings.openMaximized}
@@ -67,7 +67,9 @@ export default function JsonSettingsPanel({ reportError, globalShortcutConflict 
             {(["Save", "New", "CopyFile"] as const).map(editableShortcut)}
         </SettingsSection>
         <SettingsSection title="编辑器快捷键">
-            {(["Format", "FoldAll", "UnfoldAll", "UnfoldLevel", "CopyText", "CopyMinified"] as const).map(editableShortcut)}
+            {(["Format", "Minify", "SortAsc", "SortDesc", "DecodeAll", "DecodeOnce", "Serialize", "Deserialize",
+                "FoldAll", "UnfoldAll", "UnfoldLevel", "CopyText", "CopyMinified", "CopySerialized",
+                "CopyPath", "CopyKey", "CopyValue"] as const).map(editableShortcut)}
             {monacoShortcuts.map(({ id, label, value }) => fixedShortcut({ id, name: label, value }))}
         </SettingsSection>
         <SettingsSection title="文件列表快捷键">
@@ -76,6 +78,7 @@ export default function JsonSettingsPanel({ reportError, globalShortcutConflict 
         </SettingsSection>
         <SettingsSection title="对比快捷键">
             {editableShortcut("EnterDiff")}
+            {editableShortcut("StructureDiff")}
         </SettingsSection>
     </>;
 }

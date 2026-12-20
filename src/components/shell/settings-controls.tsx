@@ -123,7 +123,7 @@ export function PathRow({
                 )}
             </div>
         </div>
-        {error && <p className="settings-error" role="alert">{error}</p>}
+        {error && <p className="ju-error" role="alert">{error}</p>}
         </>
     );
 }

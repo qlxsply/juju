@@ -1,0 +1,51 @@
+.ju-field {
+    display: flex;
+    position: relative;
+    min-width: 0;
+    flex-direction: column;
+    gap: 6px;
+}
+.ju-field-heading {
+    display: flex;
+    align-items: flex-start;
+    min-width: 0;
+    max-width: 100%;
+    gap: var(--space-1);
+    line-height: max(var(--message-icon-size), var(--line-height-control));
+}
+
+.ju-field-heading .ju-field-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ju-field-heading:has(> .ju-field-label) { font-size: var(--font-size-md); }
+
+.ju-field-label {
+    color: var(--foreground);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
+}
+
+.ju-field-readonly-label {
+    align-self: center;
+    flex: none;
+    padding: 2px var(--space-1);
+    border-radius: var(--radius-sm);
+    background: var(--surface-hover);
+    color: var(--muted-foreground);
+    font-size: var(--font-size-xs);
+    line-height: 1;
+}
+
+.ju-field-message {
+    color: var(--muted-foreground);
+    font-size: var(--font-size-xs);
+}
+
+.ju-field-message.is-error {
+    color: var(--destructive);
+}
+
+.ju-field-label .ju-field-message { margin-left: 8px; font-weight: 400; }
+.ju-field-label .ju-field-message.is-info { visibility: hidden; }
+.ju-field:focus-within .ju-field-label .ju-field-message.is-info { visibility: visible; }
+.ju-field-message.is-warning { color: var(--warning); }
+.ju-field > .ju-field-message.is-info { display: none; }
+.ju-field:focus-within > .ju-field-message.is-info { display: inline; }

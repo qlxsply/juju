@@ -1,0 +1,11 @@
+.ju-pagination {
+    display: flex;
+    line-height: var(--line-height-label);
+    font-variant-numeric: tabular-nums;
+    min-height: 36px;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    color: var(--muted-foreground);
+    font-size: 11px;
+}

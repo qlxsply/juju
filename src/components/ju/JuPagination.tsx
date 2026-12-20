@@ -1,3 +1,4 @@
+import "./JuPagination.css";
 import { JuButton } from "./JuButton";
 
 export function JuPagination({

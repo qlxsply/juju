@@ -1,3 +1,4 @@
+import "./JuRevealText.css";
 import { useState } from "react";
 
 export function JuRevealText({ label, value }: { label: string; value: string }) {

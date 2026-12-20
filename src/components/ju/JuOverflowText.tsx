@@ -1,3 +1,4 @@
+import "./JuOverflowText.css";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { writeClipboardText } from "../../sdk/system/clipboard";

@@ -1,0 +1,84 @@
+.ju-dialog-overlay {
+    position: fixed;
+    z-index: 20;
+    inset: 0;
+    background: var(--overlay);
+    animation: ju-fade-in 120ms ease-out;
+}
+
+.ju-dialog-content {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100dvh - 32px);
+    overflow-wrap: anywhere;
+    position: fixed;
+    z-index: 21;
+    top: 50%;
+    left: 50%;
+    width: 440px;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--background);
+    box-shadow: var(--shadow-dialog);
+}
+
+/* Round the viewport and dialog halves separately, including odd window sizes. */
+@supports (transform: translateY(round(up, -50%, 1px))) {
+    .ju-dialog-content {
+        top: round(down, 50%, 1px);
+        left: round(down, 50%, 1px);
+        transform: translate(round(up, -50%, 1px), round(up, -50%, 1px));
+    }
+}
+
+.ju-dialog-heading {
+    flex: none;
+    padding: var(--space-5) var(--space-5) 0;
+}
+.ju-dialog-title-row {
+    display: flex;
+    align-items: flex-start;
+    min-width: 0;
+    max-width: 100%;
+    gap: var(--space-1);
+}
+.ju-dialog-title-row,
+.ju-dialog-title {
+    font-size: 15px;
+    /* Keep the scrollable content below the heading on whole CSS pixels. */
+    line-height: var(--line-height-title);
+}
+.ju-dialog-title {
+    font-weight: 600;
+}
+.ju-dialog-description {
+    margin: 0;
+    padding: var(--space-2) var(--space-5) 0;
+    color: var(--muted-foreground);
+    line-height: var(--line-height-control);
+}
+.ju-dialog-description:last-child { padding-bottom: 16px; }
+.ju-dialog-body {
+    padding: var(--space-4) var(--space-5);
+}
+.ju-dialog-footer {
+    display: flex;
+    align-items: center;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 0 var(--space-5) var(--space-5);
+}
+
+@keyframes ju-fade-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}

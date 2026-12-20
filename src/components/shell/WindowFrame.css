@@ -1,3 +1,52 @@
+.titlebar {
+    display: flex;
+    height: 48px;
+    flex: none;
+    align-items: center;
+    padding-inline-start: var(--space-4);
+    gap: var(--space-3);
+    box-shadow: inset 0 -1px var(--border);
+    line-height: var(--line-height-control);
+    background: var(--surface);
+}
+
+.draggable-titlebar {
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.draggable-titlebar:active:not(:has(button:active)) {
+    cursor: move;
+}
+
+.titlebar .brand {
+    display: flex;
+    flex: none;
+    white-space: nowrap;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--foreground);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.app-brand-icon {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    object-fit: contain;
+}
+
+.tool-loading {
+    display: grid;
+    width: 100%;
+    height: 100%;
+    place-items: center;
+    color: var(--muted-foreground);
+}
+
 .ju-tool-frame {
     display: grid;
     grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
@@ -9,7 +58,6 @@
 .ju-tool-content { min-width: 0; min-height: 0; overflow: hidden; }
 .ju-window-actions { display: flex; align-items: center; min-width: 0; flex: 1; }
 .titlebar > .ju-window-controls { margin-inline-start: auto; }
-.main-window .titlebar > .ju-icon-button { margin-inline: auto 14px; }
 .ju-window-edge { position: fixed; z-index: 10; }
 .ju-window-edge[data-edge^="North"] { top: 0; }
 .ju-window-edge[data-edge^="South"] { bottom: 0; }

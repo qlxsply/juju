@@ -1,3 +1,4 @@
+import "./JuInput.css";
 import { useId, type TextareaHTMLAttributes } from "react";
 import { JuMessageIcon } from "./JuMessageIcon";
 import { useDraftField } from "../../hooks/useDraftField";

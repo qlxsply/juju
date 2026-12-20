@@ -13,6 +13,8 @@ export const defaultShortcuts = {
     ...shortcutDefaults,
 };
 export type JsonCommand = keyof typeof defaultShortcuts;
+export const commandsFor = (context: string) => (Object.keys(defaultShortcuts) as JsonCommand[])
+    .filter(id => shortcutSource.contexts[id].includes(context));
 
 export interface JsonSettings {
     autosaveDelayMilliseconds: number;

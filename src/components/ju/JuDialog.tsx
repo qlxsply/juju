@@ -1,3 +1,4 @@
+import "./JuDialog.css";
 import { useRef, type ReactNode } from "react";
 import { JuScrollArea } from "./JuScrollArea";
 import {

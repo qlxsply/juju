@@ -1,3 +1,4 @@
+import "./JuChoice.css";
 import { useId } from "react";
 import { JuMessageIcon } from "./JuMessageIcon";
 import { validationMessages } from "./validation";

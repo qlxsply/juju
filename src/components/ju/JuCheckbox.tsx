@@ -1,3 +1,4 @@
+import "./JuChoice.css";
 import { useId } from "react";
 import { Check, Minus } from "lucide-react";
 import { JuMessageIcon } from "./JuMessageIcon";

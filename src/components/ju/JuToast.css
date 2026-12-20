@@ -1,0 +1,11 @@
+.ju-toast {
+    position: fixed;
+    z-index: 30;
+    right: 24px;
+    bottom: 24px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--background);
+    box-shadow: var(--shadow-popover);
+}

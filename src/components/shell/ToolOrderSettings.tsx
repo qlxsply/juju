@@ -1,3 +1,4 @@
+import "./ToolOrderSettings.css";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { GripVertical } from "lucide-react";
 import { orderedTools } from "../../tools/catalog";

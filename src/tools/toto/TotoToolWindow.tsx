@@ -342,7 +342,7 @@ export function TotoToolWindow() {
                     <JuButton size="compact" variant="outline" onClick={() => void openSettingsWindow("toto")}><Settings2 size={15} /> 设置</JuButton>
                 </div>
             </WindowActions>
-            {error && mode === null && <p className="settings-error toto-tool-error" role="alert">{error}</p>}
+            {error && mode === null && <p className="ju-error toto-tool-error" role="alert">{error}</p>}
             <main ref={mainRef} className="toto-main-grid">
                 <TotoTaskList items={items} selectedId={selectedId}
                     onSelect={(item) => setSelectedId(item.id)} onOpen={showDetails} />
@@ -405,14 +405,14 @@ export function TotoToolWindow() {
                                 value={totoWallTimeToPickerValue(reminderDate, reminderTime, timeContext.timeZone)}
                                 onValidationError={setReminderValidationError}
                                 onChange={(value) => { const next = totoPickerValueToWallTime(value, timeContext.timeZone); setReminderDate(next.date); setReminderTime(next.time); setReminderSyncError(""); }} />
-                            {useReminder && reminderSyncError && <p className="settings-error" role="alert"><JuText>{reminderSyncError}</JuText></p>}
+                            {useReminder && reminderSyncError && <p className="ju-error" role="alert"><JuText>{reminderSyncError}</JuText></p>}
                         </section>
                     </div>
                     <JuTextarea label="备注" value={notes} onChange={(event) => setNotes(event.currentTarget.value)} />
                 </div>}
                 {(mode === "complete" || mode === "cancel") && <div className="toto-end-form"><p><JuText>确认{mode === "complete" ? "完成" : "取消"}：{target?.content}</JuText></p><JuTextarea label={mode === "complete" ? "完成备注" : "取消备注"} value={notes} onChange={(event) => setNotes(event.currentTarget.value)} /></div>}
                 {mode === "detail" && target && <dl className="toto-item-detail">{[["事项内容", target.content], ["计划时间", target.planned_at ?? "—"], ["提醒时间", target.reminder_at ?? "—"], ["创建时间", target.created_at], ["提醒状态", target.reminder_status], ["响铃时间", target.reminded_at ?? "—"], ["备注", target.notes || "—"]].map(([label, value]) => <div key={label}><dt><JuText>{label}</JuText></dt><dd><JuText>{value}</JuText></dd></div>)}</dl>}
-                {error && mode !== "add" && <p className="settings-error" role="alert"><JuText>{error}</JuText></p>}
+                {error && mode !== "add" && <p className="ju-error" role="alert"><JuText>{error}</JuText></p>}
             </JuDialog>
         </div>
     );

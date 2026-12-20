@@ -1,3 +1,4 @@
+import "./JuTabs.css";
 import { useState, type ReactNode } from "react";
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "../ui/tabs";
 

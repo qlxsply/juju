@@ -1,3 +1,4 @@
+import "./daily-review.css";
 import { useEffect, useState } from "react";
 import { windowKey } from "../../sdk/windows/host";
 import { JuList, JuOverflowText, JuScrollArea } from "../../components/ju";

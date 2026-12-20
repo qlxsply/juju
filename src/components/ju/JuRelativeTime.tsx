@@ -1,3 +1,4 @@
+import "./JuRelativeTime.css";
 import { useState, useSyncExternalStore } from "react";
 import { formatRelativeDuration, type JuTimeLevel } from "./relative-time";
 

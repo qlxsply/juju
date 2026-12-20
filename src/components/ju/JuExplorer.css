@@ -27,6 +27,7 @@
 .ju-context-item[data-highlighted] { background: var(--selection); }
 .ju-context-item[data-danger] { color: var(--destructive); }
 .ju-context-item[data-disabled] { opacity: .45; cursor: default; }
+.ju-context-shortcut { margin-left: auto; padding-left: 16px; color: var(--muted-foreground); font: inherit; }
 .ju-context-separator { height: 1px; margin: 4px; background: var(--border); }
 
 .ju-tree-row {

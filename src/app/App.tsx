@@ -1,3 +1,4 @@
+import "./launcher.css";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -400,7 +401,7 @@ function Launcher({
                         <SettingsIcon size={20} strokeWidth={1.8} />
                     </JuIconButton>
                 </WindowTitleBar>
-                {settingsError && <p role="alert" className="settings-error">{settingsError}。请检查日志后重试。</p>}
+                {settingsError && <p role="alert" className="ju-error">{settingsError}。请检查日志后重试。</p>}
                 <JuScrollArea
                     className={`tool-list${settings.compactLauncher ? " compact" : ""}`}
                 >

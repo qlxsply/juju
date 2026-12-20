@@ -5,6 +5,7 @@ import "./JuExplorer.css";
 
 export interface JuMenuAction {
     label: string;
+    shortcut?: string;
     icon?: ReactNode;
     disabled?: boolean;
     danger?: boolean;
@@ -24,6 +25,7 @@ export function JuContextMenu({ actions, children, trigger = "context", disabled
         <Item className="ju-context-item" data-danger={action.danger || undefined}
             disabled={action.disabled || disabled} onSelect={action.onClick}>
             {action.icon}{action.label}
+            {action.shortcut && <kbd className="ju-context-shortcut">{action.shortcut}</kbd>}
         </Item>
     </Fragment>);
     if (!actions.length) return children;

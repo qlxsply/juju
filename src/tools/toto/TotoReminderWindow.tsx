@@ -1,3 +1,4 @@
+import "./reminder.css";
 import { isDesktop, onAppEvent, onWindowEvent, windowKey, closeCurrentToolWindow } from "../../sdk/windows/host";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { JuButton, JuScrollArea, JuText } from "../../components/ju";

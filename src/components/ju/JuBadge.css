@@ -1,0 +1,23 @@
+.ju-badge {
+    display: inline-flex;
+    min-height: 20px;
+    align-items: center;
+    padding: 0 7px;
+    border-radius: 4px;
+    background: var(--surface-hover);
+    color: var(--muted-foreground);
+    font-size: 10px;
+}
+
+.ju-badge-success {
+    background: color-mix(in srgb, var(--success) 12%, var(--background));
+    color: var(--success);
+}
+.ju-badge-warning {
+    background: color-mix(in srgb, var(--warning) 12%, var(--background));
+    color: var(--warning);
+}
+.ju-badge-destructive {
+    background: color-mix(in srgb, var(--destructive) 12%, var(--background));
+    color: var(--destructive);
+}

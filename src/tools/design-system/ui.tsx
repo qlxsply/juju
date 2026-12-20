@@ -1,3 +1,4 @@
+import "./showcase.css";
 import { isDesktop, onAppEvent } from "../../sdk/windows/host";
 import { useEffect, useState } from "react";
 import { Temporal } from "@js-temporal/polyfill";

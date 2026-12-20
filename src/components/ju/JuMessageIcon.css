@@ -1,0 +1,39 @@
+.ju-message-icon {
+    display: inline-grid;
+    flex: none;
+    width: var(--message-icon-size);
+    height: var(--message-icon-size);
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+/* Use the title's first line, including when the title wraps. */
+:is(.ju-field-heading, .ju-dialog-title-row) .ju-message-icon {
+    margin-block-start: calc((1lh - var(--message-icon-size)) / 2);
+}
+
+.ju-message-icon.is-info { color: var(--primary); }
+.ju-message-icon.is-warning { color: var(--warning); }
+.ju-message-icon.is-error { color: var(--destructive); }
+.ju-message-icon.is-success { color: var(--success); }
+.ju-message-icon:focus-visible { border-radius: 3px; }
+.ju-field-heading:has(.ju-message-icon.is-hidden-label) { position: absolute; z-index: 1; right: 4px; top: 0; transform: translateY(-100%); }
+.ju-validation-popover {
+    z-index: var(--z-popover);
+    max-width: min(320px, calc(100vw - 24px));
+    max-height: min(400px, calc(100vh - 24px), var(--radix-popover-content-available-height, 100vh));
+    display: flex;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--background);
+    color: var(--foreground);
+    box-shadow: var(--shadow-popover);
+    font-size: var(--font-size-sm);
+}
+.ju-validation-popover p, .ju-validation-popover ul { margin: 0; white-space: pre-line; }
+.ju-validation-popover ul { padding-left: 1.25em; }

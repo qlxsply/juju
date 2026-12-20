@@ -1,0 +1,51 @@
+.app-shell {
+    display: flex;
+    min-height: 100vh;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+}
+
+.welcome-panel {
+    width: min(100%, 520px);
+    padding: 40px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    text-align: center;
+}
+
+.app-mark {
+    display: grid;
+    width: 48px;
+    height: 48px;
+    line-height: var(--line-height-title);
+    place-items: center;
+    border-radius: 6px;
+    margin: 0 auto 20px;
+    color: var(--primary-foreground);
+    font-size: 24px;
+    font-weight: 700;
+}
+
+.app-mark-error {
+    background: var(--destructive);
+}
+
+.eyebrow {
+    margin-bottom: 8px;
+    color: var(--muted-foreground);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.11em;
+}
+
+.app-shell h1 {
+    font-size: 23px;
+}
+
+.welcome-copy {
+    margin: 12px auto 24px;
+    color: var(--muted-foreground);
+    line-height: 1.6;
+}

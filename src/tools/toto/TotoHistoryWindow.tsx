@@ -1,3 +1,4 @@
+import "./history.css";
 import { onAppEvent, onFocusChanged } from "../../sdk/windows/host";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Temporal } from "@js-temporal/polyfill";
@@ -155,7 +156,7 @@ export function TotoHistoryWindow() {
                 <JuButton onClick={runQuery}>查询</JuButton>
                 <JuButton variant="outline" onClick={reset}>重置</JuButton>
             </div>
-            {error && <p className="settings-error toto-history-error" role="alert">{error}</p>}
+            {error && <p className="ju-error toto-history-error" role="alert">{error}</p>}
             <div className="toto-history-table" onClick={(event) => {
                 if (event.target instanceof Element && !event.target.closest(".ju-overflow-text[role='button']")) {
                     event.currentTarget.querySelector<HTMLElement>(".ju-scroll-viewport")?.focus({ preventScroll: true });

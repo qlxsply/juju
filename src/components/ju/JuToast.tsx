@@ -1,3 +1,4 @@
+import "./JuToast.css";
 import type { ReactNode } from "react";
 
 export function JuToast({ children }: { children: ReactNode }) {

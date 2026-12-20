@@ -1,0 +1,12 @@
+.ju-reveal-text {
+    justify-self: start;
+    text-align: start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.ju-reveal-text:hover { text-decoration: underline; }
+.ju-revealed-text { user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }

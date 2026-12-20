@@ -1,0 +1,72 @@
+.toto-history-filterbar {
+    display: grid;
+    grid-template-columns: minmax(190px, 1fr) 116px minmax(230px, 300px) auto auto;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+.toto-history-filterbar .ju-field-heading:has(.ju-field-label.sr-only):not(:has(.ju-message-icon)) { display: none; }
+
+.toto-history-filterbar > .ju-field {
+    min-width: 0;
+    margin: 0;
+}
+
+.toto-history-filterbar > .ju-button {
+    min-width: 60px;
+    height: var(--button-height);
+    flex: none;
+    padding: 0 10px;
+    white-space: nowrap;
+}
+
+.toto-history-table {
+    min-height: 0;
+    flex: 1;
+}
+.toto-history-table > .ju-list {
+    border: 0;
+    border-radius: 0;
+}
+.toto-history-table .ju-scroll-viewport { scroll-padding-block-start: var(--ju-list-header-height); }
+.toto-history-table .ju-list-table tbody tr { cursor: pointer; }
+
+.toto-history-pagination {
+    display: flex;
+    min-height: 52px;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted-foreground);
+    font-size: 11px;
+}
+
+.toto-history-pagination > div {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.toto-history-pagination .ju-button {
+    min-width: 58px;
+    height: 30px;
+    padding: 0 9px;
+    flex: none;
+    white-space: nowrap;
+}
+
+.toto-history-pagination .ju-field {
+    width: 78px;
+}
+
+.toto-history-error {
+    margin: 0;
+    padding: 6px 14px;
+}

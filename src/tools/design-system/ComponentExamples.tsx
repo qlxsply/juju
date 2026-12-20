@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Ellipsis, Plus, Save } from "lucide-react";
 import {
-    JuAccordion, JuBadge, JuButton, JuCheckbox, JuConfirmDialog,
+    JuAccordion, JuBadge, JuButton, JuSplitButton, JuCheckbox, JuConfirmDialog,
     JuDialog, JuDialogClose, JuEmptyState, JuIconButton, JuInput, JuList, JuLoading,
     JuOverflowText, JuPagination, JuRadioGroup, JuRevealText, JuSelect,
     JuSeparator, JuSlider, JuStatusBar, JuSwitch, JuTabs, JuText, JuTextarea, JuToast,
@@ -87,6 +87,7 @@ export function SliderExamples() {
 }
 
 export function ButtonExamples() {
+    const [result, setResult] = useState("请选择操作");
     return <>
         <ShowcaseExample title="主要、次要、描边与轻量操作" description="使用不同视觉权重区分操作优先级。">
             <div className="showcase-focus-actions">
@@ -101,6 +102,14 @@ export function ButtonExamples() {
                 <JuButton size="compact" variant="outline"><Save size={16} aria-hidden="true" />保存</JuButton>
                 <JuButton><Plus size={16} aria-hidden="true" />新增</JuButton>
                 <JuButton size="large">大尺寸</JuButton>
+            </div>
+        </ShowcaseExample>
+        <ShowcaseExample title="分裂按钮" description="左侧执行默认操作，右侧展开同组操作。">
+            <div className="showcase-focus-actions">
+                <JuSplitButton label="保存" icon={<Save size={16} />}
+                    primary={{ label: "保存", onClick: () => setResult("已保存") }}
+                    alternatives={[{ label: "另存为", onClick: () => setResult("已选择另存为") }]} />
+                <span role="status">{result}</span>
             </div>
         </ShowcaseExample>
         <ShowcaseExample title="危险、禁用与加载" description="危险操作用高风险样式；禁用和加载时不响应重复操作。">

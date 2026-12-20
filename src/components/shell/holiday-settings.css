@@ -1,7 +1,6 @@
 .holiday-page { position: relative; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .holiday-toolbar, .holiday-controls, .holiday-actions, .holiday-edit, .holiday-edit-heading { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.holiday-toolbar { justify-content: space-between; }
-.settings-window .holiday-page .holiday-toolbar { padding: 0; }
+.holiday-toolbar { justify-content: space-between; gap: 10px; }
 .holiday-actions > .ju-button:first-child { width: 64px; flex: none; }
 .holiday-button-label { display: inline-block; color: inherit; text-align: center; text-shadow: none; }
 .holiday-page .ju-button[data-holiday-pending]:disabled { background: var(--surface); color: var(--foreground); }

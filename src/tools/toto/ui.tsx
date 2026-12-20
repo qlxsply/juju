@@ -1,3 +1,4 @@
+import "./toto.css";
 import { TotoToolWindow } from "./TotoToolWindow";
 import { TotoHistoryWindow } from "./TotoHistoryWindow";
 import { TotoReminderWindow } from "./TotoReminderWindow";

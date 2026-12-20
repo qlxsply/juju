@@ -1,0 +1,171 @@
+.ju-air-picker-field { min-width: 0; }
+.ju-air-picker-control { position: relative; display: block; min-width: 0; }
+.ju-air-picker-input { padding-right: 40px; }
+.ju-air-picker-input.ju-date-range-input-with-display { color: transparent; }
+/* Keep the native selection from painting a second range behind the formatted dates. */
+.ju-air-picker-input.ju-date-range-input-with-display::selection { color: transparent; background-color: transparent; }
+.ju-date-range-display { position: absolute; inset: 0 40px 0 var(--space-2); display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap; color: var(--foreground); pointer-events: none; }
+.ju-date-range-display.is-disabled { color: var(--disabled-foreground); }
+.ju-date-range-display svg { flex: none; color: var(--muted-foreground); }
+.ju-date-range-display.is-disabled svg { color: var(--disabled-foreground); }
+.ju-air-picker-clear {
+    position: absolute;
+    top: 50%;
+    right: var(--space-2);
+    display: grid;
+    width: 24px;
+    height: 24px;
+    transform: translateY(-50%);
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: var(--background);
+    color: var(--muted-foreground);
+    cursor: pointer;
+    opacity: 0;
+}
+.ju-air-picker-control:hover .ju-air-picker-clear,
+.ju-air-picker-control:focus-within .ju-air-picker-clear { opacity: 1; }
+@media (hover: none) {
+    .ju-air-picker-clear { opacity: 1; }
+}
+.ju-air-picker-input[readonly]:not(.ju-field-readonly-control, :disabled) { cursor: pointer; }
+.ju-air-picker-input:disabled { cursor: not-allowed; }
+.ju-air-picker-icon { position: absolute; top: 50%; right: var(--space-2); display: grid; width: 24px; height: 24px; transform: translateY(-50%); place-items: center; color: var(--muted-foreground); pointer-events: none; }
+.ju-air-picker-control:focus-within .ju-air-picker-icon { color: var(--primary); }
+.ju-air-picker-field .ju-field-message { margin: 0; }
+.ju-air-picker-error-input { border-color: var(--destructive); }
+
+.air-datepicker.juju-air-date-picker {
+    --adp-font-family: var(--font-family);
+    --adp-font-size: var(--font-size-md);
+    --adp-width: 246px;
+    --adp-z-index: var(--z-popover);
+    --adp-padding: 5px;
+    --adp-transition-duration: var(--duration-normal);
+    --adp-transition-ease: var(--ease-standard);
+    --adp-transition-offset: 6px;
+    --adp-background-color: var(--background);
+    --adp-background-color-hover: var(--surface-hover);
+    --adp-background-color-active: var(--selection);
+    --adp-background-color-in-range: var(--primary-soft);
+    --adp-background-color-in-range-focused: var(--selection);
+    --adp-background-color-selected-other-month: var(--primary);
+    --adp-background-color-selected-other-month-focused: var(--primary-hover);
+    --adp-color: var(--foreground);
+    --adp-color-secondary: var(--muted-foreground);
+    --adp-accent-color: var(--primary);
+    --adp-color-current-date: var(--primary);
+    --adp-color-other-month: var(--disabled-foreground);
+    --adp-color-disabled: var(--disabled-foreground);
+    --adp-color-disabled-in-range: var(--muted-foreground);
+    --adp-color-other-month-hover: var(--foreground);
+    --adp-border-color: var(--border);
+    --adp-border-color-inner: var(--border);
+    --adp-border-radius: var(--radius-lg);
+    --adp-border-color-inline: var(--border);
+    --adp-nav-height: 32px;
+    --adp-nav-arrow-color: var(--muted-foreground);
+    --adp-nav-color-secondary: var(--muted-foreground);
+    --adp-nav-action-size: 32px;
+    --adp-day-name-color: var(--warning);
+    --adp-day-name-color-hover: var(--primary);
+    --adp-day-cell-width: 1fr;
+    --adp-day-cell-height: 32px;
+    --adp-month-cell-height: 42px;
+    --adp-year-cell-height: 56px;
+    --adp-pointer-size: 8px;
+    --adp-pointer-offset: 16px;
+    --adp-cell-border-radius: var(--radius-control);
+    --adp-cell-background-color-hover: var(--surface-hover);
+    --adp-cell-background-color-selected: var(--primary);
+    --adp-cell-background-color-selected-hover: var(--primary-hover);
+    --adp-cell-background-color-in-range: var(--primary-soft);
+    --adp-cell-background-color-in-range-hover: var(--selection);
+    --adp-cell-border-color-in-range: var(--primary);
+    --adp-btn-height: 32px;
+    --adp-btn-color: var(--primary);
+    --adp-btn-color-hover: var(--primary);
+    --adp-btn-border-radius: var(--radius-control);
+    --adp-btn-background-color-hover: var(--primary-soft);
+    --adp-btn-background-color-active: var(--selection);
+    --adp-time-day-period-color: var(--muted-foreground);
+    --adp-time-padding-inner: var(--space-2);
+    --adp-time-track-color: var(--border);
+    --adp-time-track-color-hover: var(--primary);
+    --adp-time-track-height: 1px;
+    --adp-time-thumb-size: 12px;
+    --adp-overlay-background-color: var(--overlay);
+    --adp-overlay-transition-duration: var(--duration-normal);
+    --adp-overlay-transition-ease: var(--ease-standard);
+    --adp-overlay-z-index: var(--z-dialog);
+    border: var(--border-width) var(--border-style) var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-popover);
+    color: var(--foreground);
+    transform-style: preserve-3d;
+    transform-origin: center top;
+    backface-visibility: hidden;
+    will-change: transform, opacity;
+}
+.air-datepicker.juju-air-date-picker.-custom-position- { transition: none; }
+.air-datepicker.juju-air-date-picker .air-datepicker-nav { border-bottom-color: var(--border); }
+.air-datepicker.juju-air-date-picker .air-datepicker-nav--action { width: 32px; min-width: 32px; height: 32px; }
+.air-datepicker.juju-air-date-picker .air-datepicker-nav--action:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-outline-offset); }
+.air-datepicker.juju-air-date-picker .air-datepicker-nav--title { color: var(--foreground); font-weight: var(--font-weight-semibold); }
+.air-datepicker.juju-air-date-picker .air-datepicker-nav--title i { color: var(--primary); }
+.air-datepicker.juju-air-date-picker .air-datepicker-cell.-juju-business-today- { color: var(--primary); font-weight: var(--font-weight-semibold); }
+.air-datepicker.juju-air-date-picker .air-datepicker-cell.-current-:not(.-juju-business-today-) { color: var(--foreground); font-weight: var(--font-weight-normal); }
+.air-datepicker.juju-air-date-picker .air-datepicker-cell.-selected- { color: var(--primary-foreground); font-weight: var(--font-weight-semibold); }
+.air-datepicker.juju-air-date-picker .air-datepicker-time--current-hours,
+.air-datepicker.juju-air-date-picker .air-datepicker-time--current-minutes { color: var(--foreground); }
+.air-datepicker.juju-air-date-picker.-juju-browsing-period- .air-datepicker--time { display: none; }
+.air-datepicker.juju-air-date-picker.-only-timepicker- .air-datepicker--time { border-top: 0; }
+.air-datepicker.juju-air-date-picker.-only-timepicker- .air-datepicker-time--current[data-juju-time-toggle][aria-disabled="false"] { cursor: pointer; }
+.air-datepicker.juju-air-date-picker.-only-timepicker- .air-datepicker-time--current[data-juju-time-toggle]:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-outline-offset); border-radius: 3px; }
+.air-datepicker.juju-air-date-picker.-only-timepicker-.-juju-time-empty- .air-datepicker-time--current { position: relative; }
+.air-datepicker.juju-air-date-picker.-only-timepicker-.-juju-time-empty- .air-datepicker-time--current > * { visibility: hidden; }
+.air-datepicker.juju-air-date-picker.-only-timepicker-.-juju-time-empty- .air-datepicker-time--current::after { content: "--:--"; position: absolute; left: 0; color: var(--muted-foreground); }
+.air-datepicker.juju-air-date-picker.-only-timepicker-.-juju-time-empty- .air-datepicker-time--row { opacity: 0.55; }
+.air-datepicker.juju-air-date-picker .air-datepicker-time--row input[type="range"]::-webkit-slider-thumb { background: var(--background); }
+.air-datepicker.juju-air-date-picker .air-datepicker-time--row input[type="range"]::-moz-range-thumb { background: var(--background); }
+.air-datepicker.juju-air-date-picker .air-datepicker--pointer::after { background: var(--background); }
+.air-datepicker.juju-air-date-picker .air-datepicker--pointer { left: calc(50% - var(--pointer-half-size)); right: auto; }
+.air-datepicker.juju-air-date-picker[data-popper-placement^="bottom"] .air-datepicker--pointer { top: calc(-1 * var(--pointer-half-size)); bottom: auto; }
+.air-datepicker.juju-air-date-picker[data-popper-placement^="top"] .air-datepicker--pointer { top: calc(100% - var(--pointer-half-size)); bottom: auto; }
+.air-datepicker.juju-air-date-picker.-juju-preset-range- {
+    --adp-grid-areas: "presets nav" "presets body" "presets timepicker" "presets buttons";
+    width: min(100vw - 16px, calc(var(--adp-width) + 112px));
+    grid-template-columns: 112px minmax(0, 1fr);
+}
+.ju-date-range-presets {
+    grid-area: presets;
+    background: var(--surface);
+    border-right: var(--border-width) var(--border-style) var(--border);
+    border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+    padding: var(--space-2);
+}
+.ju-date-range-presets > div { display: flex; flex-direction: column; gap: var(--space-1); }
+.ju-date-range-presets button {
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    text-align: left;
+    padding: var(--space-2);
+    cursor: pointer;
+}
+.ju-date-range-presets button:hover:not(:disabled) { background: var(--surface-hover); }
+.ju-date-range-presets button[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); }
+.ju-date-range-presets button:disabled { color: var(--disabled-foreground); cursor: not-allowed; }
+
+@media (prefers-reduced-motion: reduce) {
+    .air-datepicker.juju-air-date-picker,
+    .air-datepicker-overlay.juju-air-date-picker { transition-duration: 0ms; }
+}
+
+.air-datepicker.juju-air-date-picker.-disabled-range- {
+    --adp-cell-background-color-in-range: var(--surface-hover);
+    --adp-cell-background-color-selected: var(--disabled-foreground);
+}
