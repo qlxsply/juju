@@ -5,7 +5,7 @@ import {
     JuIconButton, JuInput, JuList, JuOverflowText, JuScrollArea, JuSplitter, JuTabs, JuTree,
     type JuMenuAction, type JuTreeNode,
 } from "../../components/ju";
-import type { MysqlProfile } from "../../sdk/mysql";
+import type { MysqlProfile } from "./profiles";
 import { toolClient } from "../../sdk/ui";
 import {
     backupSnapshot, checkedName, createFolder, deleteFolder, editFolder, revealBackup,

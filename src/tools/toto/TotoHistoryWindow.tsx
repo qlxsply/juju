@@ -1,7 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
-import { isTauri } from "@tauri-apps/api/core";
+import { onAppEvent, onFocusChanged } from "../../sdk/windows/host";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Temporal } from "@js-temporal/polyfill";
 import { JuButton, JuList, JuDialog, JuInput, JuSelect, JuPresetDateRangePicker, JuOverflowText, JuText } from "../../components/ju";
 import { presetDateRange } from "../../components/date-time/date-range-presets";
@@ -40,31 +38,32 @@ export function TotoHistoryWindow() {
     const [error, setError] = useState("");
     const resetBounds = presetDateRange("本月", timeContext.now, timeContext.timeZone);
 
+    const generation = useRef({ value: 0 });
     const refresh = useCallback(async () => {
+        const request = ++generation.current.value;
         try {
             const rows = await loadTotoHistory();
+            if (request !== generation.current.value) return;
             setItems(rows.sort((a, b) => b.ended_at.localeCompare(a.ended_at) || b.created_order - a.created_order));
             setError("");
         } catch (reason) {
-            setError(`读取历史事项失败：${String(reason)}`);
+            if (request === generation.current.value) setError(`读取历史事项失败：${String(reason)}`);
         }
     }, [setItems, setError]);
 
     useEffect(() => {
-        void Promise.resolve().then(refresh);
-        if (!isTauri()) return;
-        const stop = listen("toto:history-changed", () => void refresh());
-        return () => { void stop.then(unlisten => unlisten()); };
-    }, [refresh]);
-
-    useEffect(() => {
-        if (!isTauri()) return;
         let active = true;
-        let unlisten: (() => void) | undefined;
-        void getCurrentWindow().onFocusChanged(({ payload }) => {
-            if (payload) void refresh();
-        }).then((stop) => { if (active) unlisten = stop; else stop(); });
-        return () => { active = false; unlisten?.(); };
+        const requests = generation.current;
+        const reload = () => { if (active) void refresh(); };
+        const stops: (() => void)[] = [];
+        const add = (stop: () => void) => { if (active) stops.push(stop); else stop(); };
+        void onAppEvent("toto:history-changed", reload).then(add, console.error).then(reload);
+        void onFocusChanged(focused => { if (focused) reload(); }).then(add, console.error);
+        return () => {
+            active = false;
+            requests.value++;
+            stops.forEach(stop => stop());
+        };
     }, [refresh]);
 
     const filtered = useMemo(() => items.filter((item) => {
@@ -103,10 +102,10 @@ export function TotoHistoryWindow() {
 
     const columns: JuListColumn<TotoHistoryItem>[] = [
         { key: "content", title: "事项内容", width: 235, render: item => <JuOverflowText text={item.content} tabIndex={-1} /> },
-        { key: "planned_at", title: "计划时间", width: 142, render: item => item.planned_at ?? "—" },
-        { key: "reminder_at", title: "提醒时间", width: 142, render: item => item.reminder_at ?? "—" },
-        { key: "ended_at", title: "结束时间", width: 142 },
-        { key: "created_at", title: "创建时间", width: 142 },
+        { key: "planned_at", title: "计划时间", width: 160, render: item => item.planned_at ?? "—" },
+        { key: "reminder_at", title: "提醒时间", width: 160, render: item => item.reminder_at ?? "—" },
+        { key: "ended_at", title: "结束时间", width: 160 },
+        { key: "created_at", title: "创建时间", width: 160 },
         { key: "end_status", title: "状态", width: 85 },
         { key: "notes", title: "备注", minWidth: 100, render: item => <JuOverflowText text={item.notes || "—"} tabIndex={-1} /> },
     ];

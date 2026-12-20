@@ -1,7 +1,7 @@
-import { canonicalShortcut, findShortcutConflicts, isReservedShortcut } from "../../sdk/shortcuts.ts";
+import { canonicalShortcut, findShortcutConflicts, isReservedShortcut } from "../../sdk/config/shortcuts.ts";
 import manifest from "./manifest.json" with { type: "json" };
 import declarations from "./config-declarations.json" with { type: "json" };
-import { configDefault } from "../../sdk/config-defaults.ts";
+import { configDefault } from "../../sdk/config/defaults.ts";
 
 const shortcutSource = manifest.shortcutSources[0];
 const shortcutDefaults = shortcutSource.defaults;

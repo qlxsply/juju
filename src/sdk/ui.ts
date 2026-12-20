@@ -1,7 +1,9 @@
-import { invoke } from "../services/invoke";
+import { browserDocuments } from "../services/browser/documents";
+import { isDesktop } from "../services/tauri/environment";
+import { invoke } from "../services/tauri/invoke";
 import type { Trace } from "./diagnostics";
-import type { DocumentSnapshot } from "./background";
-import type { ConfigFile, ConfigSnapshot } from "./config";
+import type { DocumentSnapshot } from "./background/host";
+import type { ConfigFile, ConfigSnapshot } from "./config/types";
 import { decodeServiceError } from "./errors";
 
 function unwrap<T>(result: Promise<T>): Promise<T> {
@@ -18,25 +20,11 @@ export interface ImportedText {
     text: string;
 }
 
-export interface MysqlConnectionConfig {
-    id: string;
-    host: string;
-    port: number;
-    user: string;
-    database?: string;
-    transport: "verifyIdentity" | "verifyCa" | "required" | "preferred" | "disabled";
-    intervalMs: number;
-    connectTimeoutSec: number;
-    readTimeoutSec: number;
-    consecutiveFailures: number;
-}
-
-export function saveMysqlConnection(config: MysqlConnectionConfig, password: string | null) {
-    return invoke<void>("save_mysql_connection", { config, password });
-}
-
 export function toolClient(tool: string) {
     return {
+        commitDocuments: (primary: { name: string; text: string; revision: string | null },
+            related: { name: string; text: string | null; revision: string | null }[], trace?: Trace) =>
+            unwrap(invoke<string>("commit_tool_documents", { tool, primary, related }, undefined, trace)),
         request: <T>(method: string, data: unknown = null, trace?: Trace) => unwrap(invoke<T>("run_tool_request", {
             tool, method, data, instance: new URLSearchParams(window.location.search).get("instance"),
         }, undefined, trace)),
@@ -59,6 +47,7 @@ export function toolClient(tool: string) {
         chooseExternalFile: () => invoke<string | null>("choose_external_file", { tool }),
         open: (window: string, key: string | null = null, data: unknown = null) =>
             invoke<void>("open_builtin_window", { tool, window, key, data }),
+        ...(!isDesktop() ? browserDocuments(tool) : {}),
         readWindowData: <T>(instance: string) => invoke<T | null>("read_builtin_window_data", { instance }),
     };
 }

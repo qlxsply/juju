@@ -1,3 +1,5 @@
+import { isDesktop, onAppEvent, onWindowEvent, focusToolWindow, openSettingsWindow } from "../../sdk/windows/host";
+import { writeClipboardText } from "../../sdk/system/clipboard";
 import { operation } from "../../sdk/diagnostics";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react";
 import {
@@ -18,9 +20,6 @@ import {
     Trash2,
     WandSparkles,
 } from "lucide-react";
-import { isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import Editor, { DiffEditor, loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import "monaco-editor/editor/contrib/folding/browser/folding.js";
@@ -30,10 +29,9 @@ import "monaco-editor/language/json/monaco.contribution.js";
 import "./monaco";
 import { WindowActions } from "../../components/shell/WindowFrame";
 import { JuButton, JuIconButton, JuScrollArea, JuTooltip } from "../../components/ju";
-import { toolCloseCoordinator } from "../../services/tool-close";
-import { matchesShortcut, shortcutIsEnabled } from "../../sdk/shortcuts";
+import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
+import { matchesShortcut, shortcutIsEnabled } from "../../sdk/config/shortcuts";
 import { useThemeStore } from "../../design-system/theme-store";
-import { openSettingsWindow } from "../../services/desktop";
 import { registerOperation, useOperation } from "../../sdk/operation";
 import { InputPrimitive } from "../../components/ui/input";
 import type { ImportedText } from "../../sdk/ui";
@@ -119,7 +117,7 @@ export function JsonToolWindow() {
             }).catch((error: unknown) => { if (active && id === request) setError(String(error)); });
         };
         refresh();
-        const stop = isTauri() ? listen(settingsChangedEvent, refresh) : undefined;
+        const stop = isDesktop() ? onAppEvent(settingsChangedEvent, refresh) : undefined;
         return () => { active = false; void stop?.then(unlisten => unlisten()); };
     }, []);
 
@@ -161,10 +159,10 @@ export function JsonToolWindow() {
     }, [refresh]);
 
     useEffect(() => {
-        if (!isTauri()) return;
+        if (!isDesktop()) return;
         let active = true;
         let unlisten: (() => void) | undefined;
-        void listen("app:tool-window-reopened", () => {
+        void onAppEvent("app:tool-window-reopened", () => {
             void refresh(currentRef.current?.document.id).catch((reason: unknown) => {
                 if (active) setError(`刷新文档失败：${String(reason)}`);
             });
@@ -228,9 +226,9 @@ export function JsonToolWindow() {
     }, [refresh, save]);
 
     useEffect(() => {
-        if (!isTauri() || compareMode) return;
+        if (!isDesktop() || compareMode) return;
         let active = true;
-        const stop = getCurrentWindow().listen("app:tool-files-dropped", () => {
+        const stop = onWindowEvent("app:tool-files-dropped", () => {
             if (!active) return;
             void readJsonFileDrop().then(files => { if (active) void importFiles(files); })
                 .catch((reason: unknown) => { if (active) setError(`导入失败：${String(reason)}`); });
@@ -251,11 +249,8 @@ export function JsonToolWindow() {
         if (saving.current) return false;
         if (!currentRef.current || currentRef.current.content === contentRef.current) return true;
         if (await save()) return true;
-        if (reason !== "window" && isTauri()) {
-            const window = getCurrentWindow();
-            await window.show();
-            await window.unminimize();
-            await window.setFocus();
+        if (reason !== "window" && isDesktop()) {
+            await focusToolWindow();
         }
         const discard = window.confirm("文档尚未保存，仍要关闭 JSON 工具吗？");
         if (discard && reason === "window" && currentRef.current) {
@@ -540,7 +535,7 @@ export function JsonToolWindow() {
 
     const copy = async (value: string) => {
         try {
-            await navigator.clipboard.writeText(value);
+            await writeClipboardText(value);
             setError("");
         } catch (reason) {
             setError(`无法写入剪贴板：${String(reason)}`);
@@ -560,7 +555,7 @@ export function JsonToolWindow() {
 
     const downloadCurrent = async () => {
         if (!current) return;
-        if (isTauri()) {
+        if (isDesktop()) {
             if (status !== "已保存" && !(await save())) return;
             try {
                 const saved = currentRef.current;
@@ -615,7 +610,7 @@ export function JsonToolWindow() {
         if (compareMode) return;
         const files = Array.from(event.dataTransfer.files).filter((file) => file.name.toLowerCase().endsWith(".json"));
         if (!files.length) return;
-        if (isTauri()) {
+        if (isDesktop()) {
             // Native file drops are read through the host's drop event.
             return;
         }
@@ -628,7 +623,7 @@ export function JsonToolWindow() {
         const submitted = contentRef.current;
         const request = ++selectionRequest.current;
         try {
-            if (copyFirst) await navigator.clipboard.writeText(submitted);
+            if (copyFirst) await writeClipboardText(submitted);
             const snapshot = await library.open(current.document.id);
             if (request !== selectionRequest.current || contentRef.current !== submitted || saving.current) return;
             currentRef.current = snapshot;
@@ -774,7 +769,7 @@ export function JsonToolWindow() {
     });
 
     const importNativeFiles = async () => {
-        if (!isTauri()) {
+        if (!isDesktop()) {
             document.getElementById("json-import-input")?.click();
             return;
         }

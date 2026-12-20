@@ -1,7 +1,5 @@
+import { isDesktop, onAppEvent, onFocusChanged, focusToolWindow, openSettingsWindow } from "../../sdk/windows/host";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ClipboardList, Plus, RefreshCw, Settings2 } from "lucide-react";
 import { Temporal } from "@js-temporal/polyfill";
 import {
@@ -18,11 +16,10 @@ import { TotoTaskList } from "./TotoTaskList";
 import { totoCurrentWallTime, totoPickerValueToWallTime, totoReminderFromPlan, totoWallTimeToPickerValue } from "./toto-date-time";
 import type { TotoItem, TotoQuickPreview, TotoToolSettings } from "./model";
 import { WindowActions } from "../../components/shell/WindowFrame";
-import { toolCloseCoordinator } from "../../services/tool-close";
-import { findShortcutConflicts, matchesShortcut, shortcutIsEnabled } from "../../sdk/shortcuts";
+import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
+import { findShortcutConflicts, matchesShortcut, shortcutIsEnabled } from "../../sdk/config/shortcuts";
 import { totoShortcuts } from "./model";
 import { useTimeContext } from "../../components/date-time/time-context";
-import { openSettingsWindow } from "../../services/desktop";
 import {
     addTotoQuickItem,
     defaultTotoToolSettings,
@@ -104,16 +101,16 @@ export function TotoToolWindow() {
     }, []);
 
     useEffect(() => {
-        if (!isTauri()) return;
-        const stop = listen("toto:items-changed", () => { if (!busyRef.current) void refresh(); });
+        if (!isDesktop()) return;
+        const stop = onAppEvent("toto:items-changed", () => { if (!busyRef.current) void refresh(); });
         return () => { void stop.then(unlisten => unlisten()); };
     }, [refresh]);
 
     useEffect(() => {
-        if (!isTauri()) return;
+        if (!isDesktop()) return;
         let active = true;
         let unlisten: (() => void) | undefined;
-        void listen("toto:settings-file-changed", () => {
+        void onAppEvent("toto:settings-file-changed", () => {
             void loadTotoSettings()
                 .then(loaded => { if (active) setToolSettings(loaded); })
                 .catch((reason: unknown) => { if (active) setError(`读取 ToTo 设置失败：${String(reason)}`); });
@@ -122,10 +119,10 @@ export function TotoToolWindow() {
     }, []);
 
     useEffect(() => {
-        if (!isTauri()) return;
+        if (!isDesktop()) return;
         let active = true;
         let unlisten: (() => void) | undefined;
-        void getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+        void onFocusChanged((focused) => {
             if (!focused) return;
             if (document.activeElement === document.body && !document.querySelector('[role="dialog"]')) {
                 mainRef.current?.querySelector<HTMLElement>("tr[tabindex='0']")?.focus({ preventScroll: true });
@@ -292,11 +289,8 @@ export function TotoToolWindow() {
                 || (useReminder && `${reminderDate} ${reminderTime}` !== target.reminder_at?.slice(0, 16))
             : (mode === "complete" || mode === "cancel") && !!target && notes !== target.notes;
         if (!changed) return true;
-        if (reason !== "window" && isTauri()) {
-            const window = getCurrentWindow();
-            await window.show();
-            await window.unminimize();
-            await window.setFocus();
+        if (reason !== "window" && isDesktop()) {
+            await focusToolWindow();
         }
         return window.confirm("事项尚有未保存的更改，仍要关闭 ToTo 吗？");
     }), [content, mode, notes, planDate, planTime, quickInput, reminderDate, reminderTime, target, usePlan, useReminder]);

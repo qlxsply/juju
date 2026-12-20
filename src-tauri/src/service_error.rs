@@ -24,7 +24,11 @@ pub struct ServiceError {
 impl ServiceError {
     pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         let retryable = matches!(code, ErrorCode::Busy | ErrorCode::Timeout);
-        Self { code, message: message.into(), retryable }
+        Self {
+            code,
+            message: message.into(),
+            retryable,
+        }
     }
 }
 

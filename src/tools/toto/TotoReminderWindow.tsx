@@ -1,15 +1,12 @@
+import { isDesktop, onAppEvent, onWindowEvent, windowKey, closeCurrentToolWindow } from "../../sdk/windows/host";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { JuButton, JuScrollArea, JuText } from "../../components/ju";
-import { closeCurrentToolWindow } from "../../services/desktop";
 import { loadTotoItems, resolveTotoReminder, type TotoItem } from "./client";
-import { windowReadiness } from "../../services/window-readiness";
-import { toolCloseCoordinator } from "../../services/tool-close";
+import { windowReadiness } from "../../sdk/windows/window-readiness";
+import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
 
 export function TotoReminderWindow() {
-    const id = new URLSearchParams(window.location.search).get("key") ?? "";
+    const id = windowKey();
     const [item, setItem] = useState<TotoItem | null>(null);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
@@ -33,13 +30,13 @@ export function TotoReminderWindow() {
     useEffect(() => {
         let disposed = false;
         let unmark: (() => void) | undefined;
-        if (!isTauri()) {
+        if (!isDesktop()) {
             void loadTotoItems().then((items) => {
                 if (!disposed) setItem(items.find((entry) => entry.id === id) ?? null);
             }).catch((reason: unknown) => { if (!disposed) setError(String(reason)); });
             return () => { disposed = true; };
         }
-        void listen("toto:reminder-changed", () => void refresh()).then((unlisten) => {
+        void onAppEvent("toto:reminder-changed", () => void refresh()).then((unlisten) => {
             if (disposed) unlisten();
             else {
                 stop = unlisten;
@@ -72,11 +69,11 @@ export function TotoReminderWindow() {
     useEffect(() => { resolveRef.current = resolve; }, [resolve]);
 
     useEffect(() => {
-        if (!isTauri()) return;
+        if (!isDesktop()) return;
         let disposed = false;
         let stop: (() => void) | undefined;
         let unmark: (() => void) | undefined;
-        void getCurrentWindow().listen("app:request-tool-window-close", () => {
+        void onWindowEvent("app:request-tool-window-close", () => {
             void resolveRef.current(false);
         }).then((unlisten) => {
             if (disposed) unlisten();

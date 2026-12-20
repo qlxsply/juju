@@ -1,4 +1,4 @@
-import { canonicalShortcut } from "../../sdk/shortcuts.ts";
+import { canonicalShortcut } from "../../sdk/config/shortcuts.ts";
 import manifest from "./manifest.json" with { type: "json" };
 
 /** Only Monaco combinations explicitly supported by JuJu are listed here. */

@@ -1,4 +1,4 @@
-import { defineBackground, host } from "../../sdk/background";
+import { defineBackground, host } from "../../sdk/background/host";
 import { archiveHistory } from "./archive";
 import { importLegacyState } from "./legacy-import";
 import { allHistory, finishItem, nextOrder, readActive, readHistory, writeActive } from "./storage";

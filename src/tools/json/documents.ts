@@ -1,4 +1,4 @@
-import type { DocumentSnapshot } from "../../sdk/background";
+import type { DocumentSnapshot } from "../../sdk/background/host";
 import type { Trace } from "../../sdk/diagnostics";
 import type { ImportedText, ToolFileEntry } from "../../sdk/ui";
 import { ToolServiceError } from "../../sdk/errors.ts";

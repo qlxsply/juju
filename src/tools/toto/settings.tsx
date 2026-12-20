@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { JuInput, JuTimePicker } from "../../components/ju";
 import { useTimeContext } from "../../components/date-time/time-context";
 import { SettingRow, SettingsSection, ShortcutRow, ToolSwitch } from "../../components/shell/settings-controls";
-import type { ToolSettingsProps } from "../../sdk/settings";
+import type { ToolSettingsProps } from "../../sdk/config/settings";
 import { saveTotoSettings } from "./client";
 import { defaultTotoToolSettings, totoShortcutLabels, totoShortcuts, type TotoToolSettings } from "./model";
 import { settingsCache as cache } from "./settings-data";
-import { findShortcutConflicts, shortcutIsEnabled } from "../../sdk/shortcuts";
+import { findShortcutConflicts, shortcutIsEnabled } from "../../sdk/config/shortcuts";
 
 const localShortcuts = Object.entries(totoShortcutLabels);
 const reviewFields = [

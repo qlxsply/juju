@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { toolCloseCoordinator } from "../../services/tool-close";
+import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
 import { useOperation } from "../../sdk/operation";
 import { filterListRows } from "../../components/ju";
-import type { MysqlProfile } from "../../sdk/mysql";
+import type { MysqlProfile } from "./profiles";
 import { backupInventory, backupSnapshot, type BackupCatalog, type BackupDatabase } from "./backups";
 import { capture, listObjects, listSchemas } from "./capture";
 import { matchDatabase, matchObjects, type MatchSource } from "./matching";

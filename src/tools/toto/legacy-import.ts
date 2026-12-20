@@ -1,4 +1,4 @@
-import { host } from "../../sdk/background";
+import { host } from "../../sdk/background/host";
 import { partitionHistory } from "./archive";
 import { encodeActive, encodeHistory, parseActive, parseHistory } from "./csv";
 import type { TotoHistoryItem, TotoItem } from "./model";

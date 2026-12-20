@@ -24,7 +24,7 @@ import {
     JuScrollArea,
 } from "../ju";
 import type { AppSettings } from "../../services/desktop";
-import { windowReadiness } from "../../services/window-readiness";
+import { windowReadiness } from "../../sdk/windows/window-readiness";
 import { environment, jujuIcon } from "../../services/environment";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import {
@@ -48,7 +48,7 @@ import { HolidaySettingsPage } from "./HolidaySettingsPage";
 import { ToolOrderSettings } from "./ToolOrderSettings";
 import { PathRow, SettingRow, SettingsSection, ShortcutRow, ToolSwitch, ValidatedNumberSetting } from "./settings-controls";
 import { canonicalShortcut } from "./shortcut-utils";
-import { invoke } from "../../services/invoke";
+import { invoke } from "../../services/tauri/invoke";
 
 type PageId =
     | "general"

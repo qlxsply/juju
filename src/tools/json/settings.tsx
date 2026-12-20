@@ -1,9 +1,9 @@
 import { SettingRow, SettingsSection, ShortcutRow, ToolSwitch, ValidatedNumberSetting } from "../../components/shell/settings-controls";
-import type { ToolSettingsProps } from "../../sdk/settings";
+import type { ToolSettingsProps } from "../../sdk/config/settings";
 import { changeJsonSettings } from "./client";
 import { jsonShortcutConflicts, refreshShortcut, shortcutError, shortcutLabels, type JsonCommand, type JsonSettings } from "./preferences";
 import { settingsCache as cache } from "./settings-data";
-import { shortcutIsEnabled } from "../../sdk/shortcuts";
+import { shortcutIsEnabled } from "../../sdk/config/shortcuts";
 import { monacoShortcuts } from "./editor-shortcuts";
 
 export default function JsonSettingsPanel({ reportError, globalShortcutConflict }: ToolSettingsProps) {

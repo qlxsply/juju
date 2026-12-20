@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { writeClipboardText } from "../../sdk/system/clipboard";
 import { PopoverArrow, PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "../ui/popover";
 import { JuIconButton } from "./JuIconButton";
 import { JuScrollArea } from "./JuScrollArea";
@@ -38,7 +39,7 @@ export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?
     };
     const copy = async () => {
         try {
-            await navigator.clipboard.writeText(text);
+            await writeClipboardText(text);
             setMessage("已复制");
         } catch {
             setMessage("复制失败，请手动选择文本复制");

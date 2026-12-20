@@ -1,8 +1,9 @@
+import { isDesktop } from "../../sdk/windows/host";
 import { useCallback, useEffect, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
 import { JuButton, JuEmptyState, JuSelect } from "../../components/ju";
 import { WindowActions } from "../../components/shell/WindowFrame";
-import { commitMysqlConnections, type MysqlCertificates, type MysqlProfile } from "../../sdk/mysql";
+import type { MysqlCertificates, MysqlProfile } from "./profiles";
+import { commitMysqlConnections, connectionFile } from "./storage";
 import { ToolServiceError } from "../../sdk/errors";
 import { toolClient } from "../../sdk/ui";
 import { BackupPane } from "./BackupPane";
@@ -16,7 +17,6 @@ import manifest from "./manifest.json";
 import "./mysql.css";
 
 const files = toolClient(manifest.id);
-const connectionFile = "connections.csv";
 const pages = [
     { value: "connections", label: "连接管理" }, { value: "backup", label: "结构备份" }, { value: "compare", label: "结构对比" },
 ];
@@ -57,7 +57,7 @@ export default function MysqlWindow() {
         }
     }, []);
     useEffect(() => {
-        if (!isTauri()) return;
+        if (!isDesktop()) return;
         void run("读取连接与备份目录", async ({ signal }) => {
             await Promise.all([readConnections(signal), refresh(signal)]);
         });
@@ -84,7 +84,7 @@ export default function MysqlWindow() {
                 setActive(value);
             }} />
         </WindowActions>
-        {!isTauri() ? <JuEmptyState title={`请在 JuJu 桌面应用中使用 ${manifest.title}`} /> : <>
+        {!isDesktop() ? <JuEmptyState title={`请在 JuJu 桌面应用中使用 ${manifest.title}`} /> : <>
             <main className={active === "connections" ? "mysql-connections-main" : undefined}>
                 {active === "connections" && <>
                     {connectionError && <div className="mysql-actions"><MysqlNotice text={connectionError} level="error" />

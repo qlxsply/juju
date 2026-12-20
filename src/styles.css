@@ -1572,6 +1572,8 @@ h1 {
 .ju-air-picker-control { position: relative; display: block; min-width: 0; }
 .ju-air-picker-input { padding-right: 40px; }
 .ju-air-picker-input.ju-date-range-input-with-display { color: transparent; }
+/* Keep the native selection from painting a second range behind the formatted dates. */
+.ju-air-picker-input.ju-date-range-input-with-display::selection { color: transparent; background-color: transparent; }
 .ju-date-range-display { position: absolute; inset: 0 40px 0 var(--space-2); display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap; color: var(--foreground); pointer-events: none; }
 .ju-date-range-display.is-disabled { color: var(--disabled-foreground); }
 .ju-date-range-display svg { flex: none; color: var(--muted-foreground); }

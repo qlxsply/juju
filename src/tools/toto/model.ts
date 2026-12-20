@@ -1,6 +1,6 @@
 import manifest from "./manifest.json" with { type: "json" };
 import declarations from "./config-declarations.json" with { type: "json" };
-import { configDefault } from "../../sdk/config-defaults.ts";
+import { configDefault } from "../../sdk/config/defaults.ts";
 
 export interface TotoItem {
     id: string;

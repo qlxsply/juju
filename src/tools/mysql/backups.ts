@@ -1,28 +1,13 @@
-import { invoke } from "../../services/invoke";
-import { traceFor } from "../../sdk/diagnostics";
+import { toolDirectory, type ReadDocument } from "../../sdk/filesystem/directories";
 import type { Selection } from "./capture";
 import { objectKey, type Identity, type ObjectDefinition, type Snapshot } from "./model";
 import manifest from "./manifest.json";
 
-const tool = manifest.id;
+const directory = toolDirectory(manifest.id);
 const folderMarker = "folder.json";
 const backupMarker = "backup.json";
-type Document = { name: string; text: string };
-type ReadDocument = { text: string | null; revision: string | null };
-type DirectoryOperation =
-    | { kind: "location" }
-    | { kind: "reveal"; path: string[]; file?: string }
-    | { kind: "list"; path: string[] }
-    | { kind: "read"; path: string[]; names: string[] }
-    | { kind: "publish"; path: string[]; files: Document[]; marker: string; revision: string | null }
-    | { kind: "edit"; path: string[]; name: string; file: Document; revision: string }
-    | { kind: "remove"; path: string[]; marker: string; revision: string; empty: boolean };
 
-function directory<T>(operation: DirectoryOperation, signal?: AbortSignal) {
-    return invoke<T>("tool_directory_operation", { tool, operation }, undefined, signal && traceFor(signal));
-}
-
-export const revealBackup = (path: string[], file?: string) => directory<void>({ kind: "reveal", path, file });
+export const revealBackup = (path: string[], file?: string) => directory({ kind: "reveal", path, file });
 
 export interface Folder {
     name: string;
@@ -41,8 +26,8 @@ export interface BackupVersion extends Folder { databases: BackupDatabase[] }
 export interface BackupEnvironment extends Folder { versions: BackupVersion[] }
 export interface BackupCatalog { root: string; environments: BackupEnvironment[] }
 
-const readFiles = (path: string[], names: string[], signal?: AbortSignal) => directory<ReadDocument[]>({ kind: "read", path, names }, signal);
-const list = (path: string[]) => directory<string[]>({ kind: "list", path });
+const readFiles = (path: string[], names: string[], signal?: AbortSignal) => directory({ kind: "read", path, names }, signal);
+const list = (path: string[]) => directory({ kind: "list", path });
 const jsonFile = (name: string, value: unknown) => ({ name, text: JSON.stringify(value, null, 2) + "\n" });
 
 function jsonObject(file: ReadDocument, label: string): Record<string, unknown> {
@@ -73,7 +58,7 @@ function folder(path: string[], file: ReadDocument & { revision: string }): Fold
 }
 
 export async function loadCatalog(): Promise<BackupCatalog> {
-    const root = await directory<string>({ kind: "location" });
+    const root = await directory({ kind: "location" });
     const environments = await scan([], folderMarker, async (path, file) => ({
         ...folder(path, file),
         versions: await scan(path, folderMarker, async (path, file) => ({
@@ -113,7 +98,7 @@ export function checkedName(name: string, siblings: Folder[], current?: Folder) 
 
 export function createFolder(path: string[], note: string) {
     const file = jsonFile(folderMarker, { name: path.at(-1), note });
-    return directory<void>({ kind: "publish", path, files: [file], marker: file.name, revision: null });
+    return directory({ kind: "publish", path, files: [file], marker: file.name, revision: null });
 }
 
 export function editFolder(item: Folder | BackupDatabase, name: string, note: string) {
@@ -121,12 +106,12 @@ export function editFolder(item: Folder | BackupDatabase, name: string, note: st
     const file = "objects" in item
         ? jsonFile(backupMarker, { ...metadata, name, note })
         : jsonFile(folderMarker, { name, note });
-    return directory<void>({ kind: "edit", path, name, file, revision });
+    return directory({ kind: "edit", path, name, file, revision });
 }
 
 export function deleteFolder(item: Folder | BackupDatabase) {
     const database = "objects" in item;
-    return directory<void>({ kind: "remove", path: item.path, marker: database ? backupMarker : folderMarker,
+    return directory({ kind: "remove", path: item.path, marker: database ? backupMarker : folderMarker,
         revision: item.revision, empty: !database });
 }
 
@@ -140,7 +125,7 @@ export function saveBackup(path: string[], snapshot: Snapshot, note: string, rev
     };
     const files = [jsonFile(backupMarker, metadata),
         ...objects.map((object, at) => jsonFile(metadata.objects[at].file, object))];
-    return directory<void>({ kind: "publish", path, files, marker: backupMarker, revision }, signal);
+    return directory({ kind: "publish", path, files, marker: backupMarker, revision }, signal);
 }
 
 // Older backup indexes only contain names. Read missing comments lazily, scoped

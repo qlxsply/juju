@@ -2,9 +2,9 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { Folder, Pencil } from "lucide-react";
 import { JuButton, JuDialog, JuDialogClose, JuIconButton, JuInput, JuSwitch, JuMessageIcon } from "../ju";
 import { chooseDataRoot, isTauri, openDataDirectory } from "../../services/desktop";
-import { invoke } from "../../services/invoke";
+import { invoke } from "../../services/tauri/invoke";
 import { listen } from "@tauri-apps/api/event";
-import { isReservedShortcut } from "../../sdk/shortcuts";
+import { isReservedShortcut } from "../../sdk/config/shortcuts";
 
 export function SettingsSection({
     title,

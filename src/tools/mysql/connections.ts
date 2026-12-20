@@ -1,4 +1,4 @@
-import type { MysqlProfile } from "../../sdk/mysql";
+import type { MysqlProfile } from "./profiles";
 
 const header = ["id", "name", "host", "port", "user", "password", "database", "transport",
     "connectTimeoutSec", "readTimeoutSec", "hasCaCert", "useClientCert"];

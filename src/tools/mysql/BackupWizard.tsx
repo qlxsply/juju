@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react";
 import {
     filterListRows, JuButton, JuDialog, JuIconButton, JuInput, JuList, JuOverflowText, JuPagination, JuSelect,
 } from "../../components/ju";
-import type { MysqlProfile } from "../../sdk/mysql";
+import type { MysqlProfile } from "./profiles";
 import { useOperation } from "../../sdk/operation";
 import { checkedName, saveBackup, type BackupDatabase, type BackupVersion } from "./backups";
 import { capture, listObjects, listSchemas } from "./capture";

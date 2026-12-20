@@ -1,5 +1,5 @@
-import { invoke as native, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { sendEvents, subscribePolicy } from "../services/tauri/diagnostics";
+import { isDesktop } from "../services/tauri/environment";
 
 type Source = "user" | "shortcut" | "startup" | "scheduler" | "watcher" | "system" | "retry" | "shutdown" | "internal";
 export interface Trace {
@@ -30,7 +30,7 @@ declare global {
 }
 
 const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
-const desktop = typeof window !== "undefined" && isTauri();
+const desktop = typeof window !== "undefined" && isDesktop();
 const query = new URLSearchParams(desktop ? window.location.search : "");
 const view = query.get("view") ?? query.get("window") ?? "main";
 const owner = query.get("builtin") ?? (view === "settings" ? "settings" : "launcher");
@@ -46,12 +46,12 @@ let sequence = crypto.getRandomValues(new Uint32Array(1))[0];
 function flush() {
     if (timer !== undefined) window.clearTimeout(timer);
     timer = undefined;
-    if (pending.length) void native("log_frontend_events", { events: pending.splice(0) })
+    if (pending.length) void sendEvents(pending.splice(0))
         .catch(() => console.error("诊断事件发送失败"));
 }
 
 if (desktop) {
-    void listen<Policy>("app:log-policy", e => { policy = e.payload; }).catch(() => console.error("无法订阅日志配置"));
+    void subscribePolicy<Policy>(next => { policy = next; }).catch(() => console.error("无法订阅日志配置"));
     window.addEventListener("pagehide", flush);
     // Only classify synchronous UI dispatch. Async continuations receive an explicit trace.
     for (const type of ["keydown", "click", "change", "submit"]) {

@@ -1,4 +1,4 @@
-import { host } from "../../sdk/background";
+import { host } from "../../sdk/background/host";
 import { encodeActive, encodeHistory, parseActive, parseHistory } from "./csv";
 import type { TotoHistoryItem, TotoItem } from "./model";
 

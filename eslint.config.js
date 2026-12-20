@@ -43,7 +43,7 @@ export default tseslint.config(
         },
     },
     {
-        files: ["src/App.tsx", "src/features/**/*.{ts,tsx}"],
+        files: ["src/app/App.tsx", "src/components/shell/**/*.{ts,tsx}"],
         rules: {
             "no-restricted-imports": [
                 "error",
@@ -61,6 +61,17 @@ export default tseslint.config(
                     ],
                 },
             ],
+        },
+    },
+    {
+        files: ["src/tools/*/**/*.{ts,tsx,js,mjs}"],
+        rules: {
+            "no-restricted-imports": ["error", {
+                patterns: [{
+                    group: ["@tauri-apps/*", "**/services/**", "@/services/**"],
+                    message: "工具必须通过 src/sdk 使用宿主能力。",
+                }],
+            }],
         },
     },
     {

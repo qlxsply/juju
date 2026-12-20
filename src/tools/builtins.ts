@@ -1,11 +1,19 @@
 import { lazy, type ComponentType } from "react";
-import type { ToolSettingsProps } from "../sdk/settings";
-import type { ConfigDeclaration } from "../sdk/config";
+import type { ToolSettingsProps } from "../sdk/config/settings";
+import type { ConfigDeclaration } from "../sdk/config/types";
 
 export interface BuiltinWindow {
     title: string;
     width: number;
     height: number;
+    minWidth?: number;
+    minHeight?: number;
+    decorations?: false;
+    temporary?: boolean;
+    cascade?: boolean;
+    fitHeight?: boolean;
+    returnToLauncher?: boolean;
+    maximizeOnFirstOpen?: string;
     resizable?: boolean;
     keyed?: boolean;
     restoreDefaultSize?: boolean;
@@ -24,6 +32,7 @@ interface BuiltinManifest {
     aliases?: string[];
     shortcutSettings?: boolean;
     settings?: boolean;
+    background?: string;
     windows: Record<string, BuiltinWindow>;
 }
 

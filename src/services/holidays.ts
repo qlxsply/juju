@@ -1,4 +1,4 @@
-import { invoke } from "./invoke";
+import { invoke } from "./tauri/invoke";
 
 export interface HolidayOverride {
     isOffDay: boolean;

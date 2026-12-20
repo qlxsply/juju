@@ -5,11 +5,11 @@ import {
     JuListRowActions, JuListToolbar, JuSelect, JuMessageIcon, JuRevealText, JuToast,
     type JuListColumn, type JuListTone, type ValidationMessage,
 } from "../../components/ju";
-import type { MysqlCertificates, MysqlProfile } from "../../sdk/mysql";
-import { toolCloseCoordinator } from "../../services/tool-close";
+import type { MysqlCertificates, MysqlProfile } from "./profiles";
+import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
 import { registerOperation } from "../../sdk/operation";
 import { allowsClientCert, verifiesCa } from "./connections";
-import type { MysqlConnectionConfig } from "../../sdk/ui";
+import type { MysqlConnectionConfig } from "../../sdk/database/mysql";
 import { testConnection } from "./capture";
 import { MysqlNotice } from "./MysqlNotice";
 import { useClipboardCopy } from "./useClipboardCopy";

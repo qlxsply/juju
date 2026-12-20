@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { windowKey } from "../../sdk/windows/host";
 import { JuList, JuOverflowText, JuScrollArea } from "../../components/ju";
-import { windowReadiness } from "../../services/window-readiness";
+import { windowReadiness } from "../../sdk/windows/window-readiness";
 import { loadTotoDailyReview } from "./client";
 import type { TotoDailyReview } from "./model";
 
@@ -8,7 +9,7 @@ export function TotoDailyReviewWindow() {
     const [review, setReview] = useState<TotoDailyReview | null>(null);
     const [error, setError] = useState("");
     useEffect(() => {
-        const key = new URLSearchParams(window.location.search).get("key") ?? "";
+        const key = windowKey();
         const date = key.slice(-10);
         const kind = key.slice(0, -11);
         let active = true;

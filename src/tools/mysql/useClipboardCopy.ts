@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { registerOperation } from "../../sdk/operation";
+import { writeClipboardText } from "../../sdk/system/clipboard";
 
 export function useClipboardCopy() {
     const [error, setError] = useState("");
@@ -41,7 +42,7 @@ export function useClipboardCopy() {
         } finally { unregister(); }
         if (signal.aborted) return;
         try {
-            await navigator.clipboard.writeText(text);
+            await writeClipboardText(text);
             finish();
         } catch {
             finish("复制失败，请检查剪贴板是否可用。");

@@ -1,7 +1,6 @@
-import { isTauri } from "@tauri-apps/api/core";
+import { isDesktop, previewStore, openPreview, type TimeContext } from "../../sdk/windows/host";
 import { Temporal } from "@js-temporal/polyfill";
 import { saveToolConfig, toolClient } from "../../sdk/ui";
-import type { TimeContext } from "../../services/desktop";
 import manifest from "./manifest.json";
 import declarations from "./config-declarations.json";
 import {
@@ -17,20 +16,20 @@ const historyKey = "juju-toto-history";
 const settingsKey = "juju-toto-settings-v1";
 
 function browserList<T>(key: string): T[] {
-    try { return JSON.parse(localStorage.getItem(key) ?? "[]") as T[]; }
+    try { return JSON.parse(previewStore.get(key) ?? "[]") as T[]; }
     catch { return []; }
 }
 
 function writeBrowserItems(items: TotoItem[]) {
-    localStorage.setItem(itemsKey, JSON.stringify(items));
+    previewStore.set(itemsKey, JSON.stringify(items));
 }
 
 export function loadTotoItems(): Promise<TotoItem[]> {
-    return isTauri() ? native.request("items") : Promise.resolve(browserList(itemsKey));
+    return isDesktop() ? native.request("items") : Promise.resolve(browserList(itemsKey));
 }
 
 export function loadTotoHistory(): Promise<TotoHistoryItem[]> {
-    return isTauri() ? native.request("history") : Promise.resolve(browserList(historyKey));
+    return isDesktop() ? native.request("history") : Promise.resolve(browserList(historyKey));
 }
 
 export function loadTotoDailyReview(date: string, kind: string): Promise<TotoDailyReview> {
@@ -38,9 +37,9 @@ export function loadTotoDailyReview(date: string, kind: string): Promise<TotoDai
 }
 
 export function openTotoHistoryWindow() {
-    if (isTauri()) return native.open("history");
+    if (isDesktop()) return native.open("history");
     const { width, height } = manifest.windows.history;
-    window.open(`/?builtin=${manifest.id}&view=history`, "juju-toto-history", `width=${width},height=${height}`);
+    openPreview(manifest.id, "history", width, height);
     return Promise.resolve();
 }
 
@@ -54,12 +53,12 @@ function browserWallTime(context: TimeContext) {
 }
 
 export async function previewTotoQuickItem(input: string, context: TimeContext) {
-    if (isTauri()) return native.request<ReturnType<typeof parseQuickEntry>>("preview", { input });
+    if (isDesktop()) return native.request<ReturnType<typeof parseQuickEntry>>("preview", { input });
     return parseQuickEntry(input, browserWallTime(context), await loadTotoDefaultRemindMinutes());
 }
 
 export async function addTotoQuickItem(input: string, context: TimeContext): Promise<TotoItem> {
-    if (isTauri()) return native.request("addQuick", { input });
+    if (isDesktop()) return native.request("addQuick", { input });
     const parsed = await previewTotoQuickItem(input, context);
     const items = browserList<TotoItem>(itemsKey);
     const item: TotoItem = {
@@ -75,7 +74,7 @@ export async function updateTotoItemFull(
     original: TotoItem, content: string, plannedAt: string | null, reminderAt: string | null, notes: string,
 ): Promise<TotoItem> {
     const { id } = original;
-    if (isTauri()) return native.request("updateFull", { id, original, content, plannedAt, reminderAt, notes });
+    if (isDesktop()) return native.request("updateFull", { id, original, content, plannedAt, reminderAt, notes });
     const items = browserList<TotoItem>(itemsKey);
     const existing = items.find(item => item.id === id);
     if (!existing) throw new Error("事项不存在或已被外部修改。");
@@ -92,7 +91,7 @@ export async function updateTotoItemFull(
 
 export async function finishTotoItemWithNote(original: TotoItem, completed: boolean, note: string): Promise<string> {
     const { id } = original;
-    if (isTauri()) return native.request("finish", { id, original, completed, note });
+    if (isDesktop()) return native.request("finish", { id, original, completed, note });
     const items = browserList<TotoItem>(itemsKey);
     const item = items.find(item => item.id === id);
     if (!item) throw new Error("事项不存在或已被外部修改。");
@@ -104,7 +103,7 @@ export async function finishTotoItemWithNote(original: TotoItem, completed: bool
             ...item, notes: note, end_status: status,
             ended_at: new Date().toISOString().slice(0, 19).replace("T", " "),
         });
-        localStorage.setItem(historyKey, JSON.stringify(history));
+        previewStore.set(historyKey, JSON.stringify(history));
     }
     writeBrowserItems(items.filter(row => row.id !== id));
     return status;
@@ -115,12 +114,12 @@ async function readNativeSettings() {
     return { config, shortcuts, settings: normalizeSettings({ ...config.values, ...shortcuts.values }) };
 }
 export async function loadTotoSettings(): Promise<TotoToolSettings> {
-    if (isTauri()) return (await readNativeSettings()).settings;
-    return normalizeSettings(JSON.parse(localStorage.getItem(settingsKey) ?? "{}"));
+    if (isDesktop()) return (await readNativeSettings()).settings;
+    return normalizeSettings(JSON.parse(previewStore.get(settingsKey) ?? "{}"));
 }
 
 export async function saveTotoSettings(settings: Partial<TotoToolSettings>): Promise<TotoToolSettings> {
-    if (isTauri()) {
+    if (isDesktop()) {
         const snapshot = await readNativeSettings();
         const next = normalizeSettings({ ...snapshot.settings, ...settings });
         const values = Object.keys(settings).map(id => [id, next[id]] as const);
@@ -130,7 +129,7 @@ export async function saveTotoSettings(settings: Partial<TotoToolSettings>): Pro
         return next;
     }
     const next = normalizeSettings({ ...await loadTotoSettings(), ...settings });
-    localStorage.setItem(settingsKey, JSON.stringify(next));
+    previewStore.set(settingsKey, JSON.stringify(next));
     return next;
 }
 

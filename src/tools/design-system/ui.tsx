@@ -1,7 +1,6 @@
+import { isDesktop, onAppEvent } from "../../sdk/windows/host";
 import { useEffect, useState } from "react";
 import { Temporal } from "@js-temporal/polyfill";
-import { isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { JuDateTimePicker, JuScrollArea, JuSelect } from "../../components/ju";
 import { TimeContextStore, useTimeContext } from "../../components/date-time/time-context";
 import { useThemeStore } from "../../design-system/theme-store";
@@ -65,10 +64,10 @@ export default function DesignSystemShowcase() {
     }, []);
 
     useEffect(() => {
-        if (!isTauri()) return;
+        if (!isDesktop()) return;
         let disposed = false;
         let unlisten: (() => void) | undefined;
-        void listen("app:tool-window-reopened", () => {
+        void onAppEvent("app:tool-window-reopened", () => {
             if (!disposed) setPreview(openPreviewClock());
         }).then((stop) => {
             if (disposed) stop();

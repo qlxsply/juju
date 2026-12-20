@@ -1,14 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "@tauri-apps/api/core";
-import { invoke } from "./invoke";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "./tauri/invoke";
 import { getVersion } from "@tauri-apps/api/app";
-import { toolCloseCoordinator } from "./tool-close";
+export { openSettingsWindow, closeCurrentToolWindow } from "../sdk/windows/host";
 import { builtins } from "../tools/builtins";
 import packageJson from "../../package.json";
 import declarations from "../app/config-declarations.json" with { type: "json" };
-import windowSizes from "../app/window-sizes.json" with { type: "json" };
-import { configDefault } from "../sdk/config-defaults";
+import { configDefault } from "../sdk/config/defaults";
 
 
 export interface AppSettings {
@@ -160,16 +158,6 @@ export async function showMainWindow(): Promise<void> {
     if (isTauri()) await invoke("show_main_window");
 }
 
-export async function openSettingsWindow(section?: string): Promise<void> {
-    if (isTauri()) {
-        await invoke("open_settings_window_command", { section: section ?? null });
-    } else {
-        const query = section ? `&section=${encodeURIComponent(section)}` : "";
-        const { width, height } = windowSizes.settings;
-        window.open(`/?window=settings${query}`, "juju-settings", `width=${width},height=${height}`);
-    }
-}
-
 export async function openToolWindow(
     toolId: string,
 ): Promise<void> {
@@ -182,17 +170,6 @@ export async function openToolWindow(
             "width=900,height=680",
         );
     }
-}
-
-export async function closeCurrentToolWindow(): Promise<void> {
-    if (!await toolCloseCoordinator.prepare("window")) return;
-    if (!isTauri()) {
-        window.close();
-        return;
-    }
-    const current = getCurrentWindow();
-    const instance = new URLSearchParams(window.location.search).get("instance");
-    await invoke("close_window_command", { label: current.label, instance });
 }
 
 export async function openLogDirectory(): Promise<void> {

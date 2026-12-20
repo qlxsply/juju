@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toolCloseCoordinator } from "../../services/tool-close";
+import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
 import { useOperation } from "../../sdk/operation";
 import { operation, type Trace } from "../../sdk/diagnostics";
 

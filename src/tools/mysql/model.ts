@@ -1,4 +1,4 @@
-import type { MysqlObjectKind } from "../../sdk/mysql";
+import type { MysqlObjectKind } from "../../sdk/database/mysql";
 
 export interface Server {
     version: string;

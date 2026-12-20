@@ -123,7 +123,7 @@ fn files(dir: &Path) -> io::Result<Vec<File>> {
             continue;
         };
         let meta = fs::symlink_metadata(entry.path())?;
-        if meta.is_file() && !crate::file_io::redirected(&meta) {
+        if meta.is_file() && !crate::filesystem::file_io::redirected(&meta) {
             result.push(File {
                 path: entry.path(),
                 date,
@@ -261,7 +261,7 @@ impl Writer {
     }
 
     fn push(&mut self, row: Value) {
-        if !crate::ENV.production() {
+        if !crate::runtime::app_environment::ENV.production() {
             let field = |key: &str| row[key].as_str().unwrap_or("-");
             eprintln!(
                 "{} {} [{}] [{}:{}] {} {} {}",
@@ -359,7 +359,7 @@ fn append(dir: &Path, today: NaiveDate, data: &[u8]) -> io::Result<()> {
     };
     let path = dir.join(format!("juju-{today}{suffix}.jsonl"));
     match fs::symlink_metadata(&path) {
-        Ok(m) if !m.is_file() || crate::file_io::redirected(&m) => {
+        Ok(m) if !m.is_file() || crate::filesystem::file_io::redirected(&m) => {
             return Err(io::Error::other("日志文件不是普通文件"));
         }
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),

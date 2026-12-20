@@ -157,7 +157,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --example verify_release -j 2
 
 `pnpm tauri:dev`、`pnpm tauri:build` 和 `pnpm package:exe` 都是开发版，窗口和托盘带 `[DEV]`，可与正式版同时运行。开发版不启用开机启动和在线更新，默认不注册全局快捷键；需要调试时用 `juju.exe --dev-global-shortcuts` 启动。
 
-开发版按 EXE 所在目录创建 `juju-dev`，与工作目录无关。`cargo clean` 会清除 `target` 内的开发数据。两个环境可以通过各自的 `data-location.json` 主动选择同一业务目录，此时共享业务文件和配置，运行状态及 Windows 凭据仍按环境隔离。
+开发版按 EXE 所在目录创建 `juju-dev`，与工作目录无关。`cargo clean` 会清除 `target` 内的开发数据。两个环境可以通过各自的 `data-location.json` 主动选择同一业务目录，此时共享业务文件和配置（包括 MySQL 密码和证书），运行状态仍按环境隔离。
 
 正式构建由 `tauri.release.conf.json` 同时指定应用标识和 `production` 特性。渠道在构建时确定，复制正式版 EXE 仍使用正式目录。
 
@@ -215,16 +215,16 @@ Windows 用户
     └── WebView2：React + TypeScript
             ├── 启动器、设置和工具窗口
             ├── ju 组件、shadcn/ui 基础组件、主题
-            └── desktop.ts：Tauri 命令与浏览器模式边界
+            └── 工具 SDK → Tauri 原生实现或浏览器模拟实现
 ```
 
-Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 JSON 编辑。ToTo 的事项、提醒和盘点由 TypeScript 实现，后台脚本在 Tauri 进程内嵌的 QuickJS 中运行。关闭 ToTo 窗口不影响已启用的后台。六个工具入口均由构建声明接入；当前只有 ToTo 声明后台。Rust 提供文件、调度、窗口、系统与 MySQL 连接服务。前端资源和工具后台产物都随应用发布。
+Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 JSON 编辑。ToTo 的事项、提醒和盘点由 TypeScript 实现，后台脚本在 Tauri 进程内嵌的 QuickJS 中运行。关闭 ToTo 窗口不影响已启用的后台。工具入口均由构建声明接入；当前只有 ToTo 声明后台。Rust 提供文件、调度、窗口、系统与 MySQL 连接服务。前端资源和工具后台产物都随应用发布。
 
 ### 目录与关键文件
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/App.tsx` | 启动器、视图路由和窗口生命周期事件桥接 |
+| `src/app/App.tsx` | 启动器、视图路由和窗口生命周期事件桥接 |
 | `src/tools/`、`src/sdk/` | 工具声明、发现及前后台 SDK |
 | `src/tools/toto/` | ToTo 界面、设置、事项规则与后台 |
 | `src/tools/json/` | JSON 工具的 Monaco 界面、设置、文档索引与操作规则 |
@@ -232,15 +232,17 @@ Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 
 | `src/components/shell/` | 设置、工具排序/开关、节假日设置 |
 | `src/components/ju/`、`src/components/ui/` | juju 公共组件与底层 UI 组件 |
 | `src/design-system/`、`src/styles.css` | 主题、设计令牌与样式 |
-| `src/services/desktop.ts` | 前端类型、Tauri 命令封装和浏览器模式 |
-| `src/services/tool-close.ts` | WebView 内可选的安全关闭检测 |
+| `src/services/tauri/`、`src/services/browser/` | 原生调用和浏览器模拟实现 |
+| `src/sdk/windows/` | 窗口事件、就绪通知和关闭检测 |
+| `src/sdk/database/`、`src/sdk/filesystem/` | MySQL 会话、元数据解码与分页、目录操作 |
+| `src/tools/mysql/` | 连接配置与证书存储、结构采集、备份、比较和导出 |
 | `src-tauri/src/lib.rs` | Tauri 组合根、命令注册、窗口与生命周期协调 |
-| `src-tauri/src/builtin_tools.rs`、`tool_windows.rs` | 构建时工具清单、声明式窗口和实例管理 |
-| `src-tauri/src/settings.rs` | 应用与工具设置、数据根目录 |
-| `src-tauri/src/tool_file_transfer.rs` | 工具的系统文件选择、文件拖放和 Windows 文件剪贴板 |
-| `src-tauri/src/tool_documents.rs`、`tool_background.rs` | 受控文档读写、工具后台、文件监听及调度 |
-| `src-tauri/src/external_files.rs`、`connections.rs` | 外部文件监听、MySQL 连接池、健康检查和查询 |
-| `src-tauri/src/tool_close.rs`、`logging.rs` | 跨窗口关闭协调和日志 |
+| `src-tauri/src/registry/`、`src-tauri/src/windows/` | 工具清单、声明式窗口、实例与关闭管理 |
+| `src-tauri/src/runtime/`、`src-tauri/src/config/` | 应用生命周期、数据根目录、配置和快捷键 |
+| `src-tauri/src/filesystem/` | 文件操作、关联文档提交与回滚、外部文件监听、拖放及文件剪贴板 |
+| `src-tauri/src/background/` | QuickJS 工具后台、任务调度和异步操作 |
+| `src-tauri/src/database/mysql/` | MySQL 连接池、TLS、健康检查、参数化 SQL 和受限元数据查询 |
+| `src-tauri/src/system/`、`src-tauri/src/logging/` | 时间、节假日与日志诊断 |
 | `src-tauri/tauri.conf.json`、`capabilities/` | 应用、打包与窗口权限 |
 | `src-tauri/windows/installer-hooks.nsh` | NSIS 安装器前置检查和扩展 |
 | `scripts/`、`.github/workflows/release.yml` | 工具构建、打包、版本管理和 Release 发布流程 |
@@ -250,11 +252,15 @@ Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 
 
 新增内置工具时，在 `src/tools/<工具 ID>/` 放置 `manifest.json`、`ui.tsx`、图标和可选的 `settings.tsx`、`background.ts`；[ToTo](src/tools/toto/manifest.json) 提供了完整示例。声明描述启动器入口、窗口规格、就绪条件和后台入口。使用已有 SDK 能力的工具由前端和 Rust 构建自动发现。
 
-界面通过 `src/sdk/ui.ts` 调用宿主；后台通过 `src/sdk/background.ts` 使用工具目录、一次性及周期调度、外部文件监听、时间和窗口等能力。后台按序处理事件，可等待异步文件读取或数据库请求；窗口操作通过后续结果事件确认。窗口通过当前实例的 `readWindowData` 读取参数，复用时可监听 `app:builtin-window-data-changed` 后重读。有未保存内容的窗口应注册 `toolCloseCoordinator`，并验证普通关闭、停用和退出路径。构建 Rust 前先执行 `pnpm install`，Cargo 构建脚本会校验声明并打包后台。
+`pnpm build` 和 Cargo 共用 `scripts/tool-manifest.mjs` 与 `scripts/build-builtin-tools.mjs` 校验清单、资源、窗口及配置引用。新增工具使用唯一 ID、单键和顺序值，顺序值取现有最大值之后。运行 `node scripts/build-builtin-tools.mjs --check` 可单独检查。
 
-[MySQL 工具](src/tools/mysql/manifest.json) 使用 `mysql` 作为工具 ID，连接信息和证书分别托管在工具目录的 `connections.csv` 和 `certificates/` 中。通用 MySQL SDK 支持共享连接、状态订阅和参数化查询；配置放在业务根目录的 `connections/`，密码保存在当前 Windows 用户的凭据管理器中，复制业务目录后需在新机器重新配置凭据。数据库写入失败或超时时，工具须先确认写入结果再决定是否重试。
+工具通过 `src/sdk/` 调用宿主，禁止直接导入 Tauri 和 `src/services/`。界面使用 `src/sdk/ui.ts` 的 `toolClient`，后台使用 `src/sdk/background/host.ts` 的 `host`。后台按序处理事件，可等待异步文件读取或数据库请求；窗口操作通过后续结果事件确认。窗口通过当前实例的 `readWindowData` 读取参数，复用时可监听 `app:builtin-window-data-changed` 后重读。有未保存内容的窗口应注册 `toolCloseCoordinator`，并验证普通关闭、停用和退出路径。构建 Rust 前先执行 `pnpm install`。
 
-工具显示顺序和启用状态有持久化配置；不要改动既有工具 ID 或直接覆盖用户数据。与发布、签名和更新有关的待实施设计见 [Windows 安装、发布与更新方案](docs/windows-release-update-plan.md)。
+[MySQL 工具](src/tools/mysql/manifest.json) 在 `tools/mysql/connections.csv` 中**明文保存密码**，在 `tools/mysql/certificates/<连接 ID>/` 管理 PEM 证书和私钥。复制或备份业务目录会一并复制这些文件。Rust 只接收本次连接的参数和 PEM 内容，不持久化密码或证书。
+
+界面通过 `openMysqlSession(options, signal)` 创建会话，在 `finally` 中调用 `close()`。使用 `metadata` 读取具名元数据，使用 `query` 获取结果行、`execute` 执行写入。后台通过 `host.openConnection(options)` 获取临时连接 ID，供 `watchConnection`、`query` 和 `execute` 使用，结束时调用 `releaseConnection`。内置工具按需使用这些能力，数据库操作遵循所连接账号的权限。写入失败或超时时，工具须先确认写入结果再决定是否重试。
+
+工具显示顺序和启用状态有持久化配置；不要改动既有工具 ID 或直接覆盖用户数据。
 
 ## 许可证
 
