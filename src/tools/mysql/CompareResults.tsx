@@ -1,3 +1,6 @@
+import { clsx } from "clsx";
+import mysql from "./mysql.module.css";
+import compareStyles from "./compare.module.css";
 import { useMemo, useState } from "react";
 import { Database, Eye, Table2 } from "lucide-react";
 import {
@@ -26,12 +29,12 @@ interface Selection {
 
 function picker(selection: Selection | undefined, items: Change[], label: string) {
     if (!selection) return null;
-    if (!items.length) return <span className="mysql-change-picker">
+    if (!items.length) return <span className={compareStyles.changePicker}>
         <JuCheckbox ariaLabel={`选择${label}`} checked={false} disabled />
     </span>;
     const count = items.filter(item => selection.selected.has(item.id)).length;
     const issue = items.find(item => selection.issues.has(item.id));
-    return <span className="mysql-change-picker">
+    return <span className={compareStyles.changePicker}>
         <JuCheckbox ariaLabel={`选择${label}`} checked={count === items.length ? true : count ? "indeterminate" : false}
             onCheckedChange={checked => {
                 const next = new Set(selection.selected);
@@ -55,7 +58,7 @@ function PropertyList({ rows, title, row, selection, items }: ListSelection & { 
     return <JuList label={title} rowHeight={36} headerHeight={32} appearance="status"
         rows={rows} rowKey="name"
         columns={[
-            { key: "name", title: "属性", width: 200, render: item => <span className="mysql-change-name">
+            { key: "name", title: "属性", width: 200, render: item => <span className={compareStyles.changeName}>
                 {picker(selection, items.filter(change => change.member === undefined && change.name === item.name), item.name)}
                 <JuOverflowText text={item.name} />
                 {compareOnly(row, item) && <JuBadge>仅对比</JuBadge>}
@@ -81,24 +84,24 @@ const minimums: Record<string, number> = { 排序规则: 160, 索引列: 180, �
 function MemberList({ rows, title, selection, items }: ListSelection & { rows: MemberRow[] }) {
     const attributes = [...rows[0].cells.keys()];
     const byName = new Map(items.map(change => [change.member, change]));
-    return <div className="mysql-members">
+    return <div className={compareStyles.members}>
         <JuList label={title} rowHeight={32} headerHeight={32} appearance="status" rows={rows} rowKey="name"
             columns={[
                 { key: "member", title: "名称", width: 164, render: row => {
                     const item = byName.get(row.name);
-                    return <span className="mysql-change-name">
+                    return <span className={compareStyles.changeName}>
                         {item && picker(selection, [item], `${title} ${row.name}`)}
                         <JuOverflowText text={row.name} />
                     </span>;
                 } },
                 { key: "side", title: "来源", width: 56, align: "center", render: row =>
                     sourceLines[row.status].map(({ side, mark, title }) =>
-                        <span key={side} className="mysql-member-line" data-status={row.status} title={title}>{mark}</span>) },
+                        <span key={side} className={compareStyles.memberLine} data-status={row.status} title={title}>{mark}</span>) },
                 ...attributes.map(name => ({
                     key: name, title: name, width: widths[name], minWidth: widths[name] ?? minimums[name] ?? 110,
                     render: (row: MemberRow) => {
                         const cell = row.cells.get(name);
-                        return sourceLines[row.status].map(({ side }) => <span key={side} className="mysql-member-line"
+                        return sourceLines[row.status].map(({ side }) => <span key={side} className={compareStyles.memberLine}
                             data-diff={cell?.before !== cell?.after ? side : undefined}>
                             <JuOverflowText text={cell?.[side] ?? "未采集"} />
                         </span>);
@@ -123,17 +126,17 @@ function Detail({ row, result, selection }: { row: Difference; result: Result; s
     }, [left, right, row]);
     const items = selection?.changes.get(row.id)?.items ?? [];
     const count = changes(row);
-    return <section className="mysql-detail">
+    return <section className={compareStyles.detail}>
         <header>{picker(selection, items, `当前${row.label}`)}<Icon size={21} /><h2 title={row.label}>{row.objectName ?? row.label}</h2>
             <span data-status={row.status}>{row.incomplete ? "需检查" : statuses[row.status]}{count ? ` · ${count} 处` : ""}</span>
-            {!single && <div className="mysql-detail-tools">
+            {!single && <div className={compareStyles.detailTools}>
                 {!selection && <JuCheckbox label="仅显示差异" checked={changesOnly} onCheckedChange={setChangesOnly} />}
                 <JuButton variant="ghost" size="compact" onClick={() => setClosed([])}>全部展开</JuButton>
                 <JuButton variant="ghost" size="compact" onClick={() => setClosed(groups)}>全部折叠</JuButton>
             </div>}
         </header>
         <JuScrollArea label="结构属性差异">
-            {row.notes.map(note => <p key={note} className="mysql-diff-note">{note}</p>)}
+            {row.notes.map(note => <p key={note} className={compareStyles.diffNote}>{note}</p>)}
             {single ? <><p>{left ? "仅 A 选区存在，纳入 SQL 后将删除此对象。" : "仅 B 选区存在，纳入 SQL 后将创建此对象。"}</p>
                 <ObjectDetail object={single} stacked /></> : groups.map(group => {
                 const { rows, summary, total } = sectionDisplay(fields.filter(field => field.group === group), onlyChanges);
@@ -143,7 +146,7 @@ function Detail({ row, result, selection }: { row: Difference; result: Result; s
                 return <JuAccordion key={group} heading={<>{title}{total > 0 && <JuBadge variant="warning">{total} 处</JuBadge>}</>}
                     action={row.kind !== "view" && picker(selection, choices, `全部${title}`)}
                     open={!closed.includes(group)} onOpenChange={open => setClosed(open ? closed.filter(id => id !== group) : [...closed, group])}>
-                    {group === "query" ? <div className="mysql-query">
+                    {group === "query" ? <div className={compareStyles.query}>
                         <div>A · 当前结构<pre>{summary[0].before}</pre></div><div>B · 目标结构<pre>{summary[0].after}</pre></div>
                     </div> : <>
                         {summary.length > 0 && <PropertyList rows={summary} title={title} row={row} selection={row.kind === "view" ? undefined : selection} items={choices} />}
@@ -186,8 +189,8 @@ export function CompareResults({ result, filter, setFilter, selection }: {
             })) });
     }
     const current = ordered.find(row => row.id === selected) ?? ordered[0];
-    const sidebar = <aside className="mysql-tree mysql-diff-tree">
-        <div className="mysql-filters">
+    const sidebar = <aside className={clsx(mysql.tree, compareStyles.diffTree)}>
+        <div className={compareStyles.filters}>
             <JuInput label="搜索对象" labelHidden type="search" placeholder="搜索表或视图" value={search}
                 onChange={event => setSearch(event.currentTarget.value)} />
             <JuSelect ariaLabel="状态" disabled={!!selection} value={filter} options={[

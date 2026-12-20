@@ -1,3 +1,4 @@
+import mysql from "./mysql.module.css";
 import { isDesktop } from "../../sdk/windows/host";
 import { useCallback, useEffect, useState } from "react";
 import { JuButton, JuEmptyState, JuSelect } from "../../components/ju";
@@ -14,7 +15,6 @@ import { formatConnections, parseConnections } from "./connections";
 import { MysqlNotice } from "./MysqlNotice";
 import { useMysqlWork } from "./work";
 import manifest from "./manifest.json";
-import "./mysql.css";
 
 const files = toolClient(manifest.id);
 const pages = [
@@ -77,7 +77,7 @@ export default function MysqlWindow() {
             throw error;
         }
     };
-    return <div className="mysql-shell">
+    return <div className={mysql.shell}>
         <WindowActions>
             <JuSelect ariaLabel="切换功能" value={active} options={pages} disabled={work.busy} onValueChange={value => {
                 work.setError("");
@@ -85,9 +85,9 @@ export default function MysqlWindow() {
             }} />
         </WindowActions>
         {!isDesktop() ? <JuEmptyState title={`请在 JuJu 桌面应用中使用 ${manifest.title}`} /> : <>
-            <main className={active === "connections" ? "mysql-connections-main" : undefined}>
+            <main className={active === "connections" ? mysql.connectionsMain : undefined}>
                 {active === "connections" && <>
-                    {connectionError && <div className="mysql-actions"><MysqlNotice text={connectionError} level="error" />
+                    {connectionError && <div className={mysql.actions}><MysqlNotice text={connectionError} level="error" />
                         <JuButton size="compact" variant="ghost" disabled={work.busy}
                             onClick={() => void run("重新读取连接文档", ({ signal }) => readConnections(signal))}>重新读取连接文档</JuButton>
                     </div>}

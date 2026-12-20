@@ -1,4 +1,4 @@
-.launcher-stage {
+.launcherStage {
     position: fixed;
     inset: 0;
     display: flex;
@@ -20,7 +20,7 @@
     box-shadow: none;
 }
 
-.main-window {
+.mainWindow {
     display: flex;
     flex-direction: column;
     width: 100%;
@@ -30,28 +30,28 @@
     user-select: none;
 }
 
-.main-window *,
-.main-window *::before,
-.main-window *::after {
+.mainWindow *,
+.mainWindow *::before,
+.mainWindow *::after {
     -webkit-user-select: none;
     user-select: none;
 }
 
-.main-window .titlebar > .ju-icon-button { margin-inline: auto 14px; }
+.mainWindow :global(.titlebar) > :global(.ju-icon-button) { margin-inline: auto 14px; }
 
-.tool-list {
+.toolList {
     flex: 1;
     min-height: 0;
 }
-.tool-list > .ju-scroll-viewport > .ju-scroll-content {
+.toolList > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) {
     padding: 4px 16px 12px;
 }
 
-.tool-list.compact .ju-button-launcher {
+.toolList.compact :global(.ju-button-launcher) {
     height: 48px;
 }
 
-.launcher-tool-icon {
+.launcherToolIcon {
     display: grid;
     width: 28px;
     height: 28px;
@@ -59,14 +59,14 @@
     place-items: center;
 }
 
-.launcher-tool-name {
+.launcherToolName {
     flex: 1;
     color: var(--foreground);
     font-size: 12px;
     font-weight: 600;
 }
 
-.main-window .key {
+.mainWindow .key {
     display: inline-flex;
     min-width: 28px;
     height: 28px;
@@ -86,7 +86,7 @@
 }
 
 @media (max-width: 650px) {
-    .launcher-stage {
+    .launcherStage {
         padding: 10px;
     }
 }

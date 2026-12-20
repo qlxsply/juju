@@ -1,5 +1,5 @@
-.toto-tool-window,
-.toto-history-window {
+.toolWindow,
+.historyWindow {
     display: flex;
     width: 100%;
     height: 100%;
@@ -10,14 +10,14 @@
     color: var(--foreground);
 }
 
-.toto-tool-actions {
+.toolActions {
     display: flex;
     align-items: center;
     margin-inline-start: auto;
     gap: 6px;
 }
 
-.toto-main-grid {
+.mainGrid {
     min-height: 0;
     flex: 1;
     overflow: hidden;
@@ -25,67 +25,67 @@
     outline: none;
 }
 
-.toto-task-list { height: 100%; }
-.toto-task-list > .ju-list {
+.taskList { height: 100%; }
+.taskList > :global(.ju-list) {
     border: 0;
     border-radius: 0;
 }
 
-.toto-status.status-pending {
+.status.statusPending {
     color: var(--success);
 }
 
-.toto-status.status-reminded {
+.status.statusReminded {
     color: var(--primary);
 }
 
-.toto-status.status-none {
+.status.statusNone {
     color: var(--muted-foreground);
 }
 
-.toto-tool-footer {
+.toolFooter {
     flex: none;
     border-top: 1px solid var(--border);
     background: var(--surface);
 }
 
-.toto-tool-footer .ju-status-bar {
+.toolFooter :global(.ju-status-bar) {
     min-width: 0;
     border: 0;
     border-radius: 0;
     background: transparent;
 }
 
-.toto-tool-footer .ju-status-bar > span:first-child {
+.toolFooter :global(.ju-status-bar) > span:first-child {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.toto-tool-footer .ju-status-bar > span:last-child {
+.toolFooter :global(.ju-status-bar) > span:last-child {
     flex: none;
     white-space: nowrap;
 }
 
-.toto-tool-error {
+.toolError {
     flex: none;
     margin: 0;
     padding: 6px 14px;
 }
 
-.toto-quick-editor,
-.toto-edit-form,
-.toto-end-form {
+.quickEditor,
+.editForm,
+.endForm {
     display: grid;
     gap: 14px;
 }
-.toto-item-dialog--edit,
-.toto-item-dialog--expanded { width: 680px; }
-.toto-item-dialog--edit .ju-textarea,
-.toto-item-dialog--expanded .toto-end-form .ju-textarea { min-height: clamp(120px, 24vh, 220px); }
+.itemDialogEdit,
+.itemDialogExpanded { width: 680px; }
+.itemDialogEdit :global(.ju-textarea),
+.itemDialogExpanded .endForm :global(.ju-textarea) { min-height: clamp(120px, 24vh, 220px); }
 
-.toto-quick-preview {
+.quickPreview {
     min-height: 46px;
     padding: 12px;
     border: 1px solid var(--border);
@@ -95,55 +95,55 @@
     font-size: 12px;
 }
 
-.toto-quick-preview.invalid {
+.quickPreview.invalid {
     border-color: var(--destructive);
     background: var(--destructive-soft);
     color: var(--destructive);
 }
 
-.toto-time-pair {
+.timePair {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
 }
 
-.toto-time-pair > section {
+.timePair > section {
     display: grid;
     gap: 8px;
 }
 
-.toto-time-pair .ju-field-heading:has(.ju-field-label.sr-only):not(:has(.ju-message-icon)) { display: none; }
+.timePair :global(.ju-field-heading):has(:global(.ju-field-label):global(.sr-only)):not(:has(:global(.ju-message-icon))) { display: none; }
 @media (max-width: 540px) {
-    .toto-time-pair { grid-template-columns: minmax(0, 1fr); }
+    .timePair { grid-template-columns: minmax(0, 1fr); }
 }
 
-.toto-end-form > p {
+.endForm > p {
     margin: 0;
     color: var(--foreground);
     font-weight: 600;
 }
 
-.toto-item-detail,
-.toto-history-detail {
+.itemDetail,
+.historyDetail {
     display: grid;
     gap: 10px;
     margin: 0;
 }
 
-.toto-item-detail > div,
-.toto-history-detail > div {
+.itemDetail > div,
+.historyDetail > div {
     display: grid;
     grid-template-columns: 95px minmax(0, 1fr);
     gap: 12px;
 }
 
-.toto-item-detail dt,
-.toto-history-detail dt {
+.itemDetail dt,
+.historyDetail dt {
     color: var(--muted-foreground);
 }
 
-.toto-item-detail dd,
-.toto-history-detail dd {
+.itemDetail dd,
+.historyDetail dd {
     margin: 0;
     color: var(--foreground);
     white-space: pre-wrap;

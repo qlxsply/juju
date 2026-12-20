@@ -1,11 +1,12 @@
-import "./tokens.css";
+import { clsx } from "clsx";
+import tokens from "./tokens.module.css";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Plus } from "lucide-react";
 import { colorTokenDetails, designTokens, layoutTokenDetails, type TokenCategory } from "../../design-system/tokens";
 
 export function TokenExamples({ category }: { category: TokenCategory }) {
     return (
-        <div className="color-token-grid">
+        <div className={tokens.colorTokenGrid}>
             {designTokens.filter((token) => token.category === category).map((token) => (
                 category === "颜色"
                     ? <ColorToken key={token.variable} {...token} />
@@ -19,13 +20,13 @@ export function TokenExamples({ category }: { category: TokenCategory }) {
 
 function TokenSwatch({ name, variable, sample }: { name: string; variable: string; sample: string }) {
     return (
-        <div className="token-card">
+        <div className={tokens.tokenCard}>
             <span
                 aria-hidden="true"
-                className={`token-preview is-${sample}`}
+                className={tokens.tokenPreview} data-example={sample}
                 style={{ "--design-token": `var(${variable})` } as CSSProperties}
             />
-            <span className="token-name">{name}</span>
+            <span className={tokens.tokenName}>{name}</span>
             <code>{variable}</code>
         </div>
     );
@@ -61,16 +62,16 @@ function ColorToken({ name, variable }: { name: string; variable: string }) {
     }, [variable]);
 
     return (
-        <article className="color-token" data-token={variable} style={{
+        <article className={tokens.colorToken} data-token={variable} style={{
             "--design-token": `var(${variable})`,
             "--example-foreground": variable === "--destructive" ? "var(--destructive-foreground)" : "var(--primary-foreground)",
         } as CSSProperties}>
-            <span className="color-token-swatch" aria-hidden="true" />
-            <div className="color-token-content">
-                <div className="token-detail-heading"><h2>{name}</h2><code>{variable}</code><code>{color || "读取颜色中…"}</code></div>
+            <span className={tokens.colorTokenSwatch} aria-hidden="true" />
+            <div className={tokens.colorTokenContent}>
+                <div className={tokens.tokenDetailHeading}><h2>{name}</h2><code>{variable}</code><code>{color || "读取颜色中…"}</code></div>
                 <p>{detail.usage}</p>
             </div>
-            <div className={`color-token-example is-${detail.example}`} aria-label={`${name}使用示例`}>
+            <div className={tokens.colorTokenExample} data-example={detail.example} aria-label={`${name}使用示例`}>
                 {detail.label}
             </div>
         </article>
@@ -92,14 +93,14 @@ function LayoutToken({ name, variable, sample }: { name: string; variable: strin
     }, [variable]);
 
     return (
-        <article className="color-token layout-token" data-token={variable} style={{ "--design-token": `var(${variable})` } as CSSProperties}>
-            <span aria-hidden="true" className={`token-preview is-${sample}`} />
-            <div className="color-token-content">
-                <div className="token-detail-heading"><h2>{name}</h2><code>{variable}</code><code>{value}</code></div>
+        <article className={clsx(tokens.colorToken, tokens.layoutToken)} data-token={variable} style={{ "--design-token": `var(${variable})` } as CSSProperties}>
+            <span aria-hidden="true" className={tokens.tokenPreview} data-example={sample} />
+            <div className={tokens.colorTokenContent}>
+                <div className={tokens.tokenDetailHeading}><h2>{name}</h2><code>{variable}</code><code>{value}</code></div>
                 <p>{detail.usage}</p>
             </div>
             {detail.example === "motion" ? <MotionTokenExample variable={variable} label={name} /> : detail.example === "layer" ? <LayerTokenExample variable={variable} label={name} /> : (
-                <div className={`layout-token-example is-${detail.example}`} aria-label={`${name}使用示例`}>
+                <div className={tokens.layoutTokenExample} data-example={detail.example} aria-label={`${name}使用示例`}>
                     {["icon", "icon-button", "gap"].includes(detail.example) && <Plus aria-hidden="true" />}
                     {detail.example === "spacing" ? (
                         <><span aria-hidden="true" /><span aria-hidden="true" /></>
@@ -117,19 +118,19 @@ function MotionTokenExample({ variable, label }: { variable: string; label: stri
     const isEasing = variable === "--ease-standard";
     return (
         <div
-            className="motion-token-example"
+            className={tokens.motionTokenExample}
             data-active={active}
             style={{
                 "--example-duration": isEasing ? "var(--duration-normal)" : `var(${variable})`,
                 "--example-easing": isEasing ? `var(${variable})` : "var(--ease-standard)",
             } as CSSProperties}
         >
-            <button type="button" className="motion-token-trigger" aria-label={`${label}使用示例`} aria-pressed={active} onClick={() => setActive((current) => !current)}>
+            <button type="button" className={tokens.motionTokenTrigger} aria-label={`${label}使用示例`} aria-pressed={active} onClick={() => setActive((current) => !current)}>
                 {active ? "反向播放" : "播放示例"}
             </button>
-            <div className="motion-token-lane"><span>原速</span><span className="motion-token-track"><span className="motion-token-thumb" /></span></div>
-            <div className="motion-token-lane"><span>慢放（时长×5）</span><span className="motion-token-track is-slow"><span className="motion-token-thumb" /></span></div>
-            {isEasing && <div className="motion-token-lane"><span>线性对照（时长×5）</span><span className="motion-token-track is-slow is-linear"><span className="motion-token-thumb" /></span></div>}
+            <div className={tokens.motionTokenLane}><span>原速</span><span className={tokens.motionTokenTrack}><span className={tokens.motionTokenThumb} /></span></div>
+            <div className={tokens.motionTokenLane}><span>慢放（时长×5）</span><span className={clsx(tokens.motionTokenTrack, tokens.isSlow)}><span className={tokens.motionTokenThumb} /></span></div>
+            {isEasing && <div className={tokens.motionTokenLane}><span>线性对照（时长×5）</span><span className={clsx(tokens.motionTokenTrack, tokens.isSlow, tokens.isLinear)}><span className={tokens.motionTokenThumb} /></span></div>}
         </div>
     );
 }
@@ -143,11 +144,11 @@ const layerExamples = [
 
 function LayerTokenExample({ variable, label }: { variable: string; label: string }) {
     return (
-        <div className="layer-token-example" role="img" aria-label={`${label}使用示例：菜单、浮层、对话框和通知由低到高重叠`}>
+        <div className={tokens.layerTokenExample} role="img" aria-label={`${label}使用示例：菜单、浮层、对话框和通知由低到高重叠`}>
             {layerExamples.map((layer, index) => (
                 <span
                     key={layer.variable}
-                    className={`layer-token-item layer-token-item-${index}${layer.variable === variable ? " is-current" : ""}`}
+                    className={clsx(tokens.layerTokenItem, layer.variable === variable && tokens.isCurrent)} data-index={index}
                     style={{ zIndex: `var(${layer.variable})` }}
                 >
                     {layer.label}

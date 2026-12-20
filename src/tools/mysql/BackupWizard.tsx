@@ -1,3 +1,4 @@
+import mysql from "./mysql.module.css";
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import {
@@ -28,8 +29,8 @@ function ObjectSelection({ objects, keys, onChange, busy, empty }: {
     const pages = Math.ceil(filtered.length / pageSize);
     const groups = [["all", "全部", objects.length], ["table", "表", tables.length],
         ["view", "视图", objects.length - tables.length]] as const;
-    return <div className="mysql-object-selection">
-        <div className="mysql-selection-tools">
+    return <div className={mysql.objectSelection}>
+        <div className={mysql.selectionTools}>
             <div role="group" aria-label="对象类型">
                 {groups.map(([id, label, count]) => <JuButton key={id} variant="ghost" aria-pressed={kind === id}
                     onClick={() => { setKind(id); setPage(1); }}>{label} {count}</JuButton>)}
@@ -46,7 +47,7 @@ function ObjectSelection({ objects, keys, onChange, busy, empty }: {
                 { key: "kind", title: "类型", width: 86, render: row => labelKind(row.kind) },
                 { key: "comment", title: "注释", minWidth: 160, render: row => <JuOverflowText text={row.comment || "—"} /> },
             ]} />
-        <div className="mysql-selection-count">
+        <div className={mysql.selectionCount}>
             <span aria-live="polite">已选择 {keys.size} / {objects.length} 个对象（表 {selectedTables}，视图 {keys.size - selectedTables}）</span>
             {pages > 1 && <JuPagination page={page} pageCount={pages} onPageChange={setPage} />}
         </div>
@@ -159,28 +160,28 @@ export function BackupWizard({ version, previous, profiles, work, refresh, onClo
     } });
     const path = (selecting ? [...version.path, alias] : version.path).join(" / ");
     return <JuDialog open title={previous ? "重新备份" : "新建备份"}
-        className={`mysql-wizard ${selecting ? "mysql-wizard-objects" : "mysql-wizard-source"}`}
+        className={selecting ? mysql.wizardObjects : mysql.wizardSource}
         titleAccessory={<>
             {(error || work.error) && <MysqlNotice text={error || work.error} level="error" />}
-            <span className="mysql-step">{selecting ? 2 : 1} / 2</span>
+            <span className={mysql.step}>{selecting ? 2 : 1} / 2</span>
         </>}
         onOpenChange={open => { if (!open && !work.busy) cancel(); }}
         footer={<>
-            {work.busy && <span className="mysql-backup-progress" role="status">{work.status}</span>}
+            {work.busy && <span className={mysql.backupProgress} role="status">{work.status}</span>}
             <JuButton variant="outline" disabled={work.committing} onClick={cancel}>取消</JuButton>
             {selecting ? <>
                 <JuButton variant="outline" disabled={work.busy} onClick={back}>上一步</JuButton>
                 <JuButton disabled={work.busy || !objects || !keys?.size} onClick={confirm}>确认</JuButton>
             </> : <JuButton disabled={loading || !schema || !alias} onClick={() => void next()}>下一步</JuButton>}
         </>}>
-        <div className="mysql-wizard-context">
+        <div className={mysql.wizardContext}>
             <div title={path}>{path}</div>
             {selecting && <div title={`${profile?.name} / ${schema}`}>{profile?.name} / {schema}</div>}
         </div>
         {selecting ? <ObjectSelection objects={objects ?? []} keys={objects && keys ? keys : new Set()} onChange={setKeys}
             busy={work.busy} empty={error ? "读取失败，请返回上一步重试" : objects ? "没有可见的表或视图" : "正在读取表与视图…"} />
-            : <div className="mysql-form">
-                <div className="mysql-connection-choice">
+            : <div className={mysql.form}>
+                <div className={mysql.connectionChoice}>
                     <JuSelect label="连接" value={profile?.config.id ?? ""} placeholder={profiles.length ? "请选择连接" : "暂无可用连接"}
                         options={profiles.map(p => ({ value: p.config.id, label: p.name }))}
                         onValueChange={id => {
@@ -189,7 +190,7 @@ export function BackupWizard({ version, previous, profiles, work, refresh, onClo
                         }} />
                     <JuIconButton label="刷新数据库列表" title="刷新数据库列表" disabled={!profile || loading}
                         onClick={() => profile && load(profile, schema)}>
-                        <RefreshCw size={16} className={loading ? "mysql-refreshing" : undefined} />
+                        <RefreshCw size={16} className={loading ? mysql.refreshing : undefined} />
                     </JuIconButton>
                 </div>
                 <JuSelect label="数据库" value={schema} disabled={!schemas?.length}

@@ -1,4 +1,5 @@
-import "./launcher.css";
+import { clsx } from "clsx";
+import styles from "./launcher.module.css";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -334,7 +335,7 @@ function Launcher({
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey && !event.defaultPrevented) {
                 const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(
-                    "#launcher .titlebar button:not(:disabled), #launcher .tool-list .ju-button-launcher:not(:disabled)",
+                    "#launcher header button:not(:disabled), #launcher button[data-launch-tool]:not(:disabled)",
                 ));
                 const wrapIndex = launcherTabWrapIndex(buttons.length, buttons.indexOf(document.activeElement as HTMLButtonElement), event.shiftKey);
                 if (wrapIndex !== null) {
@@ -346,7 +347,7 @@ function Launcher({
             }
             const rows = Array.from(
                 document.querySelectorAll<HTMLButtonElement>(
-                    ".tool-list .ju-button-launcher",
+                    "#launcher button[data-launch-tool]",
                 ),
             );
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -394,8 +395,8 @@ function Launcher({
     }, [onSelectTool, settings.toolKeys, settings.toolEnabled, settingsError]);
 
     return (
-        <div className="launcher-stage">
-            <main className="window main-window" id="launcher">
+        <div className={styles.launcherStage}>
+            <main className={clsx(styles.window, styles.mainWindow)} id="launcher">
                 <WindowTitleBar title="JuJu" icon={jujuIcon}>
                     <JuIconButton label="设置" onClick={onOpenSettings}>
                         <SettingsIcon size={20} strokeWidth={1.8} />
@@ -403,24 +404,25 @@ function Launcher({
                 </WindowTitleBar>
                 {settingsError && <p role="alert" className="ju-error">{settingsError}。请检查日志后重试。</p>}
                 <JuScrollArea
-                    className={`tool-list${settings.compactLauncher ? " compact" : ""}`}
+                    className={clsx(styles.toolList, settings.compactLauncher && styles.compact)}
                 >
                     {toolRows.map((tool) => (
                         <JuButton
                             key={tool.id}
+                            data-launch-tool={tool.id}
                             variant="launcher"
                             onClick={() => onSelectTool(tool.id)}
                         >
                             <span
-                                className={`launcher-tool-icon ${tool.iconClass}`}
+                                className={clsx(styles.launcherToolIcon, tool.iconClass)}
                             >
                                 {tool.icon}
                             </span>
-                            <span className="launcher-tool-name">
+                            <span className={styles.launcherToolName}>
                                 {tool.title}
                             </span>
                             <span
-                                className="key"
+                                className={styles.key}
                                 aria-label={`快捷键 ${tool.key}`}
                             >
                                 {tool.key}

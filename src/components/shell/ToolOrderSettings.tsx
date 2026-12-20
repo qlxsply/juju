@@ -1,4 +1,5 @@
-import "./ToolOrderSettings.css";
+import { clsx } from "clsx";
+import orderStyles from "./ToolOrderSettings.module.css";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { GripVertical } from "lucide-react";
 import { orderedTools } from "../../tools/catalog";
@@ -59,17 +60,17 @@ export function ToolOrderSettings({ order, enabled, onChange, onToggle }: {
         event.preventDefault();
         void move(id, index + (event.key === "ArrowUp" ? -1 : 1));
     };
-    return <div className="tool-order-list" aria-label="工具显示顺序">
+    return <div className={orderStyles.list} aria-label="工具显示顺序">
         {rows.map((tool, index) => <div key={tool.id} data-tool-order-id={tool.id}
-            className={`tool-order-row${target?.id === tool.id ? target.after ? " drop-after" : " drop-before" : ""}`}>
-            <span className={`tool-order-icon ${tool.iconClass}`} aria-hidden="true">{tool.icon}</span>
-            <span className="tool-order-name">{tool.title}</span>
+            className={clsx(orderStyles.row, target?.id === tool.id && (target.after ? orderStyles.dropAfter : orderStyles.dropBefore))}>
+            <span className={clsx(orderStyles.icon, tool.iconClass)} aria-hidden="true">{tool.icon}</span>
+            <span className={orderStyles.name}>{tool.title}</span>
             <JuSwitch ariaLabel={`启用 ${tool.title}`} checked={enabled[tool.id] !== false} disabled={pending}
                 onCheckedChange={(value) => {
                     setPending(true);
                     void onToggle(tool.id, value).finally(() => setPending(false));
                 }} />
-            <button type="button" className="tool-order-handle" disabled={pending}
+            <button type="button" className={orderStyles.handle} disabled={pending}
                 aria-label={`调整 ${tool.title} 的顺序，使用上下方向键或拖动`}
                 onKeyDown={(event) => keyDown(event, tool.id, index)}
                 onPointerDown={(event) => pointerDown(event, tool.id)}

@@ -1,3 +1,5 @@
+import { clsx } from "clsx";
+import toto from "./toto.module.css";
 import { isDesktop, onAppEvent, onFocusChanged, focusToolWindow, openSettingsWindow } from "../../sdk/windows/host";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ClipboardList, Plus, RefreshCw, Settings2 } from "lucide-react";
@@ -333,37 +335,37 @@ export function TotoToolWindow() {
     const dialogTitle = mode === "add" ? "新增" : mode === "edit" ? "编辑" : mode === "complete" ? "完成" : mode === "cancel" ? "取消" : "详情";
 
     return (
-        <div className="toto-tool-window">
+        <div className={toto.toolWindow}>
             <WindowActions>
-                <div className="toto-tool-actions">
+                <div className={toto.toolActions}>
                     <JuButton size="compact" onClick={openAdd}><Plus size={15} /> 新增</JuButton>
                     <JuButton size="compact" variant="outline" onClick={() => void openTotoHistoryWindow()}><ClipboardList size={15} /> 历史</JuButton>
                     <JuButton size="compact" variant="outline" onClick={() => void refresh()}><RefreshCw size={15} /> 刷新</JuButton>
                     <JuButton size="compact" variant="outline" onClick={() => void openSettingsWindow("toto")}><Settings2 size={15} /> 设置</JuButton>
                 </div>
             </WindowActions>
-            {error && mode === null && <p className="ju-error toto-tool-error" role="alert">{error}</p>}
-            <main ref={mainRef} className="toto-main-grid">
+            {error && mode === null && <p className={clsx("ju-error", toto.toolError)} role="alert">{error}</p>}
+            <main ref={mainRef} className={toto.mainGrid}>
                 <TotoTaskList items={items} selectedId={selectedId}
                     onSelect={(item) => setSelectedId(item.id)} onOpen={showDetails} />
             </main>
-            <footer className="toto-tool-footer"><JuStatusBar><span role={notice ? "status" : undefined}>{notice || `进行中：${items.length} 项`}</span><span>Alt+A 新增 · Alt+Q 历史 · Alt+R 刷新 · Alt+D 详情 · Alt+E 编辑 · Alt+F 完成 · Alt+C 取消</span></JuStatusBar></footer>
+            <footer className={toto.toolFooter}><JuStatusBar><span role={notice ? "status" : undefined}>{notice || `进行中：${items.length} 项`}</span><span>Alt+A 新增 · Alt+Q 历史 · Alt+R 刷新 · Alt+D 详情 · Alt+E 编辑 · Alt+F 完成 · Alt+C 取消</span></JuStatusBar></footer>
             <JuDialog
                 title={dialogTitle}
-                className={`toto-item-dialog${mode === "edit" ? " toto-item-dialog--edit" : mode === "detail" || mode === "complete" || mode === "cancel" ? " toto-item-dialog--expanded" : ""}`}
+                className={mode === "edit" ? toto.itemDialogEdit : mode === "detail" || mode === "complete" || mode === "cancel" ? toto.itemDialogExpanded : undefined}
                 open={mode !== null}
                 onOpenChange={(open) => { if (!open && !busyRef.current) { setError(""); setMode(null); } }}
                 footer={mode === "detail" ? <JuButton onClick={() => setMode(null)}>关闭</JuButton> : <><JuButton variant="outline" onClick={() => setMode(null)}>取消</JuButton><JuButton loading={busy} onClick={() => void save()}>{mode === "complete" || mode === "cancel" ? "确认" : mode === "edit" ? "保存" : "新增"}</JuButton></>}
             >
-                {mode === "add" && <div className="toto-quick-editor">
+                {mode === "add" && <div className={toto.quickEditor}>
                     <JuInput label="事项内容" hint={quickEntryHint} autoFocus value={quickInput}
                         onChange={(event) => { setQuickInput(event.currentTarget.value); setQuickPreview(null); }}
                         placeholder="写周报 @1630" />
-                    <div className={`toto-quick-preview${error ? " invalid" : ""}`}><JuText>{error || (quickPreview ? `${quickPreview.content} ${quickPreview.plannedAt ?? "无计划时间"}${quickPreview.reminderAt ? ` 提醒 ${quickPreview.reminderAt}` : ""}` : "输入事项内容及计划时间")}</JuText></div>
+                    <div className={clsx(toto.quickPreview, error && toto.invalid)}><JuText>{error || (quickPreview ? `${quickPreview.content} ${quickPreview.plannedAt ?? "无计划时间"}${quickPreview.reminderAt ? ` 提醒 ${quickPreview.reminderAt}` : ""}` : "输入事项内容及计划时间")}</JuText></div>
                 </div>}
-                {mode === "edit" && <div className="toto-edit-form">
+                {mode === "edit" && <div className={toto.editForm}>
                     <JuInput label="事项内容" value={content} onChange={(event) => setContent(event.currentTarget.value)} />
-                    <div className="toto-time-pair">
+                    <div className={toto.timePair}>
                         <section>
                             <JuCheckbox ariaLabel="启用计划时间" label="计划时间" checked={usePlan} onCheckedChange={(checked) => {
                                 setUsePlan(checked);
@@ -410,8 +412,8 @@ export function TotoToolWindow() {
                     </div>
                     <JuTextarea label="备注" value={notes} onChange={(event) => setNotes(event.currentTarget.value)} />
                 </div>}
-                {(mode === "complete" || mode === "cancel") && <div className="toto-end-form"><p><JuText>确认{mode === "complete" ? "完成" : "取消"}：{target?.content}</JuText></p><JuTextarea label={mode === "complete" ? "完成备注" : "取消备注"} value={notes} onChange={(event) => setNotes(event.currentTarget.value)} /></div>}
-                {mode === "detail" && target && <dl className="toto-item-detail">{[["事项内容", target.content], ["计划时间", target.planned_at ?? "—"], ["提醒时间", target.reminder_at ?? "—"], ["创建时间", target.created_at], ["提醒状态", target.reminder_status], ["响铃时间", target.reminded_at ?? "—"], ["备注", target.notes || "—"]].map(([label, value]) => <div key={label}><dt><JuText>{label}</JuText></dt><dd><JuText>{value}</JuText></dd></div>)}</dl>}
+                {(mode === "complete" || mode === "cancel") && <div className={toto.endForm}><p><JuText>确认{mode === "complete" ? "完成" : "取消"}：{target?.content}</JuText></p><JuTextarea label={mode === "complete" ? "完成备注" : "取消备注"} value={notes} onChange={(event) => setNotes(event.currentTarget.value)} /></div>}
+                {mode === "detail" && target && <dl className={toto.itemDetail}>{[["事项内容", target.content], ["计划时间", target.planned_at ?? "—"], ["提醒时间", target.reminder_at ?? "—"], ["创建时间", target.created_at], ["提醒状态", target.reminder_status], ["响铃时间", target.reminded_at ?? "—"], ["备注", target.notes || "—"]].map(([label, value]) => <div key={label}><dt><JuText>{label}</JuText></dt><dd><JuText>{value}</JuText></dd></div>)}</dl>}
                 {error && mode !== "add" && <p className="ju-error" role="alert"><JuText>{error}</JuText></p>}
             </JuDialog>
         </div>

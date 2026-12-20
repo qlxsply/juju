@@ -1,4 +1,5 @@
-import "./showcase.css";
+import { clsx } from "clsx";
+import showcase from "./showcase.module.css";
 import { isDesktop, onAppEvent } from "../../sdk/windows/host";
 import { useEffect, useState } from "react";
 import { Temporal } from "@js-temporal/polyfill";
@@ -81,16 +82,16 @@ export default function DesignSystemShowcase() {
     }, []);
 
     return (
-        <div className="design-system-workbench">
-            <div className="showcase-body">
-                <JuScrollArea as="aside" className="showcase-sidebar">
+        <div className={showcase.designSystemWorkbench}>
+            <div className={showcase.body}>
+                <JuScrollArea as="aside" className={showcase.sidebar}>
                     <nav aria-label="设计系统导航">
                         {pageGroups.map((group) => (
                             <details key={group.title} open={group.pages.includes(page)}>
                                 <summary>{group.title}</summary>
-                                <div className="showcase-nav-children">
+                                <div className={showcase.navChildren}>
                                     {group.pages.map((item) => (
-                                        <a key={item.id} className="showcase-nav-link" href={`#${encodeURIComponent(item.id)}`}
+                                        <a key={item.id} className={showcase.navLink} href={`#${encodeURIComponent(item.id)}`}
                                             aria-current={item === page ? "page" : undefined}>
                                             {item.title}
                                         </a>
@@ -100,12 +101,12 @@ export default function DesignSystemShowcase() {
                         ))}
                     </nav>
                 </JuScrollArea>
-                <main className="showcase-main">
-                    <JuScrollArea key={page.id} className="showcase-page-scroll" label={page.title}>
-                        <div className="showcase-content">
-                            {componentGuide && <section className="showcase-environment" aria-labelledby="showcase-environment-title">
-                                <h2 className="showcase-region-title" id="showcase-environment-title">演示环境</h2>
-                                <div className="showcase-environment-controls">
+                <main className={showcase.main}>
+                    <JuScrollArea key={page.id} label={page.title}>
+                        <div className={showcase.content}>
+                            {componentGuide && <section className={showcase.environment} aria-labelledby="showcase-environment-title">
+                                <h2 className={showcase.regionTitle} id="showcase-environment-title">演示环境</h2>
+                                <div className={showcase.environmentControls}>
                                     <JuSelect label="应用主题" value={mode} onValueChange={(value) => setMode(value as typeof mode)}
                                         options={[
                                             { value: "system", label: "跟随系统" },
@@ -126,9 +127,9 @@ export default function DesignSystemShowcase() {
                                         }} />
                                 </div>
                             </section>}
-                            {componentGuide && <section className="showcase-component-guide" aria-labelledby="showcase-guide-title">
-                                <h2 className="showcase-region-title" id="showcase-guide-title">组件说明</h2>
-                                <dl className="showcase-component-details">
+                            {componentGuide && <section className={showcase.componentGuide} aria-labelledby="showcase-guide-title">
+                                <h2 className={showcase.regionTitle} id="showcase-guide-title">组件说明</h2>
+                                <dl className={showcase.componentDetails}>
                                     <dt>组件名称</dt>
                                     <dd><code>{componentGuide.name}</code></dd>
                                     <dt>代码文件</dt>
@@ -146,10 +147,10 @@ export default function DesignSystemShowcase() {
                                 </dl>
                             </section>}
                             <TimeContextStore.Provider value={previewTime}>
-                                <div className="showcase-example-list component-examples"
+                                <div className={clsx(showcase.exampleList, showcase.componentExamples)}
                                     role={componentGuide ? "region" : undefined}
                                     aria-labelledby={componentGuide ? "showcase-examples-title" : undefined}>
-                                    {componentGuide && <p className="showcase-region-title" id="showcase-examples-title">使用样例</p>}
+                                    {componentGuide && <p className={showcase.regionTitle} id="showcase-examples-title">使用样例</p>}
                                     {page.content}
                                 </div>
                             </TimeContextStore.Provider>

@@ -1,4 +1,6 @@
-import "./reminder.css";
+import { clsx } from "clsx";
+import toto from "./toto.module.css";
+import reminder from "./reminder.module.css";
 import { isDesktop, onAppEvent, onWindowEvent, windowKey, closeCurrentToolWindow } from "../../sdk/windows/host";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { JuButton, JuScrollArea, JuText } from "../../components/ju";
@@ -87,16 +89,16 @@ export function TotoReminderWindow() {
     }, []);
 
     return (
-        <div className="toto-reminder-window">
-            <JuScrollArea as="main" className="toto-reminder-body">
-                {item ? <dl className="toto-item-detail">{[
+        <div className={reminder.reminderWindow}>
+            <JuScrollArea as="main" className={reminder.reminderBody}>
+                {item ? <dl className={toto.itemDetail}>{[
                     ["事项内容", item.content],
                     ["计划时间", item.planned_at ?? "无"],
                     ["备注", item.notes || "无"],
                 ].map(([label, value]) => <div key={label}><dt><JuText>{label}</JuText></dt><dd><JuText>{value}</JuText></dd></div>)}</dl> : <p>{error || "正在加载提醒…"}</p>}
                 {error && <p role="alert">{error}</p>}
             </JuScrollArea>
-            <footer className="ju-dialog-footer toto-reminder-actions">
+            <footer className={clsx("ju-dialog-footer", reminder.reminderActions)}>
                 <JuButton variant="outline" disabled={busy || !item} onClick={() => void resolve(true)}>稍等</JuButton>
                 <JuButton disabled={busy || !item} onClick={() => void resolve(false)}>收到</JuButton>
             </footer>

@@ -1,3 +1,4 @@
+import showcase from "./showcase.module.css";
 import { useState } from "react";
 import { JuButton, JuInput, JuList, JuSelect } from "../../components/ju";
 import { ShowcaseExample } from "./ShowcaseExample";
@@ -31,7 +32,7 @@ export function LayoutGuide() {
         </ShowcaseExample>
         <ShowcaseExample title="按钮高度与间距网格" wide
             description="页面按 8px 排布，组件按 4px 排布，局部可用 2px 微调。固定控件用整数行高，悬停和聚焦时保持尺寸不变。">
-            <div className="showcase-focus-actions">
+            <div className={showcase.focusActions}>
                 <JuButton size="compact">紧凑 28</JuButton>
                 <JuButton>标准 36</JuButton>
                 <JuButton size="large">大型 40</JuButton>

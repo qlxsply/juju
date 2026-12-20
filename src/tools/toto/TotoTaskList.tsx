@@ -1,3 +1,5 @@
+import { clsx } from "clsx";
+import toto from "./toto.module.css";
 import { useId, type KeyboardEvent } from "react";
 import type { TotoItem } from "./model";
 import { JuList, JuOverflowText, JuRelativeTime, JuText, type JuListColumn } from "../../components/ju";
@@ -60,14 +62,14 @@ export function TotoTaskList({ items, selectedId, onSelect, onOpen }: {
                 resetKey={items} targetLabel="计划时间" tabIndex={-1} /> },
         { key: "reminder_at", title: "提醒时间", width: 160, render: item => item.reminder_at ?? "—" },
         { key: "reminder_status", title: "提醒状态", width: 85, render: item =>
-            <JuText className={`toto-status status-${item.reminder_status === "已提醒" ? "reminded" : item.reminder_status === "未提醒" ? "pending" : "none"}`}>
+            <JuText className={clsx(toto.status, item.reminder_status === "已提醒" ? toto.statusReminded : item.reminder_status === "未提醒" ? toto.statusPending : toto.statusNone)}>
                 {item.reminder_status}
             </JuText> },
         { key: "created_at", title: "创建时间", width: 160 },
         { key: "notes", title: "备注", minWidth: 100, render: item => <JuOverflowText text={item.notes || "—"} tabIndex={-1} /> },
     ];
 
-    return <div className="toto-task-list">
+    return <div className={toto.taskList}>
         <JuText id={instructionsId} className="sr-only">使用上下方向键选择事项，回车查看完整详情。左右方向键查看计划时间，按 Escape 返回事项。</JuText>
         <JuList label="ToTo 进行中事项" rows={items} rowKey="id" columns={columns}
             selectedKey={activeId ?? null} maxHeight="100%" headerHeight={40} appearance="status"

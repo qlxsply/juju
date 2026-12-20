@@ -1,5 +1,6 @@
-import "./settings.css";
-import "./updates.css";
+import { clsx } from "clsx";
+import styles from "./settings.module.css";
+import updates from "./updates.module.css";
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauri } from "@tauri-apps/api/core";
@@ -508,12 +509,12 @@ export function SettingsPage({
         }
         if (page === "updates") {
             return (
-                <div className="updates-page">
+                <div className={updates.updatesPage} data-settings-page="updates">
                     <SettingsSection title="版本信息">
-                        <div className="update-card-heading">
+                        <div className={updates.updateCardHeading}>
                             <img src={jujuIcon} alt="" width={40} height={40} />
-                            <div className="update-info">
-                                <div className="update-version">
+                            <div className={updates.updateInfo}>
+                                <div className={updates.updateVersion}>
                                     <strong>JuJu</strong>
                                     <span><span className="sr-only">当前版本 </span>{appVersion ? `v${appVersion}` : "—"}</span>
                                     <JuBadge variant={environment.development ? "warning" : "success"}>
@@ -521,13 +522,13 @@ export function SettingsPage({
                                         {environment.development ? "开发版" : "正式版"}
                                     </JuBadge>
                                 </div>
-                                <p className="update-status" role="status">
+                                <p className={updates.updateStatus} role="status">
                                     {environment.development ? "开发版不提供在线更新。" : updateMessage}
                                     {!environment.development && latestVersion && !updateVersion && !checkingUpdate &&
                                         <span>最新版本 v{latestVersion}</span>}
                                 </p>
                             </div>
-                            {!environment.development && <div className="update-actions">
+                            {!environment.development && <div className={updates.updateActions}>
                                 <JuButton size="compact" variant="outline" loading={checkingUpdate} disabled={installingUpdate}
                                     onClick={() => {
                                         setCheckingUpdate(true);
@@ -579,24 +580,24 @@ export function SettingsPage({
     return (
         <>
             <WindowFrame title="JuJu 设置" icon={jujuIcon} onClose={onBack}>
-                <div className="settings-window">
-                    <JuScrollArea as="aside" className="settings-sidebar">
-                        <div className="app-nav-group">
+                <div className={styles.window}>
+                    <JuScrollArea as="aside" className={styles.sidebar}>
+                        <div className={styles.appNavGroup}>
                             <JuButton
                                 variant="navHead"
                                 onClick={() => setAppGroupOpen(!appGroupOpen)}
                             >
-                                <span className="nav-head-inner">
+                                <span className={styles.navHeadInner}>
                                     <SettingsIcon size={17} />
                                     应用设置
                                 </span>
                                 <ChevronDown
-                                    className="nav-chevron"
+                                    className={styles.navChevron}
                                     size={15}
                                 />
                             </JuButton>
                             {appGroupOpen && (
-                                <div className="settings-subnav settings-subnav-app">
+                                <div className={clsx(styles.subnav, styles.subnavApp)}>
                                     {appNavigation.map(
                                         ({ id, label, icon: Icon }) => (
                                             <JuButton
@@ -616,22 +617,22 @@ export function SettingsPage({
                                 </div>
                             )}
                         </div>
-                        <div className="tools-nav-group">
+                        <div className={styles.toolsNavGroup}>
                             <JuButton
                                 variant="navHead"
                                 onClick={() => setToolGroupOpen(!toolGroupOpen)}
                             >
-                                <span className="nav-head-inner">
+                                <span className={styles.navHeadInner}>
                                     <BriefcaseBusiness size={17} />
                                     工具设置
                                 </span>
                                 <ChevronDown
-                                    className="nav-chevron"
+                                    className={styles.navChevron}
                                     size={15}
                                 />
                             </JuButton>
                             {toolGroupOpen && (
-                                <div className="settings-subnav settings-subnav-tools">
+                                <div className={clsx(styles.subnav, styles.subnavTools)}>
                                     {toolNavigation.map((tool) => {
                                         const Icon = tool.icon ?? Puzzle;
                                         return <JuButton
@@ -643,8 +644,7 @@ export function SettingsPage({
                                             }
                                             onClick={() => setPage(tool.id)}
                                         >
-                                            {tool.image ? <img className="settings-tool-icon" src={tool.image} width={17} height={17} alt="" /> : <Icon
-                                                className="settings-tool-icon"
+                                            {tool.image ? <img src={tool.image} width={17} height={17} alt="" /> : <Icon
                                                 size={17}
                                                 strokeWidth={1.8}
                                                 style={{ color: tool.color }}
@@ -657,7 +657,7 @@ export function SettingsPage({
                             )}
                         </div>
                     </JuScrollArea>
-                    <JuScrollArea as="main" className="settings-content-main" key={page}>
+                    <JuScrollArea as="main" className={styles.contentMain} key={page}>
                         {error && (
                             <p className="ju-error" role="alert">
                                 {error}

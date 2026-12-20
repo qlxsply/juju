@@ -204,6 +204,8 @@ pnpm release:check juju_v3.0.1
 
 ## 三、参与开发
 
+开发前请阅读 [JuJu 开发指南](docs/development.md)。[新增工具流程](docs/development.md#new-tool) 包含可运行示例、前后台分工、Rust 服务扩展条件和验收清单。
+
 ### 技术架构
 
 ```text
@@ -252,7 +254,7 @@ Tauri 2 在 Windows 使用 WebView2；React 负责交互，Monaco Editor 用于 
 
 新增内置工具时，在 `src/tools/<工具 ID>/` 放置 `manifest.json`、`ui.tsx`、图标和可选的 `settings.tsx`、`background.ts`；[ToTo](src/tools/toto/manifest.json) 提供了完整示例。声明描述启动器入口、窗口规格、就绪条件和后台入口。使用已有 SDK 能力的工具由前端和 Rust 构建自动发现。
 
-工具样式放在各自的 `src/tools/<工具 ID>/`，由 `ui.tsx` 或对应视图引入。使用工具前缀限定选择器，覆盖公共组件时限定在当前工具的容器或专用类内。公共组件样式与组件放在同一目录，由组件显式引入；使用 `src/design-system/` 中的颜色、尺寸、行高和间距令牌。`src/styles.css` 仅汇总全局基础样式和第三方样式。
+启动器、设置页和工具采用 CSS Modules，公共组件保留同目录普通 CSS。详见[前端与界面规范](docs/development.md#frontend)。
 
 `pnpm build` 和 Cargo 共用 `scripts/tool-manifest.mjs` 与 `scripts/build-builtin-tools.mjs` 校验清单、资源、窗口及配置引用。新增工具使用唯一 ID、单键和顺序值，顺序值取现有最大值之后。运行 `node scripts/build-builtin-tools.mjs --check` 可单独检查。
 

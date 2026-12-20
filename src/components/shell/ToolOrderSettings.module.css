@@ -1,9 +1,9 @@
-.tool-order-list {
+.list {
     overflow: hidden;
     border: 1px solid var(--border);
     border-radius: var(--radius-control);
 }
-.tool-order-row {
+.row {
     position: relative;
     display: flex;
     min-height: 48px;
@@ -11,10 +11,10 @@
     gap: 12px;
     padding: 4px 12px;
 }
-.tool-order-row + .tool-order-row { border-top: 1px solid var(--border); }
-.tool-order-icon { display: flex; flex: none; align-items: center; }
-.tool-order-name { flex: 1; }
-.tool-order-handle {
+.row + .row { border-top: 1px solid var(--border); }
+.icon { display: flex; flex: none; align-items: center; }
+.name { flex: 1; }
+.handle {
     display: grid;
     width: 32px;
     height: 32px;
@@ -26,10 +26,10 @@
     cursor: grab;
     touch-action: none;
 }
-.tool-order-handle:active { cursor: grabbing; }
-.tool-order-handle:disabled { cursor: wait; }
-.tool-order-row.drop-before::before,
-.tool-order-row.drop-after::after {
+.handle:active { cursor: grabbing; }
+.handle:disabled { cursor: wait; }
+.row.dropBefore::before,
+.row.dropAfter::after {
     position: absolute;
     right: 0;
     left: 0;
@@ -38,5 +38,5 @@
     content: "";
     pointer-events: none;
 }
-.tool-order-row.drop-before::before { top: 0; }
-.tool-order-row.drop-after::after { bottom: 0; }
+.row.dropBefore::before { top: 0; }
+.row.dropAfter::after { bottom: 0; }

@@ -1,4 +1,4 @@
-.json-tool-window {
+.toolWindow {
     position: relative;
     display: flex;
     width: 100%;
@@ -10,16 +10,15 @@
     color: var(--foreground);
 }
 
-.json-status-bar,
-.json-file-heading,
-.json-editor-heading,
-.json-sidebar-actions {
+.statusBar,
+.fileHeading,
+.sidebarActions {
     display: flex;
     flex: none;
     align-items: center;
 }
 
-.json-toolbar-actions {
+.toolbarActions {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -29,11 +28,11 @@
     justify-content: flex-end;
 }
 
-.json-toolbar-actions > * {
+.toolbarActions > * {
     flex-shrink: 0;
 }
 
-.json-toolbar-actions .ju-button:not([aria-haspopup]) {
+.toolbarActions :global(.ju-button):not([aria-haspopup]) {
     min-width: 0;
     height: var(--button-height-sm);
     gap: var(--button-icon-gap);
@@ -41,18 +40,18 @@
     font-size: var(--font-size-sm);
 }
 
-.json-tool-divider { width: 1px; height: 20px; background: var(--border); }
-.json-heading-actions { display: flex; gap: 4px; align-items: center; }
-.json-status-bar > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.json-status-bar [role="status"] { color: var(--foreground); }
+.toolDivider { width: 1px; height: 20px; background: var(--border); }
+.headingActions { display: flex; gap: 4px; align-items: center; }
+.statusBar > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.statusBar [role="status"] { color: var(--foreground); }
 
-.json-tool-body {
+.toolBody {
     display: flex;
     min-height: 0;
     flex: 1;
 }
 
-.json-document-sidebar {
+.documentSidebar {
     --json-compare-accent: #68518e;
     --json-compare-soft: #eee9f7;
     display: flex;
@@ -64,12 +63,12 @@
     background: var(--surface);
 }
 
-:root[data-theme="dark"] .json-document-sidebar {
+:root[data-theme="dark"] .documentSidebar {
     --json-compare-accent: #cbb5e8;
     --json-compare-soft: #3a304a;
 }
 
-.json-file-heading {
+.fileHeading {
     height: 48px;
     justify-content: space-between;
     padding: 0 14px;
@@ -77,13 +76,13 @@
     font-size: 12px;
 }
 
-.json-file-heading span {
+.fileHeading span {
     color: var(--muted-foreground);
     font-size: 11px;
 }
 
-.json-file-heading-title { display: flex; align-items: center; gap: 8px; }
-.json-file-heading .json-compare-mode-label {
+.fileHeadingTitle { display: flex; align-items: center; gap: 8px; }
+.fileHeading .compareModeLabel {
     padding: 2px 6px;
     border-radius: var(--radius-control);
     background: var(--json-compare-soft);
@@ -91,7 +90,7 @@
     font-size: 10px;
 }
 
-.json-filter {
+.filter {
     display: flex;
     height: var(--control-height);
     flex: none;
@@ -105,7 +104,7 @@
     color: var(--muted-foreground);
 }
 
-.json-filter input {
+.filter input {
     width: 100%;
     border: 0;
     outline: 0;
@@ -113,19 +112,19 @@
     color: var(--foreground);
 }
 
-.json-filter:has(input:focus-visible) {
+.filter:has(input:focus-visible) {
     outline: var(--focus-outline);
     outline-offset: var(--focus-outline-offset);
 }
-.json-filter input:focus-visible { outline: none; }
+.filter input:focus-visible { outline: none; }
 
-.json-documents-scroll { flex: 1; }
-.json-document-list {
+.documentsScroll { flex: 1; }
+.documentList {
     padding: 0 6px;
     outline: none;
 }
 
-.json-document-row {
+.documentRow {
     display: flex;
     min-height: 40px;
     line-height: var(--line-height-control);
@@ -138,26 +137,26 @@
     user-select: none;
 }
 
-.json-document-row:hover {
+.documentRow:hover {
     background: var(--surface-hover);
 }
 
-.json-document-row.selected {
+.documentRow.selected {
     background: var(--primary-soft);
     color: var(--primary);
     box-shadow: inset 3px 0 0 var(--primary);
 }
 
-.json-document-row.compare-selected {
+.documentRow.compareSelected {
     background: var(--json-compare-soft);
     color: var(--json-compare-accent);
     box-shadow: inset 3px 0 0 var(--json-compare-accent);
 }
 
-.json-document-row { position: relative; }
-.json-document-row.dragging { opacity: 0.5; }
-.json-document-row.drop-before::before,
-.json-document-row.drop-after::after {
+.documentRow { position: relative; }
+.documentRow.dragging { opacity: 0.5; }
+.documentRow.dropBefore::before,
+.documentRow.dropAfter::after {
     content: "";
     position: absolute;
     left: 0;
@@ -166,14 +165,14 @@
     background: var(--primary);
     pointer-events: none;
 }
-.json-document-row.drop-before::before { top: -2px; }
-.json-document-row.drop-after::after { bottom: -2px; }
+.documentRow.dropBefore::before { top: -2px; }
+.documentRow.dropAfter::after { bottom: -2px; }
 
-.json-document-list[tabindex]:focus-visible {
+.documentList[tabindex]:focus-visible {
     outline: none;
 }
 
-.json-document-select {
+.documentSelect {
     display: flex;
     min-width: 0;
     height: 36px;
@@ -189,18 +188,18 @@
     outline: none;
 }
 
-.json-document-select span {
+.documentSelect span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.json-document-select svg {
+.documentSelect svg {
     flex: none;
     color: var(--muted-foreground);
 }
 
-.json-document-row input {
+.documentRow input {
     width: 100%;
     height: 28px;
     border: 1px solid var(--border);
@@ -210,11 +209,11 @@
     color: var(--foreground);
 }
 
-.json-rename { min-width: 0; flex: 1; padding: 4px 0; }
-.json-rename input[aria-invalid="true"] { border-color: var(--destructive); }
-.json-rename span { display: block; margin-top: 4px; color: var(--destructive); font-size: 11px; overflow-wrap: anywhere; }
+.rename { min-width: 0; flex: 1; padding: 4px 0; }
+.rename input[aria-invalid="true"] { border-color: var(--destructive); }
+.rename span { display: block; margin-top: 4px; color: var(--destructive); font-size: 11px; overflow-wrap: anywhere; }
 
-.json-document-select .json-compare-badge {
+.documentSelect .compareBadge {
     display: inline-flex;
     width: 22px;
     height: 22px;
@@ -230,11 +229,11 @@
     font-size: 10px;
 }
 
-.json-document-row.compare-unavailable,
-.json-document-row.compare-unavailable .json-document-select { cursor: not-allowed; }
-.json-document-row.compare-unavailable:hover { background: transparent; }
+.documentRow.compareUnavailable,
+.documentRow.compareUnavailable .documentSelect { cursor: not-allowed; }
+.documentRow.compareUnavailable:hover { background: transparent; }
 
-.json-sidebar-actions {
+.sidebarActions {
     height: 40px;
     justify-content: flex-end;
     gap: 2px;
@@ -242,12 +241,12 @@
     box-shadow: inset 0 1px var(--border);
 }
 
-.json-sidebar-actions .ju-icon-button {
+.sidebarActions :global(.ju-icon-button) {
     width: var(--icon-button-size-sm);
     height: var(--icon-button-size-sm);
 }
 
-.json-status-bar {
+.statusBar {
     min-height: 30px;
     justify-content: space-between;
     padding: 0 16px;

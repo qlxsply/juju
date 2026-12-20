@@ -1,4 +1,4 @@
-.toto-history-filterbar {
+.historyFilterbar {
     display: grid;
     grid-template-columns: minmax(190px, 1fr) 116px minmax(230px, 300px) auto auto;
     align-items: center;
@@ -7,14 +7,14 @@
     border-bottom: 1px solid var(--border);
 }
 
-.toto-history-filterbar .ju-field-heading:has(.ju-field-label.sr-only):not(:has(.ju-message-icon)) { display: none; }
+.historyFilterbar :global(.ju-field-heading):has(:global(.ju-field-label):global(.sr-only)):not(:has(:global(.ju-message-icon))) { display: none; }
 
-.toto-history-filterbar > .ju-field {
+.historyFilterbar > :global(.ju-field) {
     min-width: 0;
     margin: 0;
 }
 
-.toto-history-filterbar > .ju-button {
+.historyFilterbar > :global(.ju-button) {
     min-width: 60px;
     height: var(--button-height);
     flex: none;
@@ -22,18 +22,18 @@
     white-space: nowrap;
 }
 
-.toto-history-table {
+.historyTable {
     min-height: 0;
     flex: 1;
 }
-.toto-history-table > .ju-list {
+.historyTable > :global(.ju-list) {
     border: 0;
     border-radius: 0;
 }
-.toto-history-table .ju-scroll-viewport { scroll-padding-block-start: var(--ju-list-header-height); }
-.toto-history-table .ju-list-table tbody tr { cursor: pointer; }
+.historyTable :global(.ju-scroll-viewport) { scroll-padding-block-start: var(--ju-list-header-height); }
+.historyTable :global(.ju-list-table) tbody tr { cursor: pointer; }
 
-.toto-history-pagination {
+.historyPagination {
     display: flex;
     min-height: 52px;
     flex: none;
@@ -46,7 +46,7 @@
     font-size: 11px;
 }
 
-.toto-history-pagination > div {
+.historyPagination > div {
     display: flex;
     flex: none;
     align-items: center;
@@ -54,7 +54,7 @@
     white-space: nowrap;
 }
 
-.toto-history-pagination .ju-button {
+.historyPagination :global(.ju-button) {
     min-width: 58px;
     height: 30px;
     padding: 0 9px;
@@ -62,11 +62,11 @@
     white-space: nowrap;
 }
 
-.toto-history-pagination .ju-field {
+.historyPagination :global(.ju-field) {
     width: 78px;
 }
 
-.toto-history-error {
+.historyError {
     margin: 0;
     padding: 6px 14px;
 }

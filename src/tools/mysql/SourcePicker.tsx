@@ -1,3 +1,4 @@
+import compareStyles from "./compare.module.css";
 import { Eye, Table2 } from "lucide-react";
 import { JuInput, JuList, JuListPanel, JuListToolbar, JuOverflowText } from "../../components/ju";
 import { labelKind, objectKey } from "./model";
@@ -9,7 +10,7 @@ export function ObjectsPicker({ model, other, busy }: { model: CompareSource; ot
     const { objects, selected, search } = source;
     const disabled = busy || !source.schema;
     const checked = new Set(selected);
-    return <section className="mysql-object-picker" aria-label={`${model.side} 表与视图`} aria-busy={model.pending} inert={model.pending}>
+    return <section className={compareStyles.objectPicker} aria-label={`${model.side} 表与视图`} aria-busy={model.pending} inert={model.pending}>
         <JuListPanel>
             <JuListToolbar actions={[
                 { key: "all", label: "全选此库", disabled: disabled || !objects.length, onClick: () => select(objects.map(objectKey)) },
@@ -31,7 +32,7 @@ export function ObjectsPicker({ model, other, busy }: { model: CompareSource; ot
                 emptyMessage={!source.schema ? `请选择${model.trail.at(-1)!.label}` : objects.length ? "没有匹配对象" : "此库没有可见表或视图"}
                 columns={[
                     { key: "object", title: "对象名称", minWidth: 135, grow: 45, render: object =>
-                        <span className="mysql-object-choice">
+                        <span className={compareStyles.objectChoice}>
                             {object.kind === "table" ? <Table2 size={16} /> : <Eye size={16} />}
                             <JuOverflowText text={object.name} tabIndex={-1} />
                         </span> },

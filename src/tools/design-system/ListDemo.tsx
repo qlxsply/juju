@@ -1,3 +1,4 @@
+import showcase from "./showcase.module.css";
 import { useRef, useState } from "react";
 import {
     filterListRows, JuInput, JuList, JuListPanel, JuListRowActions, JuListToolbar, JuSelect, JuSlider,
@@ -85,7 +86,7 @@ function useOrderDemo() {
         { key: "quantity", title: "数量", width: 70, align: "right" },
         { key: "amount", title: "金额", width: 100, align: "right", render: row => currency.format(row.unitPrice * row.quantity / 100) },
         { key: "tradedAt", title: "交易时间", minWidth: 172, render: row => dateTime.format(row.tradedAt) },
-        { key: "status", title: "交易状态", width: 100, render: row => <span className="showcase-list-status" data-tone={row.status.tone}>{row.status.label}</span> },
+        { key: "status", title: "交易状态", width: 100, render: row => <span className={showcase.listStatus} data-tone={row.status.tone}>{row.status.label}</span> },
         { key: "source", title: "交易来源", minWidth: 108 },
         { key: "salesperson", title: "业务员", minWidth: 96 },
     ];
@@ -100,8 +101,8 @@ export function ListDemo() {
     const [width, setWidth] = useState(1400);
     const [height, setHeight] = useState(340);
 
-    return <div className="showcase-list-demo">
-        <div className="showcase-list-controls">
+    return <div className={showcase.listDemo}>
+        <div className={showcase.listControls}>
             <JuSelect label="表格风格" value={appearance}
                 options={[{ value: "striped", label: "斑马纹表格" }, { value: "status", label: "状态表格" }]}
                 onValueChange={value => setAppearance(value === "status" ? "status" : "striped")} />

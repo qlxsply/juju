@@ -1,3 +1,5 @@
+import { clsx } from "clsx";
+import mysql from "./mysql.module.css";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Eye, EyeOff, X } from "lucide-react";
 import {
@@ -104,12 +106,12 @@ function PemField({ label, file, error, hint, onChange }: {
 }) {
     const input = useRef<HTMLInputElement>(null);
     const id = useId();
-    return <div className="mysql-pem">
+    return <div className={mysql.pem}>
         <div className="ju-field-heading">
             <label className="ju-field-label" htmlFor={id}>{label}</label>
             <JuMessageIcon fieldId={id} messages={error ? [{ level: "error", text: error }] : hint ? [{ level: "info", text: hint }] : []} />
         </div>
-        <div className="mysql-pem-picker">
+        <div className={mysql.pemPicker}>
             <input hidden type="file" ref={input} accept=".pem,.crt,.cer,.key" onChange={event => {
                 const selected = event.target.files?.[0];
                 if (selected) onChange(selected);
@@ -306,8 +308,8 @@ export function ConnectionsPane({ profiles, onChange, canSave, work }: {
         { key: "status", title: "状态", minWidth: 150, render: profile => {
             const check = currentCheck(profile);
             const testing = probe.pending === profile.config.id || (probe.pending === "all" && batchRow === profile.config.id);
-            return <div className="mysql-check-result">
-                <span className="mysql-connection-status" data-tone={check?.tone} title={testing ? undefined : status(profile)}>
+            return <div className={mysql.checkResult}>
+                <span className={mysql.connectionStatus} data-tone={check?.tone} title={testing ? undefined : status(profile)}>
                     {testing ? "测试中" : status(profile)}
                 </span>
                 {!testing && check?.error && <MysqlNotice level="error" text={check.error} />}
@@ -351,7 +353,7 @@ export function ConnectionsPane({ profiles, onChange, canSave, work }: {
             destructive onConfirm={confirmDelete} />}
         <JuDialog title={editing?.original ? "编辑连接" : "新增连接"} open={Boolean(editing)} onOpenChange={open => {
             if (!open && !work.busy) { probe.cancel(); setEditing(null); }
-        }} titleAccessory={notice && <MysqlNotice {...notice} />} className="mysql-dialog mysql-connection-dialog" footer={<>
+        }} titleAccessory={notice && <MysqlNotice {...notice} />} className={clsx(mysql.dialog, mysql.connectionDialog)} footer={<>
             <JuButton variant="outline" disabled={work.committing} onClick={() => {
                 if (work.busy) work.cancel();
                 else { probe.cancel(); setEditing(null); }
@@ -361,15 +363,15 @@ export function ConnectionsPane({ profiles, onChange, canSave, work }: {
             </JuButton>
             <JuButton type="submit" form="mysql-connection-editor" loading={work.committing} disabled={!canSave || work.busy}>保存</JuButton>
         </>}>
-            {editing && <form ref={form} id="mysql-connection-editor" onSubmit={save} noValidate><fieldset className="mysql-form" disabled={work.busy}>
+            {editing && <form ref={form} id="mysql-connection-editor" onSubmit={save} noValidate><fieldset className={mysql.form} disabled={work.busy}>
                 <JuInput label="连接名称" placeholder="例如：本地开发数据库" required maxLength={100} value={editing.name} error={fieldErrors.name} onChange={event => edit({ name: event.target.value })} />
-                <div className="mysql-address">
+                <div className={mysql.address}>
                     <JuInput label="主机" required value={editing.config.host} error={fieldErrors.host} onChange={event => editConfig({ host: event.target.value })} />
                     <JuInput label="端口" required type="number" min={1} max={65535} value={editing.config.port || ""}
                         error={fieldErrors.port} onChange={event => editConfig({ port: Number(event.target.value) })} />
                 </div>
                 <JuInput label="用户名" required value={editing.config.user} error={fieldErrors.user} onChange={event => editConfig({ user: event.target.value })} />
-                <div className="mysql-password">
+                <div className={mysql.password}>
                     <JuInput label="密码" type={editing.show ? "text" : "password"} value={editing.password}
                         autoComplete="new-password" onChange={event => edit({ password: event.target.value })} />
                     <PasswordToggle visible={editing.show} toggle={() => setEditing({ ...editing, show: !editing.show })} />
@@ -378,15 +380,15 @@ export function ConnectionsPane({ profiles, onChange, canSave, work }: {
                 <JuSelect label="加密模式" required value={editing.config.transport} options={transports}
                     description={`${transportHelp[editing.config.transport]}\n强制加密及以上模式支持客户端证书认证。`}
                     onValueChange={value => editConfig({ transport: value as MysqlConnectionConfig["transport"] })} />
-                <details ref={advanced} className="mysql-advanced">
+                <details ref={advanced} className={mysql.advanced}>
                     <summary>高级配置</summary>
-                    <div className="mysql-timeouts">
+                    <div className={mysql.timeouts}>
                         <JuInput label="连接超时（秒）" type="number" min={1} max={300} value={editing.config.connectTimeoutSec || ""}
                             error={fieldErrors.connectTimeoutSec} onChange={event => editConfig({ connectTimeoutSec: Number(event.target.value) })} />
                         <JuInput label="读取超时（秒）" type="number" min={1} max={3600} value={editing.config.readTimeoutSec || ""}
                             error={fieldErrors.readTimeoutSec} onChange={event => editConfig({ readTimeoutSec: Number(event.target.value) })} />
                     </div>
-                    {allowsClientCert(editing.config.transport) && <div className="mysql-form mysql-certificates">
+                    {allowsClientCert(editing.config.transport) && <div className={clsx(mysql.form, mysql.certificates)}>
                         {verifiesCa(editing.config.transport) && <PemField label="CA 证书（可选）" file={editing.files.ca}
                             error={fieldErrors.ca} hint="未选择时使用系统信任的根证书。"
                             onChange={ca => edit({ files: { ...editing.files, ca } })} />}
@@ -408,7 +410,7 @@ export function ConnectionsPane({ profiles, onChange, canSave, work }: {
             {detail && <JuButton variant="outline" disabled={work.busy} onClick={() => copy(detail)}>复制</JuButton>}
             <JuButton onClick={() => setDetail(null)}>关闭</JuButton>
         </>}>
-            {detail && <dl className="mysql-meta" key={detail.config.id}>
+            {detail && <dl className={mysql.meta} key={detail.config.id}>
                 {properties(detail).map(([label, value, masked]) => <div key={label}>
                     <dt>{label}</dt>
                     <dd>{masked ? <JuRevealText label={label} value={value} /> : value || "—"}</dd>

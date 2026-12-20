@@ -1,3 +1,4 @@
+import updates from "./updates.module.css";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { ChevronDown, Download, History, RefreshCw, Trash2 } from "lucide-react";
@@ -65,25 +66,25 @@ export function DiagnosticsPanel({ settings, commit, logDirectory }: {
                 { value: "trace", label: "深度调试日志" },
             ]} onValueChange={value => void commit({ ...settings, logLevel: value as AppSettings["logLevel"] })} />
         </SettingRow>
-        {level !== "info" && <details className="diagnostic-scope">
+        {level !== "info" && <details className={updates.diagnosticScope}>
             <summary>
                 <span>调试范围</span>
                 <span>{selected.length ? `已选 ${selected.length} 项` : "全部模块"}</span>
                 <ChevronDown size={16} aria-hidden="true" />
             </summary>
             <p>未选择时记录全部模块，警告和错误始终记录。</p>
-            <div className="diagnostic-options">{modules.map(([id, label]) =>
+            <div className={updates.diagnosticOptions}>{modules.map(([id, label]) =>
                 <JuCheckbox key={id} checked={selected.includes(id)} label={label}
                     onCheckedChange={checked => void commit({ ...settings, logModules: checked
                         ? [...selected, id] : selected.filter(item => item !== id) })} />)}</div>
         </details>}
         <PathRow path={logDirectory} label="应用日志" onOpen={openLogDirectory} />
-        {status && <div className="diagnostic-toolbar">
+        {status && <div className={updates.diagnosticToolbar}>
             <dl>
                 <div><dt>当前会话</dt><dd>{status.sessionId}</dd></div>
                 <div><dt>日志占用</dt><dd>{(status.bytes / 1048576).toFixed(2)} MB</dd></div>
             </dl>
-            <div className="diagnostic-actions">
+            <div className={updates.diagnosticActions}>
                 <JuButton size="compact" variant="outline" disabled={busy} onClick={() => void run("recent")}>
                     {rows ? <RefreshCw size={14} /> : <History size={14} />}{rows ? "刷新记录" : "最近记录"}
                 </JuButton>
@@ -98,10 +99,10 @@ export function DiagnosticsPanel({ settings, commit, logDirectory }: {
             </div>
         </div>}
         {notice && <JuToast>{notice}</JuToast>}
-        {message && <p className="diagnostic-message" role="alert">{message}</p>}
-        {visibleRows && <div className="diagnostic-history">
+        {message && <p className={updates.diagnosticMessage} role="alert">{message}</p>}
+        {visibleRows && <div className={updates.diagnosticHistory}>
             <JuInput label="搜索最近 200 条记录" value={search} placeholder="追踪编号、操作、错误码" onChange={e => setSearch(e.target.value)} />
-            <div className="diagnostic-events">
+            <div className={updates.diagnosticEvents}>
                 {visibleRows.map((row, i) =>
                     <details key={`${row.traceId}:${row.spanId}:${i}`}>
                         <summary>{row.time.slice(11, 23)} {row.level} [{row.tool}] {row.traceId} {row.operation} · {row.event} {row.message}</summary>

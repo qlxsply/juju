@@ -1,3 +1,4 @@
+import compareStyles from "./compare.module.css";
 import { useMemo, useRef, useState } from "react";
 import { useOperation } from "../../sdk/operation";
 import { record, step } from "../../sdk/diagnostics";
@@ -14,7 +15,6 @@ import { SourceBreadcrumb, type MenuLevel } from "./SourceBreadcrumb";
 import { useCompareSource, type CompareSource, type Side, type Sources } from "./useCompareSource";
 import { MysqlNotice } from "./MysqlNotice";
 import type { MysqlWork } from "./work";
-import "./compare.css";
 
 export interface Result { comparison: Comparison; a: Snapshot; b: Snapshot }
 
@@ -130,9 +130,9 @@ export function ComparePane(context: Sources & { work: MysqlWork }) {
     };
     useOperation({ active: !!selected && !pending, cancel: cancelSelection });
     useOperation({ active: open && !pending, cancel: () => { collapse(); toggle.current?.focus(); } });
-    return <div className="mysql-compare" data-expanded={open}>
-        <div className="mysql-settings">
-            <div className="mysql-source-heading" onClick={event => {
+    return <div className={compareStyles.compare} data-expanded={open}>
+        <div className={compareStyles.settings}>
+            <div className={compareStyles.sourceHeading} onClick={event => {
                 if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest("button")) return;
                 if (open) collapse(); else setOpen(true);
             }}>
@@ -140,19 +140,19 @@ export function ComparePane(context: Sources & { work: MysqlWork }) {
                 <JuIconButton label="交换 A / B" title="交换 A / B" disabled={work.busy || pending}
                     onClick={() => { setMenu(undefined); a.replace(b.source); b.replace(a.source); }}><ArrowLeftRight size={17} /></JuIconButton>
                 {breadcrumb(b, a)}
-                <button type="button" className="mysql-source-toggle" ref={toggle} aria-label="设置对比来源"
+                <button type="button" className={compareStyles.sourceToggle} ref={toggle} aria-label="设置对比来源"
                     aria-expanded={open} onClick={() => open ? collapse() : setOpen(true)}><ChevronDown size={16} /></button>
             </div>
-            <div className="mysql-sources" hidden={!open}>
+            <div className={compareStyles.sources} hidden={!open}>
                 <ObjectsPicker model={a} other={b} busy={work.busy} />
                 <ObjectsPicker model={b} other={a} busy={work.busy} />
             </div>
         </div>
-        <div className="mysql-compare-bar">
+        <div className={compareStyles.compareBar}>
             {selected ? <>
-                <div className="mysql-destination">执行库<JuInput label="执行库" labelHidden value={destination}
+                <div className={compareStyles.destination}>执行库<JuInput label="执行库" labelHidden value={destination}
                     onChange={event => setDestination(event.currentTarget.value)} maxLength={64} /></div>
-                <span className="mysql-change-count" aria-live="polite">已选 {picked.length} 个对象 · {selected.size} / {available.length} 项变更</span>
+                <span className={compareStyles.changeCount} aria-live="polite">已选 {picked.length} 个对象 · {selected.size} / {available.length} 项变更</span>
                 {invalid ? <MysqlNotice level="error" text="请输入有效的执行库名称" />
                     : issues.size ? <MysqlNotice level="error" text={[...issues.values()].join("\n")} />
                     : work.error && <MysqlNotice level="error" text={work.error} />}

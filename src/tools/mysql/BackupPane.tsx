@@ -1,3 +1,4 @@
+import mysql from "./mysql.module.css";
 import { useEffect, useState } from "react";
 import { Check, Copy, Database, DatabaseBackup, Download, Eye, Folder as FolderIcon, FolderOpen, Pencil, Plus, Table2, Tag, Trash2, X } from "lucide-react";
 import {
@@ -46,7 +47,7 @@ function BackupObject({ database, object }: { database: BackupDatabase; object: 
     const displayed = loaded?.detail ?? object;
     return <>
         <header>
-            <div className="mysql-crumb">{(loaded?.path ?? database.path).join("  /  ")}</div>
+            <div className={mysql.crumb}>{(loaded?.path ?? database.path).join("  /  ")}</div>
             <h2>{displayed.kind === "table" ? <Table2 /> : <Eye />}
                 <span title={displayed.name}>{displayed.name}</span>
             </h2>
@@ -86,7 +87,7 @@ export function ObjectDetail({ object, stacked = false }: { object: ObjectDefini
         { key: "extra", title: "附加属性", minWidth: 120, render: row => <JuOverflowText text={[row.extra, row.generationExpression].filter(Boolean).join(" ") || "—"} /> },
         { key: "comment", title: "注释", minWidth: 130, render: row => <JuOverflowText text={row.comment || "—"} /> },
     ]} />;
-    const raw = { id: "sql", label: "原始 SQL", content: <JuScrollArea className="mysql-sql"><pre>{object.ddl}</pre></JuScrollArea> };
+    const raw = { id: "sql", label: "原始 SQL", content: <JuScrollArea className={mysql.sql}><pre>{object.ddl}</pre></JuScrollArea> };
     const overview = { id: "overview", label: "基本信息", content: <JuDescriptions title="对象信息" items={[
         { label: "对象类型", value: labelKind(object.kind) }, { label: "字段数量", value: object.columns?.length },
         { label: "MySQL 版本", value: object.server.version }, { label: "采集时间", value: new Date(object.capturedAt).toLocaleString() },
@@ -105,7 +106,7 @@ export function ObjectDetail({ object, stacked = false }: { object: ObjectDefini
         }
         tabs.push({ id: "query", label: "视图定义", content: definition ? <>
             <JuDescriptions title="定义属性" items={Object.entries(definition.fields).map(([label, value]) => ({ label, value }))} />
-            <JuScrollArea className="mysql-sql"><pre>{definition.query}</pre></JuScrollArea>
+            <JuScrollArea className={mysql.sql}><pre>{definition.query}</pre></JuScrollArea>
         </> : <p>无法解析视图定义。</p> });
     }
     if (!view) tabs.push(
@@ -171,7 +172,7 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
         const key = JSON.stringify(object ? [...database.path, objectKey(object)] : database.path);
         const feedback = copyFeedback?.key === key ? copyFeedback : undefined;
         const icon = !feedback ? <Copy /> : feedback.success
-            ? <Check className="mysql-copy-success" /> : <X className="mysql-copy-failure" />;
+            ? <Check className={mysql.copySuccess} /> : <X className={mysql.copyFailure} />;
         const readSql = async (signal: AbortSignal) => {
             const snapshot = await backupSnapshot(database, object ? [objectKey(object)] : "all", signal);
             return object ? snapshot.objects[0].ddl : exportDatabase(snapshot);
@@ -228,7 +229,7 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
     const tree = <JuContextMenu disabled={work.busy} actions={[
         { label: "新增环境", icon: <Plus />, onClick: addEnvironment }, reveal([]),
     ]}>
-        <nav className="mysql-tree" aria-label="备份目录树">
+        <nav className={mysql.tree} aria-label="备份目录树">
             <header><strong>备份环境</strong>
                 {!dialog && !nameDialog && work.error && <MysqlNotice text={work.error} level="error" />}
                 <JuIconButton label="新增环境" title="新增环境" disabled={work.busy} onClick={addEnvironment}><Plus size={17} /></JuIconButton>
@@ -240,11 +241,11 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
         </nav>
     </JuContextMenu>;
     const tables = database?.objects.filter(obj => obj.kind === "table").length ?? 0;
-    const detail = <JuScrollArea key={object ? "object" : selected} className="mysql-backup-detail" label="备份详情">
+    const detail = <JuScrollArea key={object ? "object" : selected} className={mysql.backupDetail} label="备份详情">
         {!item ? <JuEmptyState title={nodes.length ? "选择左侧节点查看详情" : "新建环境和版本后，即可备份数据库结构"} />
             : database && object ? <BackupObject database={database} object={object} /> : <>
             <header>
-                {path.length > 1 && <div className="mysql-crumb">{path.slice(0, -1).join("  /  ")}</div>}
+                {path.length > 1 && <div className={mysql.crumb}>{path.slice(0, -1).join("  /  ")}</div>}
                 <h2>{database ? <Database /> : version ? <Tag /> : <FolderOpen />}
                     <span title={item.name}>{item.name}</span>
                     {database && <JuBadge>{database.complete ? "完整可见范围" : "部分备份"}</JuBadge>}
@@ -285,11 +286,11 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
                     { label: "采集时间", value: new Date(database.completedAt).toLocaleString() },
                     { label: "备份对象", value: `${tables} 张表 · ${database.objects.length - tables} 个视图` },
                 ]} />
-                <section><h3>数据库原始 SQL</h3><JuScrollArea className="mysql-sql"><pre>{database.databaseDdl}</pre></JuScrollArea></section>
+                <section><h3>数据库原始 SQL</h3><JuScrollArea className={mysql.sql}><pre>{database.databaseDdl}</pre></JuScrollArea></section>
             </>}
         </>}
     </JuScrollArea>;
-    return <div className="mysql-backup-layout">
+    return <div className={mysql.backupLayout}>
         <JuSplitter label="备份环境宽度" first={tree} second={detail} />
         {deleting && <JuConfirmDialog open title="删除本地备份目录" confirmLabel="删除" destructive
             description={`确认删除「${deleting.path.join(" / ")}」？此操作不修改源数据库。`}
@@ -305,7 +306,7 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
             onOpenChange={open => { if (!open && !work.busy) setNameDialog(null); }}
             footer={<><JuButton variant="outline" disabled={work.busy} onClick={() => setNameDialog(null)}>取消</JuButton>
                 <JuButton disabled={work.busy} onClick={edit}>保存</JuButton></>}>
-            {nameDialog && <div className="mysql-form">
+            {nameDialog && <div className={mysql.form}>
                 <JuInput label="名称" value={nameDialog.name} maxLength={100} onChange={event => setNameDialog({ ...nameDialog, name: event.target.value })} />
                 <JuInput label="备注" value={nameDialog.note} onChange={event => setNameDialog({ ...nameDialog, note: event.target.value })} />
             </div>}

@@ -1,0 +1,105 @@
+.updatesPage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+}
+
+.updateCardHeading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    padding: 20px var(--settings-row-padding-inline);
+    background: linear-gradient(110deg, var(--surface), var(--background));
+}
+
+.updateCardHeading:not(:last-child), .diagnosticScope {
+    box-shadow: inset 0 -1px var(--settings-row-separator);
+}
+
+.updateInfo { flex: 1 1 196px; min-width: 0; }
+.updateVersion, .updateActions, .diagnosticActions, .diagnosticToolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.updateVersion {
+    font-size: var(--font-size-lg);
+    line-height: var(--line-height-title);
+    font-weight: var(--font-weight-medium);
+    overflow-wrap: anywhere;
+}
+
+.updateVersion strong { font-size: var(--font-size-xl); }
+.updateVersion :global(.ju-badge) { gap: 4px; font-size: var(--font-size-sm); line-height: var(--line-height-control); }
+.updateActions :global(.ju-spinner) { width: 14px; height: 14px; }
+
+.updateStatus {
+    margin-top: 4px;
+    color: var(--muted-foreground);
+    line-height: var(--line-height-control);
+    overflow-wrap: anywhere;
+}
+
+.updateStatus span { display: inline-block; margin-left: 8px; }
+
+.diagnosticScope summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: var(--settings-row-height);
+    padding-inline: var(--settings-row-padding-inline);
+    line-height: var(--settings-label-line-height);
+    cursor: pointer;
+}
+
+.diagnosticScope summary:hover { background: var(--surface); }
+.diagnosticScope summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.diagnosticScope summary span:first-child { flex: 1; font-weight: var(--font-weight-semibold); }
+.diagnosticScope summary span:last-of-type, .diagnosticScope summary svg, .diagnosticScope p,
+.diagnosticToolbar dt { color: var(--muted-foreground); }
+.diagnosticScope[open] summary svg { transform: rotate(180deg); }
+.diagnosticScope p { padding-inline: var(--settings-row-padding-inline); }
+.diagnosticOptions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 12px 8px;
+    padding: 16px var(--settings-row-padding-inline);
+}
+
+.diagnosticToolbar {
+    justify-content: space-between;
+    background: var(--surface);
+    padding: 16px var(--settings-row-padding-inline);
+    gap: 16px;
+}
+
+.diagnosticToolbar dl { display: flex; gap: 24px; line-height: var(--line-height-label); }
+.diagnosticToolbar dl > div:last-child { min-width: 80px; }
+.diagnosticToolbar dt { font-size: var(--font-size-sm); }
+.diagnosticToolbar dd {
+    margin-top: 4px;
+    font-weight: var(--font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    user-select: text;
+}
+
+.diagnosticActions :global(.ju-button-ghost) { color: var(--destructive); }
+.diagnosticActions :global(.ju-button-ghost):hover:not(:disabled) { background: var(--destructive-soft); }
+.diagnosticHistory, .diagnosticMessage { padding: 16px var(--settings-row-padding-inline); }
+.diagnosticHistory :global(.ju-field) { gap: 8px; }
+.diagnosticEvents {
+    margin-top: 12px;
+    height: min(320px, 40dvh);
+    overflow: auto;
+    font: var(--font-size-md)/var(--line-height-control) monospace;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+.diagnosticEvents details { padding-block: 8px; border-top: 1px solid var(--border); }
+.diagnosticEvents summary { cursor: pointer; }
+.diagnosticEvents summary:hover { color: var(--primary); }
+.diagnosticEvents details[open] summary { margin-bottom: 8px; }
+.diagnosticEvents pre { margin-top: 8px; padding: 12px; background: var(--surface); white-space: pre-wrap; }

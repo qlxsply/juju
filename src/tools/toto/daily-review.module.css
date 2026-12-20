@@ -1,0 +1,13 @@
+html:has(.reviewWindow), body:has(.reviewWindow), :global(#root):has(.reviewWindow) {
+    min-width: 0;
+    height: 100%;
+    overflow: hidden;
+}
+
+.reviewWindow { height: 100%; background: var(--background); }
+.reviewWindow :global(.ju-scroll-viewport)[tabindex="-1"]:focus-visible { outline: none; }
+.reviewWindow > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) { padding: 16px; }
+.reviewSection + .reviewSection { margin-top: 20px; }
+.reviewSection h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.reviewSection h3.reviewTitleSuccess { color: var(--success); }
+.reviewSection h3.reviewTitleDestructive { color: var(--destructive); }

@@ -1,3 +1,4 @@
+import showcase from "./showcase.module.css";
 import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Ellipsis, Plus, Save } from "lucide-react";
@@ -44,7 +45,7 @@ export function AccordionExamples() {
     const [delivery, setDelivery] = useState(true);
     return <>
         <ShowcaseExample title="常见问题 · 单项展开" description="点击另一个问题，当前答案会自动收起。再次点击已展开的标题，可以收起全部答案。">
-            <div className="showcase-accordion">
+            <div className={showcase.accordion}>
                 {accordionQuestions.map(([question, answer], index) =>
                     <JuAccordion key={question} heading={question} open={active === index}
                         onOpenChange={open => setActive(open ? index : null)}>
@@ -53,7 +54,7 @@ export function AccordionExamples() {
             </div>
         </ShowcaseExample>
         <ShowcaseExample title="配送说明 · 多项展开" description="两项可以同时展开。点击「发货时间」将它收起，「送达时间」仍保持展开。">
-            <div className="showcase-accordion">
+            <div className={showcase.accordion}>
                 <JuAccordion heading="发货时间" open={shipping} onOpenChange={setShipping}>
                     <p>工作日 16:00 前付款的订单当天发货，其他订单在下一个工作日发货。</p>
                 </JuAccordion>
@@ -90,7 +91,7 @@ export function ButtonExamples() {
     const [result, setResult] = useState("请选择操作");
     return <>
         <ShowcaseExample title="主要、次要、描边与轻量操作" description="使用不同视觉权重区分操作优先级。">
-            <div className="showcase-focus-actions">
+            <div className={showcase.focusActions}>
                 <JuButton>主要操作</JuButton>
                 <JuButton variant="secondary">次要操作</JuButton>
                 <JuButton variant="outline">描边操作</JuButton>
@@ -98,14 +99,14 @@ export function ButtonExamples() {
             </div>
         </ShowcaseExample>
         <ShowcaseExample title="尺寸与图标" description="按布局选择尺寸，图标可补充文字含义。">
-            <div className="showcase-focus-actions">
+            <div className={showcase.focusActions}>
                 <JuButton size="compact" variant="outline"><Save size={16} aria-hidden="true" />保存</JuButton>
                 <JuButton><Plus size={16} aria-hidden="true" />新增</JuButton>
                 <JuButton size="large">大尺寸</JuButton>
             </div>
         </ShowcaseExample>
         <ShowcaseExample title="分裂按钮" description="左侧执行默认操作，右侧展开同组操作。">
-            <div className="showcase-focus-actions">
+            <div className={showcase.focusActions}>
                 <JuSplitButton label="保存" icon={<Save size={16} />}
                     primary={{ label: "保存", onClick: () => setResult("已保存") }}
                     alternatives={[{ label: "另存为", onClick: () => setResult("已选择另存为") }]} />
@@ -113,7 +114,7 @@ export function ButtonExamples() {
             </div>
         </ShowcaseExample>
         <ShowcaseExample title="危险、禁用与加载" description="危险操作用高风险样式；禁用和加载时不响应重复操作。">
-            <div className="showcase-focus-actions">
+            <div className={showcase.focusActions}>
                 <JuButton variant="destructive">删除</JuButton>
                 <JuButton disabled>不可用</JuButton>
                 <JuButton loading>正在处理</JuButton>
@@ -126,28 +127,28 @@ export function IconButtonExamples() {
     const [action, setAction] = useState("");
     return <>
         <ShowcaseExample title="图标与可访问名称" description="没有可见文本时，用 label 明确操作含义。">
-            <div className="showcase-focus-actions">
+            <div className={showcase.focusActions}>
                 <JuIconButton label="新增" onClick={() => setAction("新增")}><Plus size={16} aria-hidden="true" /></JuIconButton>
                 <JuIconButton label="保存（不可用）" disabled><Save size={16} aria-hidden="true" /></JuIconButton>
             </div>
         </ShowcaseExample>
         <ShowcaseExample title="作为菜单触发器" description="使用紧凑尺寸收纳次要操作，点击或用键盘选择菜单项。">
-            <div className="showcase-menu-example">
+            <div className={showcase.menuExample}>
                 <DropdownMenu.Root>
                     <DropdownMenu.Trigger asChild>
                         <JuIconButton label="更多操作" size="compact"><Ellipsis size={16} aria-hidden="true" /></JuIconButton>
                     </DropdownMenu.Trigger>
                     <DropdownMenu.Portal>
-                        <DropdownMenu.Content data-juju-layer="popup" className="showcase-action-menu" sideOffset={4} align="start">
+                        <DropdownMenu.Content data-juju-layer="popup" className={showcase.actionMenu} sideOffset={4} align="start">
                             {["编辑", "复制", "删除"].map((item) => (
-                                <DropdownMenu.Item className="showcase-action-menu-item" key={item} onSelect={() => setAction(item)}>
+                                <DropdownMenu.Item className={showcase.actionMenuItem} key={item} onSelect={() => setAction(item)}>
                                     {item}
                                 </DropdownMenu.Item>
                             ))}
                         </DropdownMenu.Content>
                     </DropdownMenu.Portal>
                 </DropdownMenu.Root>
-                <span className="showcase-menu-result" role="status">{action ? `示例操作：${action}` : ""}</span>
+                <span className={showcase.menuResult} role="status">{action ? `示例操作：${action}` : ""}</span>
             </div>
         </ShowcaseExample>
     </>;
@@ -155,7 +156,7 @@ export function IconButtonExamples() {
 
 export function BadgeExamples() {
     return <ShowcaseExample title="状态与强调程度" description="通知状态和严重程度可用颜色配合明确的文字说明。">
-        <div className="showcase-focus-actions">
+        <div className={showcase.focusActions}>
             <JuBadge>中性</JuBadge><JuBadge variant="muted">弱强调</JuBadge>
             <JuBadge variant="success">成功</JuBadge><JuBadge variant="warning">提醒</JuBadge>
             <JuBadge variant="destructive">错误</JuBadge>
@@ -166,7 +167,7 @@ export function BadgeExamples() {
 export function TextExamples() {
     return <ShowcaseExample title="普通文本与样式继承" description="文本组件继承周围的文字样式，可作为行内内容使用。">
         <div><JuText>普通文本</JuText>，与其余正文在同一行。</div>
-        <span className="showcase-menu-result"><JuText>继承次要文字颜色与字号</JuText></span>
+        <span className={showcase.menuResult}><JuText>继承次要文字颜色与字号</JuText></span>
         <strong><JuText>继承强调字重</JuText></strong>
     </ShowcaseExample>;
 }
@@ -208,7 +209,7 @@ export function MessageIconExamples() {
 
 export function ScrollAreaExamples() {
     return <ShowcaseExample title="双向滚动" description="悬停显示滚动条，拖动滑块或点击轨道浏览内容。" wide>
-        <JuScrollArea className="showcase-scroll-example" label="滚动示例" tabIndex={0}>
+        <JuScrollArea className={showcase.scrollExample} label="滚动示例" tabIndex={0}>
             {Array.from({ length: 12 }, (_, row) => <div key={row}>
                 {Array.from({ length: 10 }, (_, column) => <span key={column}>第 {row + 1} 行 · 第 {column + 1} 列</span>)}
             </div>)}
@@ -302,18 +303,18 @@ export function RadioGroupExamples() {
 export function OverflowTextExamples() {
     return <>
         <ShowcaseExample title="未截断文本" description="宽度足够时完整显示短文本。">
-            <div className="overflow-demo-width"><JuOverflowText text="简短内容" /></div>
+            <div className={showcase.overflowDemoWidth}><JuOverflowText text="简短内容" /></div>
         </ShowcaseExample>
         <ShowcaseExample title="长文本" description="内容超出宽度时截断，可展开或复制全文。">
-            <div className="overflow-demo-width"><JuOverflowText text="这是超出单元格宽度的长文本，可以展开查看和复制完整内容。" /></div>
+            <div className={showcase.overflowDemoWidth}><JuOverflowText text="这是超出单元格宽度的长文本，可以展开查看和复制完整内容。" /></div>
         </ShowcaseExample>
         <ShowcaseExample title="长链接" description="没有空格的长文本也会截断，可复制完整链接。">
-            <div className="overflow-demo-width"><JuOverflowText text="https://example.com/design-system/components/overflow-text?source=workbench" /></div>
+            <div className={showcase.overflowDemoWidth}><JuOverflowText text="https://example.com/design-system/components/overflow-text?source=workbench" /></div>
         </ShowcaseExample>
         <ShowcaseExample title="在表格中使用" description="不增加列宽，也能从单元格展开查看完整备注。" wide>
             <JuList label="溢出文本示例表格" columns={[
                 { key: "name", title: "事项", width: 110 },
-                { key: "notes", title: "备注", render: row => <div className="overflow-demo-width"><JuOverflowText text={row.notes} /></div> },
+                { key: "notes", title: "备注", render: row => <div className={showcase.overflowDemoWidth}><JuOverflowText text={row.notes} /></div> },
             ]} rows={[{ name: "示例事项", notes: "表格列宽有限时，完整内容仍可展开查看并复制。" }]} rowKey="name" />
         </ShowcaseExample>
     </>;
@@ -348,13 +349,13 @@ export function DialogExamples() {
             <JuDialog title="示例弹窗" description="弹窗尺寸、遮罩和焦点行为由公共组件统一管理。"
                 trigger={<JuButton variant="outline">打开弹窗</JuButton>}
                 footer={<JuDialogClose><JuButton>完成</JuButton></JuDialogClose>}>
-                <p className="dialog-copy">这是 JuDialog 的真实工作示例。</p>
+                <p className={showcase.dialogCopy}>这是 JuDialog 的真实工作示例。</p>
             </JuDialog>
         </ShowcaseExample>
         <ShowcaseExample title="长内容弹窗" description="缩小窗口或用 Tab 切换字段，观察标题和底部按钮的位置。">
             <JuDialog title="编辑列表列名" trigger={<JuButton variant="outline">打开长内容弹窗</JuButton>}
                 footer={<JuDialogClose><JuButton>完成</JuButton></JuDialogClose>}>
-                <div className="showcase-dialog-fields">
+                <div className={showcase.dialogFields}>
                     {Array.from({ length: 24 }, (_, i) => <JuInput key={i} label={`第 ${i + 1} 列`} defaultValue={`字段 ${i + 1}`} />)}
                 </div>
             </JuDialog>

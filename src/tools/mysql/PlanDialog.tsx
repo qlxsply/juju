@@ -1,3 +1,6 @@
+import { clsx } from "clsx";
+import mysql from "./mysql.module.css";
+import compareStyles from "./compare.module.css";
 import { JuButton, JuDialog, JuScrollArea } from "../../components/ju";
 import { toolClient } from "../../sdk/ui";
 import { useClipboardCopy } from "./useClipboardCopy";
@@ -10,7 +13,7 @@ export function PlanDialog({ sql, schema, count, work, onClose }: {
     sql: string; schema: string; count: number; work: MysqlWork; onClose: () => void;
 }) {
     const { copyText, copyError } = useClipboardCopy();
-    return <JuDialog open className="mysql-dialog mysql-plan" title="A → B DDL"
+    return <JuDialog open className={clsx(mysql.dialog, compareStyles.plan)} title="A → B DDL"
         description={`执行库：${schema} · ${count} 项变更`}
         onOpenChange={open => { if (!open && !work.busy) onClose(); }}
         footer={<>
@@ -21,6 +24,6 @@ export function PlanDialog({ sql, schema, count, work, onClose }: {
             })}>导出 SQL</JuButton>
         </>}>
         {(work.error || copyError) && <p role="alert">{work.error || copyError}</p>}
-        <JuScrollArea className="mysql-sql"><pre>{sql}</pre></JuScrollArea>
+        <JuScrollArea className={mysql.sql}><pre>{sql}</pre></JuScrollArea>
     </JuDialog>;
 }

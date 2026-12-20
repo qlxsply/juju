@@ -1,37 +1,40 @@
-.settings-window {
+.window {
     display: flex;
     height: 100%;
 }
 
-.settings-sidebar {
+.sidebar {
     width: 216px;
     flex: none;
     border-right: var(--border-width) var(--border-style) var(--border);
     background: var(--surface);
 }
-.settings-sidebar > .ju-scroll-viewport > .ju-scroll-content { padding: 12px; }
+.sidebar > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) { padding: 12px; }
 
-.settings-sidebar .ju-button-navHead {
+.sidebar :global(.ju-button-navHead) {
     color: var(--muted-foreground);
 }
 
-.settings-sidebar .nav-chevron {
+.sidebar .navChevron {
     margin-left: auto;
 }
 
-.settings-content-main {
+.contentMain {
     min-width: 0;
     flex: 1;
     background: var(--background);
 }
 
-.settings-content-main > .ju-scroll-viewport > .ju-scroll-content { padding: 40px 48px 28px 40px; }
+.contentMain > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) { padding: 40px 48px 28px 40px; }
 
-.settings-section {
+[data-settings-page="updates"] .section { margin: 0; }
+[data-settings-page="updates"] .group { border-radius: var(--radius-md); }
+
+.section {
     margin-bottom: var(--settings-section-gap);
 }
 
-.settings-section-title {
+.sectionTitle {
     margin: 0 0 var(--settings-section-heading-gap);
     color: var(--foreground);
     font-size: 12px;
@@ -39,7 +42,7 @@
     line-height: var(--line-height-label);
 }
 
-.settings-group {
+.group {
     display: block;
     gap: 0;
     padding: 0;
@@ -48,7 +51,7 @@
     border-radius: var(--radius-control);
 }
 
-.settings-window .setting-row {
+.window .settingRow {
     display: flex;
     height: var(--settings-row-height);
     min-height: var(--settings-row-height);
@@ -58,29 +61,29 @@
     box-shadow: inset 0 -1px var(--settings-row-separator);
 }
 
-.settings-window .setting-row--toggle {
+.window .settingRow[data-kind="toggle"] {
     height: var(--settings-row-height-toggle);
     min-height: var(--settings-row-height-toggle);
 }
 
-.settings-window .setting-row--numeric,
-.settings-window .setting-row--time,
-.settings-window .setting-row--select {
+.window .settingRow[data-kind="numeric"],
+.window .settingRow[data-kind="time"],
+.window .settingRow[data-kind="select"] {
     height: var(--settings-row-height-input);
     min-height: var(--settings-row-height-input);
 }
 
-.settings-window .setting-row--shortcut {
+.window .settingRow[data-kind="shortcut"] {
     height: var(--settings-row-height-shortcut);
     min-height: var(--settings-row-height-shortcut);
 }
 
-.settings-window .setting-row--info {
+.window .settingRow[data-kind="info"] {
     height: var(--settings-row-height-info);
     min-height: var(--settings-row-height-info);
 }
 
-.settings-window .setting-row--path {
+.window .settingRow[data-kind="path"] {
     height: var(--settings-row-height-path);
     min-height: var(--settings-row-height-path);
     gap: 12px;
@@ -88,11 +91,11 @@
     padding-bottom: 0;
 }
 
-.settings-window .setting-row:last-child {
+.window .settingRow:last-child {
     box-shadow: none;
 }
 
-.settings-window .setting-label {
+.window .settingLabel {
     display: flex;
     min-width: 0;
     flex: 1;
@@ -108,20 +111,20 @@
     text-align: left;
 }
 
-.settings-window .setting-name {
+.window .settingName {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.settings-window .setting-description {
+.window .settingDescription {
     margin-top: 5px;
     color: var(--muted-foreground);
     font-size: 11px;
     font-weight: 400;
 }
 
-.settings-window .setting-control {
+.window .settingControl {
     display: flex;
     height: 100%;
     flex: none;
@@ -129,37 +132,37 @@
     gap: 6px;
 }
 
-.settings-window .ju-field {
+.window :global(.ju-field) {
     gap: 0;
 }
 
-.settings-window .ju-field-label.sr-only {
+.window :global(.ju-field-label):global(.sr-only) {
     position: absolute;
 }
 
-.settings-window .ju-input,
-.settings-window .ju-select-trigger {
+.window :global(.ju-input),
+.window :global(.ju-select-trigger) {
     height: var(--settings-control-height);
     min-width: 100px;
     border-radius: var(--radius-control);
     background: var(--ju-field-background, var(--background));
 }
 
-.settings-window .ju-input[type="number"] {
+.window :global(.ju-input)[type="number"] {
     width: 100px;
 }
 
-.settings-window .ju-choice-row {
+.window :global(.ju-choice-row) {
     min-height: 0;
 }
 
-.settings-window .shortcut-value {
+.window .shortcutValue {
     display: flex;
     align-items: center;
     gap: 5px;
 }
 
-.settings-window .shortcut-value kbd {
+.window .shortcutValue kbd {
     padding: 4px 7px;
     border-radius: 3px;
     background: var(--primary-soft);
@@ -169,7 +172,7 @@
     white-space: nowrap;
 }
 
-.settings-window .path-value {
+.window .pathValue {
     min-width: 0;
     max-width: none;
     margin: 0;
@@ -182,7 +185,7 @@
     text-align: left;
 }
 
-.settings-window .setting-row .path-label {
+.window .settingRow .pathLabel {
     display: flex;
     min-width: 0;
     align-items: center;
@@ -192,7 +195,7 @@
     text-align: left;
 }
 
-.settings-window .path-name {
+.window .pathName {
     flex: none;
     margin: 0;
     color: var(--foreground);
@@ -200,26 +203,26 @@
     text-align: left;
 }
 
-.settings-window .ju-error { margin: 8px 0; }
+.window :global(.ju-error) { margin: 8px 0; }
 
-.settings-window .nav-head-inner {
+.window .navHeadInner {
     display: inline-flex;
     align-items: center;
     gap: 10px;
 }
 
-.settings-window .app-nav-group,
-.settings-window .tools-nav-group {
+.window .appNavGroup,
+.window .toolsNavGroup {
     margin-bottom: 10px;
 }
 
-.settings-window .settings-subnav {
+.window .subnav {
     display: grid;
 }
 
-.settings-sidebar .ju-button-navigation,
-.settings-sidebar .ju-button-navigationActive,
-.settings-sidebar .ju-button-navHead {
+.sidebar :global(.ju-button-navigation),
+.sidebar :global(.ju-button-navigationActive),
+.sidebar :global(.ju-button-navHead) {
     box-sizing: border-box;
     flex: 0 0 36px;
     height: 36px;
@@ -231,8 +234,8 @@
     line-height: var(--line-height-control);
 }
 
-.settings-sidebar .ju-button-subnav,
-.settings-sidebar .ju-button-subnavActive {
+.sidebar :global(.ju-button-subnav),
+.sidebar :global(.ju-button-subnavActive) {
     box-sizing: border-box;
     flex: 0 0 32px;
     height: 32px;
@@ -245,49 +248,45 @@
     line-height: var(--line-height-label);
 }
 
-.settings-sidebar .settings-subnav-app .ju-button-navigation,
-.settings-sidebar .settings-subnav-app .ju-button-navigationActive {
+.sidebar .subnavApp :global(.ju-button-navigation),
+.sidebar .subnavApp :global(.ju-button-navigationActive) {
     padding-left: 28px;
 }
 
-.settings-sidebar .settings-subnav-app svg,
-.settings-sidebar .settings-subnav-tools svg {
+.sidebar .subnavApp svg,
+.sidebar .subnavTools svg {
     width: var(--icon-size);
     height: var(--icon-size);
     flex: 0 0 var(--icon-size);
 }
 
-.settings-sidebar .ju-button-navigationActive,
-.settings-sidebar .ju-button-subnavActive {
+.sidebar :global(.ju-button-navigationActive),
+.sidebar :global(.ju-button-subnavActive) {
     font-weight: 400;
 }
 
-.settings-window .settings-subnav.hidden {
-    display: none;
-}
-
-:root[data-theme="dark"] .settings-window .setting-row,
-:root[data-theme="dark"] .settings-window .ju-input,
-:root[data-theme="dark"] .settings-window .ju-select-trigger {
+:root[data-theme="dark"] .window .settingRow,
+:root[data-theme="dark"] .window :global(.ju-input),
+:root[data-theme="dark"] .window :global(.ju-select-trigger) {
     background: var(--ju-field-background, var(--background));
     color: var(--foreground);
 }
 
-:root[data-theme="dark"] .settings-sidebar {
+:root[data-theme="dark"] .sidebar {
     background: var(--surface);
 }
 
 @media (max-width: 650px) {
-    .settings-sidebar {
+    .sidebar {
         width: 165px;
     }
-    .settings-sidebar > .ju-scroll-viewport > .ju-scroll-content {
+    .sidebar > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) {
         padding: 12px 7px;
     }
-    .settings-content-main > .ju-scroll-viewport > .ju-scroll-content {
+    .contentMain > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) {
         padding: 24px 15px;
     }
-    .settings-window .setting-row {
+    .window .settingRow {
         padding: 11px;
     }
 }

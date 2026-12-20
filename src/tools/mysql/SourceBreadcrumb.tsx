@@ -1,3 +1,5 @@
+import { clsx } from "clsx";
+import compareStyles from "./compare.module.css";
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, LoaderCircle } from "lucide-react";
 import { JuBadge, JuInput, JuScrollArea } from "../../components/ju";
@@ -17,7 +19,7 @@ function Menu({ step, choose }: { step: Step; choose: (value: string) => void })
     useEffect(() => {
         if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
     }, [activeId]);
-    return <PopoverContent className="ju-select-content mysql-path-menu" aria-label={step.label} align="start" sideOffset={5}
+    return <PopoverContent className={clsx("ju-select-content", compareStyles.pathMenu)} aria-label={step.label} align="start" sideOffset={5}
         tabIndex={-1} onOpenAutoFocus={event => {
             event.preventDefault();
             const menu = event.currentTarget as HTMLElement;
@@ -68,10 +70,10 @@ export function SourceBreadcrumb({ model, menu, disabled, show, choose }: {
     const middle = trail.slice(1, -1);
     const folded = compact && middle.length > 0 && !middle.some(item => item.level === menu);
     const entries = folded ? [trail[0], undefined, trail.at(-1)!] : trail;
-    return <div className="mysql-summary" ref={root}>
+    return <div className={compareStyles.summary} ref={root}>
         <strong>{side}</strong>
-        <div className="mysql-summary-text">
-            <div className="mysql-path">
+        <div className={compareStyles.summaryText}>
+            <div className={compareStyles.path}>
                 {entries.map((entry, index) => {
                     const level = entry?.level ?? "more";
                     const text = entry ? title(entry) : "…";
@@ -91,7 +93,7 @@ export function SourceBreadcrumb({ model, menu, disabled, show, choose }: {
                         </PopoverPortal>
                     </PopoverRoot>;
                 })}
-                {pending && <LoaderCircle size={15} className="mysql-source-loading" aria-label="正在读取来源" />}
+                {pending && <LoaderCircle size={15} className={compareStyles.sourceLoading} aria-label="正在读取来源" />}
                 {error && <MysqlNotice text={error} level="error" />}
             </div>
             <small>

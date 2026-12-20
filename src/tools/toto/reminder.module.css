@@ -1,12 +1,12 @@
-html:has(.toto-reminder-window),
-body:has(.toto-reminder-window),
-#root:has(.toto-reminder-window) {
+html:has(.reminderWindow),
+body:has(.reminderWindow),
+:global(#root):has(.reminderWindow) {
     min-width: 0;
     height: 100%;
     overflow: hidden;
 }
 
-.toto-reminder-window {
+.reminderWindow {
     display: flex;
     width: 100%;
     height: 100%;
@@ -16,16 +16,16 @@ body:has(.toto-reminder-window),
     background: var(--background);
 }
 
-.toto-reminder-body { flex: 1; overflow-wrap: anywhere; }
-.toto-reminder-body .ju-scroll-content { padding: 16px 20px; }
+.reminderBody { flex: 1; overflow-wrap: anywhere; }
+.reminderBody :global(.ju-scroll-content) { padding: 16px 20px; }
 
-.toto-reminder-body .toto-item-detail dd {
+.reminderBody dl dd {
     min-width: 0;
     overflow-wrap: anywhere;
     word-break: break-word;
 }
 
-.toto-reminder-actions {
+.reminderActions {
     display: flex;
     flex: none;
     justify-content: flex-end;

@@ -1,4 +1,4 @@
-.json-editor-area {
+.editorArea {
     display: flex;
     min-width: 0;
     flex: 1;
@@ -6,7 +6,7 @@
     overflow: hidden;
 }
 
-.json-editor-session {
+.editorSession {
     display: flex;
     min-width: 0;
     min-height: 0;
@@ -14,9 +14,9 @@
     flex-direction: column;
 }
 
-.json-editor-session[hidden] { display: none; }
+.editorSession[hidden] { display: none; }
 
-.json-compare-empty {
+.compareEmpty {
     display: flex;
     min-height: 0;
     flex: 1;
@@ -28,9 +28,12 @@
     text-align: center;
 }
 
-.json-compare-empty p { margin: 0; }
+.compareEmpty p { margin: 0; }
 
-.json-editor-heading {
+.editorHeading {
+    display: flex;
+    flex: none;
+    align-items: center;
     height: 40px;
     line-height: var(--line-height-label);
     justify-content: space-between;
@@ -41,11 +44,11 @@
     font-size: 11px;
 }
 
-.json-editor-heading span {
+.editorHeading span {
     color: var(--success);
 }
 
-.json-error {
+.error {
     display: flex;
     flex: none;
     align-items: center;
@@ -59,13 +62,13 @@
     font-size: 11px;
 }
 
-.json-conflict-actions {
+.conflictActions {
     display: inline-flex;
     flex: none;
     gap: 5px;
 }
 
-.json-diff-view {
+.diffView {
     display: flex;
     min-width: 0;
     min-height: 0;

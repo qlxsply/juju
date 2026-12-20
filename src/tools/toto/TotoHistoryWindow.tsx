@@ -1,4 +1,6 @@
-import "./history.css";
+import { clsx } from "clsx";
+import toto from "./toto.module.css";
+import historyStyles from "./history.module.css";
 import { onAppEvent, onFocusChanged } from "../../sdk/windows/host";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Temporal } from "@js-temporal/polyfill";
@@ -139,8 +141,8 @@ export function TotoHistoryWindow() {
     };
 
     return (
-        <div className="toto-history-window">
-            <div className="toto-history-filterbar">
+        <div className={toto.historyWindow}>
+            <div className={historyStyles.historyFilterbar}>
                 <JuInput label="搜索事项内容或备注" labelHidden value={searchDraft} placeholder="搜索事项内容或备注"
                     onChange={(event) => setSearchDraft(event.currentTarget.value)} onCancelEdit={() => setSearchDraft(search)}
                     onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) runQuery(); }} />
@@ -156,8 +158,8 @@ export function TotoHistoryWindow() {
                 <JuButton onClick={runQuery}>查询</JuButton>
                 <JuButton variant="outline" onClick={reset}>重置</JuButton>
             </div>
-            {error && <p className="ju-error toto-history-error" role="alert">{error}</p>}
-            <div className="toto-history-table" onClick={(event) => {
+            {error && <p className={clsx("ju-error", historyStyles.historyError)} role="alert">{error}</p>}
+            <div className={historyStyles.historyTable} onClick={(event) => {
                 if (event.target instanceof Element && !event.target.closest(".ju-overflow-text[role='button']")) {
                     event.currentTarget.querySelector<HTMLElement>(".ju-scroll-viewport")?.focus({ preventScroll: true });
                 }
@@ -168,7 +170,7 @@ export function TotoHistoryWindow() {
                     onRowClick={setSelected} onRowDoubleClick={setDetailItem}
                     onViewportKeyDown={handleHistoryKeys} />
             </div>
-            <footer className="toto-history-pagination">
+            <footer className={historyStyles.historyPagination}>
                     <span>共 {filtered.length} 条，第 {currentPage}/{pageCount} 页</span>
                     <div>
                     <JuButton variant="outline" disabled={currentPage <= 1} onClick={() => setPage(1)}>首页</JuButton>
@@ -179,8 +181,8 @@ export function TotoHistoryWindow() {
                     <JuSelect ariaLabel="每页条数" value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value)); setPage(1); }} options={pageSizes.map((size) => ({ value: String(size), label: String(size) }))} />
                 </div>
             </footer>
-            <JuDialog title="详情" className="toto-item-dialog toto-item-dialog--expanded" open={detailItem !== null} onOpenChange={(open) => { if (!open) setDetailItem(null); }} footer={<JuButton onClick={() => setDetailItem(null)}>关闭</JuButton>}>
-                {detailItem && <dl className="toto-history-detail">{[["事项内容", detailItem.content], ["计划时间", detailItem.planned_at ?? "—"], ["提醒时间", detailItem.reminder_at ?? "—"], ["创建时间", detailItem.created_at], ["结束状态", detailItem.end_status], ["结束时间", detailItem.ended_at], ["备注", detailItem.notes || "—"]].map(([label, value]) => <div key={label}><dt><JuText>{label}</JuText></dt><dd><JuText>{value}</JuText></dd></div>)}</dl>}
+            <JuDialog title="详情" className={toto.itemDialogExpanded} open={detailItem !== null} onOpenChange={(open) => { if (!open) setDetailItem(null); }} footer={<JuButton onClick={() => setDetailItem(null)}>关闭</JuButton>}>
+                {detailItem && <dl className={toto.historyDetail}>{[["事项内容", detailItem.content], ["计划时间", detailItem.planned_at ?? "—"], ["提醒时间", detailItem.reminder_at ?? "—"], ["创建时间", detailItem.created_at], ["结束状态", detailItem.end_status], ["结束时间", detailItem.ended_at], ["备注", detailItem.notes || "—"]].map(([label, value]) => <div key={label}><dt><JuText>{label}</JuText></dt><dd><JuText>{value}</JuText></dd></div>)}</dl>}
             </JuDialog>
         </div>
     );

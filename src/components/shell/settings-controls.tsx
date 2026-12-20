@@ -1,3 +1,5 @@
+import { clsx } from "clsx";
+import settings from "./settings.module.css";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Folder, Pencil } from "lucide-react";
 import { JuButton, JuDialog, JuDialogClose, JuIconButton, JuInput, JuSwitch, JuMessageIcon } from "../ju";
@@ -14,9 +16,9 @@ export function SettingsSection({
     children: ReactNode;
 }) {
     return (
-        <section className="settings-section">
-            <h3 className="settings-section-title">{title}</h3>
-            <div className="settings-group">{children}</div>
+        <section className={settings.section}>
+            <h3 className={settings.sectionTitle}>{title}</h3>
+            <div className={settings.group}>{children}</div>
         </section>
     );
 }
@@ -38,17 +40,17 @@ export function SettingRow({
 }) {
     const fieldId = useId();
     return (
-        <div className={`setting-row setting-row--${kind}`}>
-            <div className="setting-label">
+        <div className={settings.settingRow} data-kind={kind}>
+            <div className={settings.settingLabel}>
                 <span className="ju-field-heading">
-                    <span className="setting-name">{label}</span>
+                    <span className={settings.settingName}>{label}</span>
                     {(info || error) && <JuMessageIcon fieldId={fieldId} messages={error ? [{ level: "error", text: error }] : [{ level: "info", text: info! }]} />}
                 </span>
                 {description && (
-                    <div className="setting-description">{description}</div>
+                    <div className={settings.settingDescription}>{description}</div>
                 )}
             </div>
-            <div className="setting-control">{children}</div>
+            <div className={settings.settingControl}>{children}</div>
         </div>
     );
 }
@@ -89,15 +91,15 @@ export function PathRow({
     const fieldId = useId();
     return (
         <>
-        <div className="setting-row setting-row--path">
-            <div className="setting-label path-label">
+        <div className={settings.settingRow} data-kind="path">
+            <div className={clsx(settings.settingLabel, settings.pathLabel)}>
                 <span className="ju-field-heading">
-                    <span className="path-name">{label ?? (editable ? "根目录" : "数据目录")}</span>
+                    <span className={settings.pathName}>{label ?? (editable ? "根目录" : "数据目录")}</span>
                     {info && <JuMessageIcon fieldId={fieldId} messages={[{ level: "info", text: info }]} />}
                 </span>
-                <span className="path-value" title={path}>{path}</span>
+                <span className={settings.pathValue} title={path}>{path}</span>
             </div>
-            <div className="setting-control">
+            <div className={settings.settingControl}>
                 <JuIconButton
                     label="打开目录"
                     title="在文件资源管理器中打开目录"
@@ -266,7 +268,7 @@ export function ShortcutRow({
 
     return (
         <SettingRow kind="shortcut" label={label} error={conflict}>
-            <span className="shortcut-value">
+            <span className={settings.shortcutValue}>
                 {(value || "None").split("+").map((key, index) => (
                     <kbd key={`${key}-${index}`}>{key.trim()}</kbd>
                 ))}
