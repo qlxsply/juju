@@ -1,6 +1,7 @@
 import { isDesktop, previewStore, openPreview, type TimeContext } from "../../sdk/windows/host";
 import { Temporal } from "@js-temporal/polyfill";
 import { saveToolConfig, toolClient } from "../../sdk/ui";
+import type { Trace } from "../../sdk/diagnostics";
 import manifest from "./manifest.json";
 import declarations from "./config-declarations.json";
 import {
@@ -57,8 +58,8 @@ export async function previewTotoQuickItem(input: string, context: TimeContext) 
     return parseQuickEntry(input, browserWallTime(context), await loadTotoDefaultRemindMinutes());
 }
 
-export async function addTotoQuickItem(input: string, context: TimeContext): Promise<TotoItem> {
-    if (isDesktop()) return native.request("addQuick", { input });
+export async function addTotoQuickItem(input: string, context: TimeContext, trace?: Trace): Promise<TotoItem> {
+    if (isDesktop()) return native.request("addQuick", { input }, trace);
     const parsed = await previewTotoQuickItem(input, context);
     const items = browserList<TotoItem>(itemsKey);
     const item: TotoItem = {
@@ -89,9 +90,9 @@ export async function updateTotoItemFull(
     return updated;
 }
 
-export async function finishTotoItemWithNote(original: TotoItem, completed: boolean, note: string): Promise<string> {
+export async function finishTotoItemWithNote(original: TotoItem, completed: boolean, note: string, trace?: Trace): Promise<string> {
     const { id } = original;
-    if (isDesktop()) return native.request("finish", { id, original, completed, note });
+    if (isDesktop()) return native.request("finish", { id, original, completed, note }, trace);
     const items = browserList<TotoItem>(itemsKey);
     const item = items.find(item => item.id === id);
     if (!item) throw new Error("事项不存在或已被外部修改。");

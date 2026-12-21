@@ -19,6 +19,7 @@ interface Entry {
     durationMs: number;
     thresholdMs: number;
     detail: boolean;
+    info?: boolean;
     errorCode?: string;
     count?: number;
 }
@@ -118,6 +119,14 @@ export function record(trace: Trace, event: string, start: number, thresholdMs =
     }
     pending.push(entry);
     if (important || pending.length >= 32 || event === "start") flush();
+    else timer ??= window.setTimeout(flush, 30);
+}
+
+// Low-volume user actions that must be visible even when debug logging is off.
+export function recordInfo(trace: Trace, event: string) {
+    if (!desktop) return;
+    pending.push({ at: Date.now(), trace, event, durationMs: 0, thresholdMs: 1000, detail: false, info: true });
+    if (pending.length >= 32) flush();
     else timer ??= window.setTimeout(flush, 30);
 }
 

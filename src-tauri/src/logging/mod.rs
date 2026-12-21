@@ -360,6 +360,8 @@ pub struct FrontendEvent {
     count: Option<u64>,
     error_code: Option<String>,
     detail: bool,
+    #[serde(default)]
+    info: bool,
 }
 
 #[tauri::command]
@@ -372,6 +374,7 @@ pub fn log_frontend_events(window: WebviewWindow, events: Vec<FrontendEvent>) {
             Some("cancelled" | "stopped") => (Level::Debug, "操作取消"),
             Some(_) => (Level::Error, "操作失败"),
             None if slow => (Level::Warn, "慢操作"),
+            None if e.info => (Level::Info, "操作记录"),
             None if e.event == "start" => (Level::Debug, "开始"),
             None if e.detail => (Level::Trace, "调用完成"),
             None => (Level::Debug, "完成"),

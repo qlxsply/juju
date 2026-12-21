@@ -19,6 +19,7 @@ import { totoCurrentWallTime, totoPickerValueToWallTime, totoReminderFromPlan, t
 import type { TotoItem, TotoQuickPreview, TotoToolSettings } from "./model";
 import { WindowActions } from "../../components/shell/WindowFrame";
 import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
+import { begin, recordInfo, type Trace } from "../../sdk/diagnostics";
 import { findShortcutConflicts, matchesShortcut, shortcutIsEnabled } from "../../sdk/config/shortcuts";
 import { totoShortcuts } from "./model";
 import { useTimeContext } from "../../components/date-time/time-context";
@@ -81,6 +82,13 @@ export function TotoToolWindow() {
     const [notice, setNotice] = useState("");
     const [busy, setBusy] = useState(false);
     const busyRef = useRef(false);
+    const dialogTrace = useRef<Trace | undefined>(undefined);
+    useEffect(() => {
+        const trace = dialogTrace.current;
+        if (!trace) return;
+        recordInfo(trace, mode ? `dialog.shown.${mode}` : "dialog.closed");
+        if (!mode) dialogTrace.current = undefined;
+    }, [mode]);
     const selected = items.find((item) => item.id === selectedId) ?? null;
     useEffect(() => {
         clockRef.current = { now: timeContext.now, startedAt: performance.now() };
@@ -176,6 +184,8 @@ export function TotoToolWindow() {
     }, [quickInput, mode, timeContext]);
 
     const openAdd = () => {
+        dialogTrace.current = begin("toto.addQuick");
+        recordInfo(dialogTrace.current, "dialog.open.add");
         setQuickInput("");
         setQuickPreview(null);
         setError("");
@@ -200,6 +210,8 @@ export function TotoToolWindow() {
     };
 
     const openEnd = (item: TotoItem, endMode: "complete" | "cancel") => {
+        dialogTrace.current = begin("toto.finish");
+        recordInfo(dialogTrace.current, `dialog.open.${endMode}`);
         setTarget(item);
         setNotes(item.notes);
         setError("");
@@ -226,7 +238,9 @@ export function TotoToolWindow() {
         }
     };
 
-    const save = useCallback(async () => {
+    const save = useCallback(async (trigger: "inputEnter" | "textareaEnter" | "button" = "button") => {
+        const trace = mode === "add" || mode === "complete" || mode === "cancel" ? dialogTrace.current : undefined;
+        if (trace) recordInfo(trace, `dialog.${busyRef.current ? "busy" : "submit"}.${mode}.${trigger}`);
         if (busyRef.current) return;
         busyRef.current = true;
         setBusy(true);
@@ -235,7 +249,8 @@ export function TotoToolWindow() {
             if (mode === "add") {
                 const preview = await previewTotoQuickItem(quickInput, timeContext);
                 setQuickPreview(preview);
-                await addTotoQuickItem(quickInput, timeContext);
+                if (trace) recordInfo(trace, "request.addQuick");
+                await addTotoQuickItem(quickInput, timeContext, trace);
                 setNotice("事项已新增。");
             } else if (mode === "edit" && target) {
                 if (usePlan && planValidationError) throw new Error(`计划时间无效：${planValidationError}`);
@@ -260,18 +275,25 @@ export function TotoToolWindow() {
                 await updateTotoItemFull(target, content, plannedAt, remindAt, notes);
                 setNotice("事项已更新。");
             } else if ((mode === "complete" || mode === "cancel") && target) {
-                const status = await finishTotoItemWithNote(target, mode === "complete", notes);
+                if (trace) {
+                    const selection = target.id === selectedId ? "selected" : "selectionChanged";
+                    recordInfo(trace, `request.finish.${mode}.${selection}.${notes === target.notes ? "unchanged" : "noteChanged"}`);
+                }
+                const status = await finishTotoItemWithNote(target, mode === "complete", notes, trace);
+                if (trace) recordInfo(trace, status === "已完成" ? "result.completed" : "result.cancelled");
                 setNotice(`事项${status}。`);
             }
+            if (trace && mode === "add") recordInfo(trace, "result.added");
             setMode(null);
             await refresh();
         } catch (reason) {
+            if (trace) recordInfo(trace, "result.failed");
             setError(String(reason));
         } finally {
             busyRef.current = false;
             setBusy(false);
         }
-    }, [content, mode, notes, planDate, planTime, planValidationError, quickInput, refresh, reminderDate, reminderTime, reminderValidationError, reminderSyncError, target, timeContext, usePlan, useReminder]);
+    }, [content, mode, notes, planDate, planTime, planValidationError, quickInput, refresh, reminderDate, reminderTime, reminderValidationError, reminderSyncError, selectedId, target, timeContext, usePlan, useReminder]);
 
     const showDetails = (item: TotoItem) => {
         setTarget(item);
@@ -304,13 +326,13 @@ export function TotoToolWindow() {
                 if (event.key === "Enter" && !event.isComposing && !event.shiftKey && !event.altKey
                     && event.target instanceof HTMLInputElement) {
                     event.preventDefault();
-                    void save();
+                    void save("inputEnter");
                     return;
                 }
                 if (event.key === "Enter" && !event.isComposing && event.target instanceof HTMLTextAreaElement
                     && (!event.shiftKey && !event.altKey || event.ctrlKey)) {
                     event.preventDefault();
-                    void save();
+                    void save("textareaEnter");
                     return;
                 }
                 return;

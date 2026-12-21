@@ -2,7 +2,7 @@ import { clsx } from "clsx";
 import toto from "./toto.module.css";
 import historyStyles from "./history.module.css";
 import { onAppEvent, onFocusChanged } from "../../sdk/windows/host";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Temporal } from "@js-temporal/polyfill";
 import { JuButton, JuList, JuDialog, JuInput, JuSelect, JuPresetDateRangePicker, JuOverflowText, JuText } from "../../components/ju";
 import { presetDateRange } from "../../components/date-time/date-range-presets";
@@ -83,23 +83,25 @@ export function TotoHistoryWindow() {
         [currentPage, filtered, pageSize],
     );
     const selectedRow = rows.find((item) => item.id === selected?.id) ?? rows[0] ?? null;
-    const handleHistoryKeys = (event: KeyboardEvent<HTMLDivElement>) => {
-        if (event.altKey || event.ctrlKey || event.metaKey || !rows.length) return;
+    const instructionsId = useId();
+    const handleHistoryKeys = (event: KeyboardEvent<HTMLTableRowElement>, index: number) => {
+        if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
             event.preventDefault();
             return;
         }
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            const index = rows.findIndex((item) => item.id === selectedRow?.id);
             const delta = event.key === "ArrowDown" ? 1 : -1;
-            const nextIndex = index < 0 ? (delta > 0 ? 0 : rows.length - 1) : (index + delta + rows.length) % rows.length;
+            const nextIndex = (index + delta + rows.length) % rows.length;
             setSelected(rows[nextIndex]);
-            event.currentTarget.querySelector("tbody")?.rows[nextIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            const row = event.currentTarget.closest("tbody")?.rows[nextIndex];
+            row?.focus({ preventScroll: true });
+            row?.scrollIntoView({ block: "nearest", inline: "nearest" });
         }
-        if (event.key === "Enter" && selectedRow) {
+        if (event.key === "Enter") {
             event.preventDefault();
-            setDetailItem(selectedRow);
+            setDetailItem(rows[index]);
         }
     };
 
@@ -159,16 +161,13 @@ export function TotoHistoryWindow() {
                 <JuButton variant="outline" onClick={reset}>重置</JuButton>
             </div>
             {error && <p className={clsx("ju-error", historyStyles.historyError)} role="alert">{error}</p>}
-            <div className={historyStyles.historyTable} onClick={(event) => {
-                if (event.target instanceof Element && !event.target.closest(".ju-overflow-text[role='button']")) {
-                    event.currentTarget.querySelector<HTMLElement>(".ju-scroll-viewport")?.focus({ preventScroll: true });
-                }
-            }}>
+            <div className={historyStyles.historyTable}>
+                <JuText id={instructionsId} className="sr-only">使用上下方向键选择历史事项，回车查看详情。</JuText>
                 <JuList label="ToTo 历史事项" columns={columns} rows={rows} rowKey="id"
                     appearance="striped" headerHeight={40} rowHeight={36} maxHeight="100%"
                     emptyMessage="暂无符合条件的历史事项" selectedKey={selectedRow?.id ?? null}
                     onRowClick={setSelected} onRowDoubleClick={setDetailItem}
-                    onViewportKeyDown={handleHistoryKeys} />
+                    rowNavigation={{ describedBy: instructionsId, onKeyDown: handleHistoryKeys }} />
             </div>
             <footer className={historyStyles.historyPagination}>
                     <span>共 {filtered.length} 条，第 {currentPage}/{pageCount} 页</span>
