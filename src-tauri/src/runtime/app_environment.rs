@@ -37,7 +37,6 @@ impl AppEnvironment {
     }
 }
 
-/// All native windows share one WebView2 profile and the same host policies.
 pub fn window<'a>(
     app: &'a AppHandle,
     label: &str,

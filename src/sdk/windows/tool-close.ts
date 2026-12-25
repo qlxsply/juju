@@ -1,7 +1,6 @@
 export type ToolCloseReason = "window" | "disable" | "exit";
 export type ToolCloseGuard = (reason: ToolCloseReason) => boolean | Promise<boolean>;
 
-/** Per-window close checks. A registered guard must explicitly allow the operation. */
 export class ToolCloseCoordinator {
     private guards = new Map<string, ToolCloseGuard>();
     private listeners = new Set<() => void>();

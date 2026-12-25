@@ -137,7 +137,6 @@ async function request(method: string, data: unknown) {
         default: throw new Error("未知 ToTo 操作。");
     }
     await writeActive(items, revision);
-    // The resolving window closes itself after the commit succeeds.
     if (resolved) displayed.delete(resolved);
     await reconcile();
     return value;

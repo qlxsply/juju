@@ -278,8 +278,6 @@ impl Backgrounds {
             (session.finished.clone(), session.writes.clone())
         };
         finished.wait(RESPONSE_LIMIT)?;
-        // Once the JS executor has finished it cannot enqueue another write.
-        // Detached blocking jobs may still be running after the executor stops.
         writes.wait(RESPONSE_LIMIT)?;
         let mut sessions = self.0.lock().map_err(|_| "工具后台状态不可用。")?;
         if sessions
@@ -572,8 +570,6 @@ impl Host {
                                 })
                                 .await
                                 .map_err(|error| error.to_string())??;
-                                // Do not abort the SQL driver task when JS stops waiting for a write reply.
-                                // It retains the old session lease until the driver's own bounded result.
                                 if execute {
                                     tauri::async_runtime::spawn(async move {
                                         let _lease = lease;
@@ -785,8 +781,6 @@ impl Host {
         }
         let (_, data, interval) = self.tasks.remove(&id).expect("selected task");
         if let Some(interval) = interval {
-            // Skip missed ticks. Leave the next occurrence registered before dispatch so
-            // the handler can cancel or replace it, including after an await.
             let remaining = interval - now.saturating_sub(at) % interval;
             self.tasks.insert(
                 id.clone(),
@@ -1146,7 +1140,6 @@ fn run(
         Instant::now() + RESPONSE_LIMIT,
         false,
     )?;
-    // Cold startup does not wait on the receiver. Enable and rollback do.
     let _ = started.send(Ok(()));
     let sample_clock = || {
         (
@@ -1159,7 +1152,6 @@ fn run(
     let mut checked = sample_clock();
     let mut external_scan = ExternalScan::default();
     while live.load(Ordering::Acquire) {
-        // Detached SDK operations can also settle after a synchronous handler returns.
         for _ in 0..io::JOB_LIMIT {
             let completion = host.borrow_mut().io.result(Duration::ZERO);
             let Some(completion) = completion else { break };
@@ -1194,7 +1186,6 @@ fn run(
         };
         let handle = |event: Value| {
             if live.load(Ordering::Acquire) {
-                // Dispatch reports failures with the originating trace and service code.
                 let _ = dispatch(event, Instant::now() + RESPONSE_LIMIT, false);
             }
         };

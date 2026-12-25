@@ -1,4 +1,3 @@
-//! Launcher coordinates are physical pixels, independent of per-monitor DPI.
 use tauri::PhysicalPosition;
 
 #[derive(Clone, Copy)]
@@ -19,7 +18,6 @@ pub fn recordable(
     visible && !minimized && !maximized && !(position.x <= -32000 && position.y <= -32000)
 }
 
-/// Restore only when the old window overlaps a current work area; otherwise center.
 pub fn restore(
     position: PhysicalPosition<i32>,
     areas: &[WorkArea],

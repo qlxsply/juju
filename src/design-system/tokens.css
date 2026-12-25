@@ -51,7 +51,6 @@
     --line-height-tight: 1.25;
     --line-height-normal: 1.5;
     --line-height-relaxed: 1.6;
-    /* Fixed-height UI uses grid-aligned line boxes; prose keeps relative leading. */
     --line-height-label: 16px;
     --line-height-control: 20px;
     --line-height-title: 24px;
@@ -74,7 +73,6 @@
     --border-style-dashed: dashed;
     --border-style: var(--border-style-solid);
     --focus-outline: var(--border-width-strong) solid var(--focus-ring);
-    /* Keep the whole ring inside clipped containers, even when its width changes. */
     --focus-outline-offset: calc(-1 * var(--border-width-strong));
     --control-height-sm: 28px;
     --control-height: 36px;

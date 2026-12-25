@@ -22,7 +22,6 @@ test("manifest rejects invalid host and UI fields before runtime", () => {
     assert.throws(() => validateManifest({ ...fixture, settings: "true" }, "json"), /settings/);
 });
 
-// Bundle the real TS modules in memory, including on Node versions without type stripping.
 const bundle = await build({
     stdin: {
         resolveDir: process.cwd(),
@@ -127,7 +126,6 @@ test("MySQL storage owns certificate paths; sessions receive PEM data and close 
             default: throw new Error(`Unexpected command ${command}`);
         }
     };
-    // Inject the native transport below the real SDK. No browser or database is needed.
     globalThis.isTauri = true;
     t.after(() => { delete globalThis.window; delete globalThis.isTauri; });
     const api = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(output.outputFiles[0].text)}`);

@@ -44,16 +44,16 @@ function createTable(target: string, object: ObjectDefinition) {
 function alterTable(target: string, left: ObjectDefinition, right: ObjectDefinition, items: ChangeGroup["items"]) {
     const before = parseTable(left.ddl, left.server.sqlMode);
     const after = parseTable(right.ddl, right.server.sqlMode);
-    const a = new Map(before.parts.map(part => [partKey(part), part]));
-    const b = new Map(after.parts.map(part => [partKey(part), part]));
-    const modified = new Set(items.filter(i => i.member !== undefined).map(i => `${i.group}:${i.member}`));
+    const existingParts = new Map(before.parts.map(part => [partKey(part), part]));
+    const targetParts = new Map(after.parts.map(part => [partKey(part), part]));
+    const selectedPartKeys = new Set(items.filter(i => i.member !== undefined).map(i => `${i.group}:${i.member}`));
     const reorder = items.some(i => i.group === "column" && i.member === undefined);
     const drops: string[] = [];
     const fields: string[] = [];
     const additions: string[] = [];
-    for (const key of modified) {
-        const old = a.get(key);
-        const next = b.get(key);
+    for (const key of selectedPartKeys) {
+        const old = existingParts.get(key);
+        const next = targetParts.get(key);
         if (old?.fingerprint === next?.fingerprint) {
             const source = left.columns?.find(c => c.name === old?.name);
             const dest = right.columns?.find(c => c.name === next?.name);
@@ -66,18 +66,17 @@ function alterTable(target: string, left: ObjectDefinition, right: ObjectDefinit
         if (old?.kind === "column" && !next) fields.push(`DROP COLUMN ${ident(old.name)}`);
         if (next?.kind === "primary" || next?.kind === "index") additions.push(`ADD ${next.sql}`);
     }
-    // Position only relative to columns that will actually exist. For order-only
-    // changes use A's definition so unchecked type/default changes stay out.
     let previous: string | undefined;
     for (const part of after.parts) {
         if (part.kind !== "column") continue;
-        const old = a.get(partKey(part));
-        const picked = modified.has(partKey(part));
-        if (!old && !picked) continue;
-        if (picked || reorder) {
-            const source = picked ? right : left;
+        const old = existingParts.get(partKey(part));
+        const definitionSelected = selectedPartKeys.has(partKey(part));
+        const definition = definitionSelected ? part : old;
+        if (!definition) continue;
+        if (definitionSelected || reorder) {
+            const source = definitionSelected ? right : left;
             const column = source.columns?.find(c => c.name === part.name);
-            const sql = columnSql(picked ? part.sql : old!.sql, source.server.sqlMode, column?.charset, column?.collation);
+            const sql = columnSql(definition.sql, source.server.sqlMode, column?.charset, column?.collation);
             const position = old && !reorder ? "" : previous === undefined ? " FIRST" : ` AFTER ${ident(previous)}`;
             fields.push(`${old ? "MODIFY" : "ADD"} COLUMN ${sql}${position}`);
         }

@@ -1,9 +1,3 @@
-//! Persistence protocol for the declared configuration files.
-//!
-//! The I/O adapter is responsible for path validation, durable backups and
-//! conditionally replacing a file only if its bytes still match `expected`.
-//! Keeping this protocol independent of a concrete filesystem allows failure
-//! and race behavior to be verified without touching application data.
 use crate::config::config_reconcile::{Declaration, Owner, reconcile};
 use crate::service_error::{ErrorCode, ServiceError};
 use serde_json::Value;
@@ -32,12 +26,8 @@ impl ConfigFile {
 pub trait ConfigStoreIo {
     fn read(&mut self, file: ConfigFile) -> Result<Option<Vec<u8>>, String>;
 
-    /// Save the exact source bytes to a new backup without overwriting one.
     fn backup(&mut self, file: ConfigFile, contents: &[u8]) -> Result<(), String>;
 
-    /// Replace after verifying the current contents equal `expected`.
-    /// `None` means that the file must not exist. An adapter must document its
-    /// guarantees for writers outside the process.
     fn replace_if_unchanged(
         &mut self,
         file: ConfigFile,
@@ -46,11 +36,6 @@ pub trait ConfigStoreIo {
     ) -> Result<(), ServiceError>;
 }
 
-/// Filesystem adapter for the two fixed application-owned configuration files.
-///
-/// Conditional replacement is serialized against other JuJu file operations.
-/// It detects external changes observed before the final rename, but is not an
-/// operating-system lock against arbitrary external writers.
 pub struct FilesystemConfigStore {
     root: PathBuf,
 }
@@ -129,8 +114,6 @@ fn revision(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-/// Read without repairing or modifying a file. Initialization and recovery
-/// must be explicit so a stale reader cannot silently rewrite configuration.
 pub fn read_current(
     io: &mut impl ConfigStoreIo,
     file: ConfigFile,
@@ -175,9 +158,6 @@ pub fn initialize(
     })
 }
 
-/// Update a single declared editable value after the caller has read a
-/// revision. Recovery and declaration upgrades must go through `initialize`;
-/// this path never silently resets or removes unrelated fields.
 #[cfg(test)]
 pub fn update_item(
     io: &mut impl ConfigStoreIo,
@@ -208,8 +188,6 @@ pub struct ConfigChange {
     pub value: Value,
 }
 
-/// Commit a set of changes to one file under one revision check. A caller
-/// cannot use this operation to claim atomicity across the two files.
 pub fn update_items(
     io: &mut impl ConfigStoreIo,
     file: ConfigFile,

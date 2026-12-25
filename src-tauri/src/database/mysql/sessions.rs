@@ -1,4 +1,3 @@
-//! Window-scoped sessions hold only live driver state.
 use super::*;
 use std::time::Instant;
 
@@ -110,7 +109,6 @@ pub async fn run_mysql_statement(
 ) -> Result<Value, ServiceError> {
     let (connection, mut cancelled) = acquire(&window, &instance, session)?;
     if execute {
-        // A dropped response must not turn a submitted write into an implicit retry.
         let checks = window.state::<crate::windows::tool_close::ToolCloseChecks>();
         let _operation = checks.begin_creation()?;
         return connection.request(sql, parameters, true).await;

@@ -5,7 +5,6 @@ use tauri::{AppHandle, Emitter, Manager};
 
 type Pending = HashMap<String, (String, Option<String>, mpsc::Sender<bool>)>;
 
-/// All windows must agree and the observed window set must remain stable.
 pub fn check_in_order(
     labels: &[String],
     mut check: impl FnMut(&str) -> Result<bool, String>,
@@ -22,7 +21,6 @@ pub fn check_in_order(
     Ok(true)
 }
 
-/// Apply pending exit changes only after every window has agreed to close.
 pub fn apply_after_checks(
     check: impl FnOnce() -> Result<bool, String>,
     apply: impl FnOnce() -> Result<(), String>,
@@ -34,7 +32,6 @@ pub fn apply_after_checks(
     Ok(true)
 }
 
-/// Stop at the first failure; only the window whose destruction failed is restored.
 pub fn destroy_in_order(
     labels: &[String],
     mut destroy: impl FnMut(&str) -> Result<(), String>,
@@ -65,7 +62,6 @@ struct Admission {
     creating: usize,
 }
 
-/// Keeps a creation admitted until the window is visible to close checks.
 pub struct CreationLease<'a> {
     checks: &'a ToolCloseChecks,
 }

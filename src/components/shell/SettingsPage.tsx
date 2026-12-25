@@ -151,7 +151,6 @@ export function SettingsPage({
     }, []);
 
     useEffect(() => {
-        // Load code and data independently for each declared settings panel.
         let active = true;
         for (const tool of builtins) {
             void tool.loadSettings?.().then(() => {

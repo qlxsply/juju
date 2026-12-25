@@ -1,7 +1,6 @@
 import { canonicalShortcut } from "../../sdk/config/shortcuts.ts";
 import manifest from "./manifest.json" with { type: "json" };
 
-/** Only Monaco combinations explicitly supported by JuJu are listed here. */
 export const monacoShortcuts = Object.entries(manifest.shortcutSources[0].fixedDeclarations)
     .filter(([, entry]) => "monaco" in entry && entry.monaco)
     .map(([value, { id, name }]) => ({ value, label: name, id }));
@@ -22,8 +21,6 @@ export function blockEditorShortcut(event: EditorKeyEvent, custom: readonly stri
     const hasModifier = event.ctrlKey || event.altKey || event.metaKey;
     const functionKey = /^F(?:[1-9]|1\d|2[0-4])$/i.test(key);
     if (!hasModifier && !functionKey) return false;
-    // Preserve standard selection/navigation and accessibility without treating
-    // plain typing, IME, or AltGr input as an application command.
     if (event.getModifierState?.("AltGraph")) return false;
     if (event.ctrlKey && !event.altKey && !event.metaKey &&
         ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Backspace", "Delete"].includes(key)) return false;

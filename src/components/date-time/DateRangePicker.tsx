@@ -1,6 +1,6 @@
 import "../ju/JuInput.css";
 import "./date-time.css";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { registerPicker, showPicker } from "./picker-dismissal";
 import AirDatepicker from "air-datepicker";
@@ -23,7 +23,6 @@ export interface DateRangePickerProps extends PickerCommonProps {
     disabledDates?: string[];
     min?: string;
     max?: string;
-    /** Enables the optional preset sidebar for the preset range picker. */
     presetPanelLabel?: string;
 }
 
@@ -65,15 +64,25 @@ export function DateRangePicker(props: DateRangePickerProps) {
     const value = props.value ?? internal;
     const latestValue = useRef(value);
     useEffect(() => { latestValue.current = value; }, [value]);
-    const formats = resolvePickerFormat({ mode: "date", locale: props.locale, format: props.format });
+    const { locale, format: requestedFormat } = props;
+    const formats = useMemo(() => resolvePickerFormat({ mode: "date", locale, format: requestedFormat }), [locale, requestedFormat]);
+    const disabledDatesKey = JSON.stringify(props.disabledDates);
     const valueError = validateDateRange(value, props);
     const format = formats.dateFormat;
-    const showRange = (picker: AirDatepicker<HTMLInputElement>, range: DateRange) => {
+    const showRange = useCallback((picker: AirDatepicker<HTMLInputElement>, range: DateRange) => {
         const dates = [range.start, closedEnd(range)].filter((date): date is string => !!date);
         const formatted = dates.length === 2 ? dates.map((date) => picker.formatDate(dateToCarrier(date), format)) : [];
         if (inputRef.current) inputRef.current.value = formatted.join(" → ");
         setDisplayDates(formatted);
-    };
+    }, [format]);
+    const syncRangeSilently = useCallback((picker: AirDatepicker<HTMLInputElement>, range: DateRange) => {
+        syncing.current = true;
+        picker.clear({ silent: true });
+        const dates = [range.start, closedEnd(range)].filter((date): date is string => !!date);
+        if (dates.length) void picker.selectDate(dates.map(dateToCarrier), { silent: true });
+        showRange(picker, range);
+        syncing.current = false;
+    }, [showRange]);
     const commit = (next: DateRange) => {
         const message = validateDateRange(next, latest.current);
         setError(message ?? "");
@@ -88,17 +97,11 @@ export function DateRangePicker(props: DateRangePickerProps) {
     useEffect(() => {
         const input = inputRef.current;
         if (!input) return;
-        const position = createPopupPositionController(latest.current.placement ?? "bottom-start");
+        const initialProps = latest.current;
+        const initialRange = latestValue.current;
+        const initialError = validateDateRange(initialRange, initialProps);
+        const position = createPopupPositionController(props.placement ?? "bottom-start");
         const getDate = (date: Date) => fieldsToValue(carrierToWallFields(date), "date");
-        const sync = (range: DateRange) => {
-            syncing.current = true;
-            picker.clear({ silent: true });
-            const end = closedEnd(range);
-            const dates = [range.start, end].filter((date): date is string => !!date);
-            if (dates.length) void picker.selectDate(dates.map(dateToCarrier), { silent: true });
-            showRange(picker, range);
-            syncing.current = false;
-        };
         let dismiss: (() => void) | undefined;
         const picker = new AirDatepicker(input, {
             classes: `juju-air-date-picker juju-air-picker-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`,
@@ -111,8 +114,8 @@ export function DateRangePicker(props: DateRangePickerProps) {
             multipleDatesSeparator: " → ",
             toggleSelected: false,
             dynamicRange: false,
-            selectedDates: valueError ? false : [value.start, closedEnd(value)].filter((date): date is string => !!date).map(dateToCarrier),
-            startDate: !valueError && value.start ? dateToCarrier(value.start) : dateToCarrier(fieldsToValue(validateTimeContext(props), "date")),
+            selectedDates: initialError ? false : [initialRange.start, closedEnd(initialRange)].filter((date): date is string => !!date).map(dateToCarrier),
+            startDate: !initialError && initialRange.start ? dateToCarrier(initialRange.start) : dateToCarrier(fieldsToValue(validateTimeContext(initialProps), "date")),
             minDate: props.min ? dateToCarrier(props.min) : false,
             maxDate: props.max ? dateToCarrier(props.max) : false,
             position: position.position,
@@ -141,7 +144,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
                     if (commit(next)) {
                         pending.current = null;
                         setDraftDate(null);
-                        sync(next);
+                        syncRangeSilently(picker, next);
                     }
                 }
                 return false;
@@ -155,7 +158,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
                 dismiss?.();
                 pending.current = null;
                 setDraftDate(null);
-                sync(latestValue.current);
+                syncRangeSilently(picker, latestValue.current);
             },
             onShow: (complete) => {
                 if (complete) return;
@@ -169,14 +172,14 @@ export function DateRangePicker(props: DateRangePickerProps) {
                 picker.setCurrentView("days");
                 picker.$datepicker.classList.remove("-disabled-range-");
                 if (!validateDateRange(current, latest.current)) {
-                    sync(current);
+                    syncRangeSilently(picker, current);
                 }
                 const start = current.start && !validateDateRange(current, latest.current) ? current.start : fieldsToValue(validateTimeContext(latest.current), "date");
                 picker.setViewDate(dateToCarrier(start));
             },
         });
         pickerRef.current = picker;
-        if (!valueError) sync(value);
+        if (!initialError) syncRangeSilently(picker, initialRange);
         if (props.presetPanelLabel) {
             picker.$datepicker.classList.add("-juju-preset-range-");
         }
@@ -208,9 +211,8 @@ export function DateRangePicker(props: DateRangePickerProps) {
             picker.destroy();
             pickerRef.current = null;
         };
-        // Recreate only when presentation/constraints or externally controlled value changes.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [id, props.locale, props.timeZone, props.now, props.format, props.min, props.max, props.placement, props.presetPanelLabel, JSON.stringify(props.disabledDates)]);
+    }, [id, formats.air, format, props.timeZone, props.now, props.min, props.max, props.placement,
+        props.presetPanelLabel, presetContainer, disabledDatesKey, syncRangeSilently]);
 
     useEffect(() => {
         if (userCommit.current) { userCommit.current = false; return; }
@@ -218,18 +220,11 @@ export function DateRangePicker(props: DateRangePickerProps) {
         if (!picker || valueError) return;
         pending.current = null;
         setDraftDate(null);
-        picker.clear({ silent: true });
-        const dates = [value.start, closedEnd(value)].filter((date): date is string => !!date);
-        syncing.current = true;
-        if (dates.length) void picker.selectDate(dates.map(dateToCarrier), { silent: true });
-        showRange(picker, value);
-        syncing.current = false;
-        // Track the scalar range endpoints, not the caller's object identity.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [value.start, value.endExclusive, valueError, format]);
+        syncRangeSilently(picker, { start: value.start, endExclusive: value.endExclusive });
+    }, [value.start, value.endExclusive, valueError, syncRangeSilently]);
 
-    let activePreset: string | null = null;
-    try { activePreset = draftDate ? null : matchingDateRangePreset(value, props.now, props.timeZone); } catch { /* Invalid context is reported by validation. */ }
+    let activePreset: string | null;
+    try { activePreset = draftDate ? null : matchingDateRangePreset(value, props.now, props.timeZone); } catch { activePreset = null; }
 
     const messages = validationMessages({ error: error || valueError || undefined, info: props.hint });
     return <div className="ju-field ju-air-picker-field">
@@ -259,8 +254,8 @@ export function DateRangePicker(props: DateRangePickerProps) {
         <span className="sr-only" aria-live="polite">{draftDate ? (props.locale.toLowerCase().startsWith("zh") ? "已选择开始日期，请选择结束日期。" : "Start date selected. Choose an end date.") : ""}</span>
         {props.presetPanelLabel && createPortal(<div role="group" aria-label={props.presetPanelLabel}>
             {dateRangePresets.map((preset) => {
-                let range: DateRange | null = null;
-                try { range = presetDateRange(preset, props.now, props.timeZone); } catch { /* Invalid context disables presets. */ }
+                let range: DateRange | null;
+                try { range = presetDateRange(preset, props.now, props.timeZone); } catch { range = null; }
                 const disabled = !range || !!validateDateRange(range, props) || props.disabled || props.readOnly;
                 return <button key={preset} type="button" disabled={disabled} aria-pressed={activePreset === preset}
                     onClick={() => {

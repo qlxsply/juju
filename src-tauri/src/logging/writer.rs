@@ -318,7 +318,6 @@ impl Writer {
                     .write(true)
                     .create_new(true)
                     .open(&path)?;
-                // Legacy text logs can contain raw payloads. Never bundle them.
                 let result = logs
                     .into_iter()
                     .filter(|f| !f.legacy)

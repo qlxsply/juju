@@ -54,7 +54,6 @@ function flush() {
 if (desktop) {
     void subscribePolicy<Policy>(next => { policy = next; }).catch(() => console.error("无法订阅日志配置"));
     window.addEventListener("pagehide", flush);
-    // Only classify synchronous UI dispatch. Async continuations receive an explicit trace.
     for (const type of ["keydown", "click", "change", "submit"]) {
         window.addEventListener(type, () => {
             source = type === "keydown" ? "shortcut" : "user";
@@ -122,7 +121,6 @@ export function record(trace: Trace, event: string, start: number, thresholdMs =
     else timer ??= window.setTimeout(flush, 30);
 }
 
-// Low-volume user actions that must be visible even when debug logging is off.
 export function recordInfo(trace: Trace, event: string) {
     if (!desktop) return;
     pending.push({ at: Date.now(), trace, event, durationMs: 0, thresholdMs: 1000, detail: false, info: true });

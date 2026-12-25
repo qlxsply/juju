@@ -92,7 +92,6 @@ export function capture(
         for (const [index, object] of (backup ? result : []).entries()) {
             const latest = await definition(reader, schema, object, database, true);
             const { ddl, ...attributes } = latest;
-            // Only normalize a changed snapshot for the concurrency check (AUTO_INCREMENT can advance).
             if ((ddl !== object.ddl && stableDefinition(ddl, object.kind, server.sqlMode) !== stableDefinition(object.ddl, object.kind, server.sqlMode))
                 || Object.entries(attributes).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(object[key as keyof ObjectDefinition]))) {
                 throw new Error(`采集时对象「${object.name}」发生变化，请重试。`);

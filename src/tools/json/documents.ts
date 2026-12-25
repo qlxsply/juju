@@ -129,7 +129,6 @@ export class JsonDocuments {
             try {
                 data = decodeMetadata(stored.text);
             } catch {
-                // Preserve the invalid index before rebuilding from the standalone files.
                 await this.files.writeDocument(`metadata.corrupt-${crypto.randomUUID()}.json`, stored.text, null);
                 rebuild = true;
             }

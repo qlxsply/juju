@@ -6,7 +6,6 @@ import { activeFile, currentFile, isArchive } from "./storage";
 
 const marker = "csv-import.json";
 
-// Only the short-lived JSON release needs conversion. Leave its source intact as a backup.
 export async function importLegacyState() {
     const files = await host.listFiles();
     if (!files.some(file => file.name === "state.json")) return;
@@ -34,7 +33,6 @@ export async function importLegacyState() {
     const outputs = new Map([[activeFile, active]]);
     for (const [name, rows] of partitionHistory(history, month)) outputs.set(name, encodeHistory(rows));
 
-    // Older builds wrote a BOM. Ignore only that prefix when resuming an import.
     const revision = progress.revision ?? await host.writeRuntime(marker,
         JSON.stringify({ source: source.revision, month }), null);
     for (const [name, text] of outputs) {

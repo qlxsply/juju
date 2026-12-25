@@ -80,7 +80,6 @@ export function columnSql(sql: string, mode: string, charset?: string | null, co
 }
 
 function normalized(parts: Token[]) {
-    // Preserve literal and identifier case. SHOW CREATE already normalizes keyword spelling.
     return JSON.stringify(parts.map(token => [token.kind, token.kind === "identifier" ? name(token) : token.raw]));
 }
 
@@ -139,14 +138,12 @@ export function parseTable(ddl: string, mode: string) {
     }
     if (close < 0) throw new Error("表定义未闭合。");
     const remainder = lex.slice(close + 1).filter(token => token.raw !== ";");
-    // The next AUTO_INCREMENT value is data state; leave it out of structure and new tables.
     const counter = remainder.findIndex((token, i) => word(token) === "AUTO_INCREMENT"
         && remainder[i + 1]?.raw === "=" && /^\d+$/.test(remainder[i + 2]?.raw ?? ""));
     const beforeCounter = counter < 0 ? remainder : remainder.slice(0, counter);
     const afterCounter = counter < 0 ? [] : remainder.slice(counter + 3);
     const options = [...beforeCounter, ...afterCounter];
     const span = (parts: Token[]) => parts.length ? ddl.slice(parts[0].start, parts.at(-1)!.end) : "";
-    // SHOW CREATE also includes options not exposed by the table metadata query.
     const extra = new Map<string, string>();
     const standard = new Map<string, string>();
     for (let i = 0; i < options.length;) {

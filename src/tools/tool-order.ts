@@ -1,4 +1,3 @@
-/** Return registered tools in saved order, appending newly registered tools. */
 export function reconcileToolOrder<T extends { id: string }>(catalog: readonly T[], order: readonly string[]): T[] {
     const available = new Map(catalog.map((tool) => [tool.id, tool]));
     const result: T[] = [];
@@ -11,7 +10,6 @@ export function reconcileToolOrder<T extends { id: string }>(catalog: readonly T
     return [...result, ...available.values()];
 }
 
-/** Reorder known IDs without discarding settings belonging to absent tools. */
 export function updateToolOrder(saved: readonly string[], visible: readonly string[]): string[] {
     const known = new Set(visible);
     const seen = new Set<string>();

@@ -52,7 +52,6 @@ export function toolClient(tool: string) {
     };
 }
 
-/** A settings interaction edits one category and uses the revision it read. */
 export async function saveToolConfig(
     client: ReturnType<typeof toolClient>,
     config: ConfigSnapshot,

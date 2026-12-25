@@ -14,8 +14,6 @@ function fields(value, path, rules, required) {
     }
 }
 
-// Shared by the frontend build and Cargo. Cross-tool uniqueness, files and
-// references to config declarations are checked when assembling the registry.
 export function validateManifest(spec, directory) {
     fields(spec, directory, {
         id: value => identifier(value) && value === directory,

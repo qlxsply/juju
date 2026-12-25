@@ -25,7 +25,6 @@
     box-shadow: var(--shadow-dialog);
 }
 
-/* Round the viewport and dialog halves separately, including odd window sizes. */
 @supports (transform: translateY(round(up, -50%, 1px))) {
     .ju-dialog-content {
         top: round(down, 50%, 1px);
@@ -48,7 +47,6 @@
 .ju-dialog-title-row,
 .ju-dialog-title {
     font-size: 15px;
-    /* Keep the scrollable content below the heading on whole CSS pixels. */
     line-height: var(--line-height-title);
 }
 .ju-dialog-title {

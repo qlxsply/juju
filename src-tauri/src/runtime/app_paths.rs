@@ -25,7 +25,6 @@ impl AppPaths {
         Ok(paths)
     }
 
-    // Uninstall needs the same location without creating directories or probing writes.
     pub fn installed() -> std::io::Result<Self> {
         let local = dirs::data_local_dir()
             .ok_or_else(|| std::io::Error::other("找不到本机应用数据目录"))?;

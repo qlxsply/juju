@@ -9,7 +9,6 @@
     background: transparent;
     cursor: pointer;
 }
-/* Use the title's first line, including when the title wraps. */
 :is(.ju-field-heading, .ju-dialog-title-row) .ju-message-icon {
     margin-block-start: calc((1lh - var(--message-icon-size)) / 2);
 }

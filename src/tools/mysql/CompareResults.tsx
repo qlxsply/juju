@@ -68,7 +68,6 @@ function PropertyList({ rows, title, row, selection, items }: ListSelection & { 
         ]} />;
 }
 
-// The marker describes A → B; the displayed value comes from whichever side exists.
 const sourceLines = {
     same: [{ side: "before", mark: "A/B", title: "A 与 B 结构相同" }],
     changed: [

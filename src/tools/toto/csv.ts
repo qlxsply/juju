@@ -4,7 +4,6 @@ const common = "事项ID,事项内容,计划时间,提醒时间,创建时间,创
 const activeHeader = `${common},提醒状态,响铃时间,备注`;
 const historyHeader = `${common},结束状态,结束时间,备注`;
 
-// A quoted field may contain commas, escaped quotes and multiple physical lines.
 function* records(text: string) {
     let pos = text.startsWith("\uFEFF") ? 1 : 0;
     const field = /"((?:[^"]|"")*)"|([^",\r\n]*)/y;

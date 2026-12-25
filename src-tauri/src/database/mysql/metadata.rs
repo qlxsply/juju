@@ -1,4 +1,3 @@
-//! Read-only, bounded MySQL metadata transport shared by built-in tools.
 use super::*;
 use futures_util::future::{Either, select};
 use std::time::Instant;
@@ -144,7 +143,6 @@ impl MetadataRequest {
     }
 }
 
-// Emit a stable string cursor independently of the numeric position type.
 fn metadata_page(
     query: &str,
     schema: String,

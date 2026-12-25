@@ -52,7 +52,6 @@ impl IoJobs {
         let trace = crate::logging::Trace::current();
         let task = tauri::async_runtime::spawn(async move {
             let value = job.await;
-            // Each outstanding task holds one slot until its response is consumed.
             let _ = tx.try_send(IoResult {
                 id: key,
                 value,
@@ -74,7 +73,6 @@ impl IoJobs {
             task.abort();
         }
         while self.rx.try_recv().is_ok() {}
-        // Results from retired tasks cannot fill the new queue.
         let (tx, rx) = mpsc::sync_channel(JOB_LIMIT);
         self.tx = tx;
         self.rx = rx;

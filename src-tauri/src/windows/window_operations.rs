@@ -1,4 +1,3 @@
-//! Synchronization and instance identity for registered tool windows.
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
@@ -42,7 +41,6 @@ impl WindowOperations {
         })
     }
 
-    /// Call while holding the corresponding window lock.
     pub fn activate(&self, label: &str, instance: &str) -> Result<(), String> {
         self.activate_with_data(label, instance, None)
     }
@@ -82,7 +80,6 @@ impl WindowOperations {
         Ok(current.id.clone())
     }
 
-    /// Call while holding the corresponding window lock.
     pub fn is_current(&self, label: &str, instance: &str) -> Result<bool, String> {
         Ok(self
             .instances
@@ -109,7 +106,6 @@ impl WindowOperations {
             .map(|current| current.id.clone()))
     }
 
-    /// Used after disabling a tool while the application-wide admission gate is closed.
     pub fn clear(&self, label: &str) -> Result<(), String> {
         self.instances
             .lock()
@@ -157,7 +153,6 @@ impl WindowOperations {
         Ok(())
     }
 
-    /// Call while holding the corresponding window lock.
     pub fn remove(&self, label: &str, instance: &str) -> Result<bool, String> {
         self.release_cascade_slot(label, instance)?;
         let mut instances = self.instances.lock().map_err(|_| "窗口实例状态不可用。")?;

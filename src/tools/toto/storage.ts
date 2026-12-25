@@ -50,7 +50,6 @@ export async function nextOrder(active: TotoItem[]) {
     return max + 1;
 }
 
-// A retry may happen after the first successful history write has been archived.
 export async function finishItem(active: Awaited<ReturnType<typeof readActive>>, item: TotoHistoryItem) {
     const current = await readHistory();
     const sameId = (row: TotoHistoryItem) => row.id.toLowerCase() === item.id.toLowerCase();

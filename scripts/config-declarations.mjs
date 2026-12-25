@@ -1,7 +1,3 @@
-/**
- * Build-time validation of declarative configuration metadata.
- * This module does not read runtime configuration or execute user files.
- */
 const identifier = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const scopes = new Set(["global", "launcher", "window"]);
 const modifiers = new Map([
@@ -94,11 +90,6 @@ export function validateConfigDeclarations(declarations, owner) {
     return declarations;
 }
 
-/**
- * Transitional projection of existing manifest-owned shortcuts into the
- * common declaration format. Values remain sourced from the tool manifest;
- * no second copy of their defaults is introduced.
- */
 export function deriveToolConfigDeclarations(spec, toolEntries = []) {
     const common = [
         { id: "toolEnabled", name: "启用工具", kind: "config", valueType: "boolean", editable: true, default: true },

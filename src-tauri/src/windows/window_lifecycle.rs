@@ -1,8 +1,3 @@
-//! Window instance identity and lifecycle transitions.
-//!
-//! This model does not perform I/O or lock by itself: the future window manager
-//! must hold its state lock across each transition, but never while waiting for
-//! a WebView or a user's close confirmation.
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -78,9 +73,7 @@ impl WindowLifecycle {
         self.transition(label, instance, Phase::Closing, Phase::Ready)
     }
 
-    /// Removes only the exact instance; an old timeout or destruction event
-    /// must not remove a newly-created window with the same label.
-    pub fn remove(&mut self, label: &str, instance: Instance) -> bool {
+    pub fn remove_if_current_instance(&mut self, label: &str, instance: Instance) -> bool {
         if self
             .windows
             .get(label)
@@ -126,13 +119,13 @@ mod tests {
         assert_eq!(state.begin("json").unwrap(), Begin::Closing(old));
         assert!(state.cancel_close("json", old));
         assert!(state.close("json", old));
-        assert!(state.remove("json", old));
+        assert!(state.remove_if_current_instance("json", old));
         let Begin::Create(new) = state.begin("json").unwrap() else {
             panic!()
         };
         assert_ne!(old, new);
         assert!(!state.ready("json", old));
-        assert!(!state.remove("json", old));
+        assert!(!state.remove_if_current_instance("json", old));
         assert!(state.ready("json", new));
     }
 
@@ -142,7 +135,7 @@ mod tests {
         let Begin::Create(first) = state.begin("toto").unwrap() else {
             panic!()
         };
-        assert!(state.remove("toto", first));
+        assert!(state.remove_if_current_instance("toto", first));
         let Begin::Create(second) = state.begin("toto").unwrap() else {
             panic!()
         };

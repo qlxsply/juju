@@ -170,7 +170,6 @@
 .compareBar:has(.destination) > :global(.ju-button-primary):last-child { margin-left: 0; }
 .changePicker, .changeName :global(.ju-badge) { flex: none; }
 .changePicker { gap: 4px; }
-/* Match the first cell's padding and the list's 1px border. */
 .detail > header > .changePicker,
 .detail :global(.ju-accordion-heading) > .changePicker { margin-inline-start: calc(var(--cell-inset) + 1px); }
 .detail :global(.ju-accordion-heading) > .changePicker { order: -1; margin-inline-end: 8px; }

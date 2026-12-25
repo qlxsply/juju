@@ -37,7 +37,6 @@ export function HolidaySettingsPage({ onMessage }: { onMessage: (message: string
     const refresh = useCallback(() => setRevision((n) => n + 1), []);
     const snapshot = loaded?.year === year && loaded.month === month ? loaded.data : null;
     const yearSnapshot = annual?.year === year ? annual.data : null;
-    // Keep the previous complete grid visible until the requested month arrives.
     const displayedFirst = loaded ? Temporal.PlainDate.from(civil(loaded.year, loaded.month, 1)) : first;
     const displayedStart = displayedFirst.subtract({ days: displayedFirst.dayOfWeek - 1 });
     const dates = Array.from({ length: 42 }, (_, index) => displayedStart.add({ days: index }).toString());

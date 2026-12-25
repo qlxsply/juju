@@ -2,8 +2,6 @@ import { useLayoutEffect } from "react";
 import { activeDialog, currentOperation, type Cancel } from "../sdk/operation";
 import { cancelFieldEdit } from "./useDraftField";
 
-/** One dispatch per key press. Radix owns dismissal and focus restoration for
- * its portals; delegation never falls through to another layer on key bubble. */
 export function useEscapeManager(close: Cancel) {
     useLayoutEffect(() => {
         let busy = false;

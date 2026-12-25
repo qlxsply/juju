@@ -1,6 +1,5 @@
 import { fileURLToPath } from "node:url";
 
-// A stable SemVer tag, with no leading zeroes in numeric components.
 export function parseReleaseTag(tag) {
     const match = /^juju_v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?![\s\S])/.exec(tag);
     if (!match) {

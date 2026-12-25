@@ -590,7 +590,6 @@ export function JsonToolWindow() {
         const files = Array.from(event.dataTransfer.files).filter((file) => file.name.toLowerCase().endsWith(".json"));
         if (!files.length) return;
         if (isDesktop()) {
-            // Native file drops are read through the host's drop event.
             return;
         }
         await importBrowserFiles(files);
@@ -875,7 +874,6 @@ export function JsonToolWindow() {
                                 keepCurrentOriginalModel
                                 keepCurrentModifiedModel
                                 onMount={editor => {
-                                    // Release both models after the diff widget has detached its listeners.
                                     const pair = editor.getModel();
                                     editor.onDidDispose(() => queueMicrotask(() => {
                                         pair?.original.dispose();

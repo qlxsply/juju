@@ -1,4 +1,3 @@
-//! Wait for the native launcher to actually disappear before allowing recreation.
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 

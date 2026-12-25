@@ -1,4 +1,3 @@
-/** Delay blur dismissal long enough to distinguish a tray click from other focus changes. */
 export function createLauncherBlurGuard({ dismiss, now = Date.now, schedule = globalThis.setTimeout, cancel = globalThis.clearTimeout }) {
     let timer;
     let suppressUntil = 0;

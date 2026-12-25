@@ -26,7 +26,6 @@ function subscribe(listener: () => void) {
     };
 }
 
-/** The caller supplies the instant and severity rule; positive differences are in the future. */
 export function JuRelativeTime({ target, original, getLevel, relativeFrom = "reminder", display = "auto", resetKey, tabIndex = 0, targetLabel = "目标时间", now: fixedNow }: {
     target: number | null;
     original: string | null;

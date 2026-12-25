@@ -67,7 +67,6 @@ export function JuScrollArea({ as: Root = "div", label, children, className, tab
         const observer = new ResizeObserver(sync);
         observer.observe(view);
         observer.observe(body);
-        // Wide tables can resize without changing the width of their wrapper.
         if (body.firstElementChild) observer.observe(body.firstElementChild);
         view.addEventListener("scroll", handleScroll, { passive: true });
         sync();

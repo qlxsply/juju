@@ -1,4 +1,3 @@
-/** Read a typed default from a build-validated declaration list. */
 export function configDefault(
     declarations: readonly { id: string; kind: string; default: unknown }[],
     id: string,

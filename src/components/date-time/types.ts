@@ -4,14 +4,14 @@ export type AbsoluteDateTime = string;
 export type HourCycle = 12 | 24;
 export type Disambiguation = "reject" | "earlier" | "later";
 export type PickerPlacement = "bottom-start" | "bottom-end" | "top-start" | "top-end";
+type EpochMilliseconds = number;
+type IanaTimeZone = string;
+type Bcp47Locale = string;
 
 export interface PickerTimeContext {
-    /** Absolute instant in ISO-8601 UTC/offset form, or epoch milliseconds. */
-    now: string | number;
-    /** IANA time-zone identifier; never inferred from the browser. */
-    timeZone: string;
-    /** BCP-47 language tag; never inferred from the browser. */
-    locale: string;
+    now: AbsoluteDateTime | EpochMilliseconds;
+    timeZone: IanaTimeZone;
+    locale: Bcp47Locale;
 }
 
 export type ValueProps<T> =

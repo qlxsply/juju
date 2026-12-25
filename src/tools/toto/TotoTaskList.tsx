@@ -11,7 +11,6 @@ function localPlanInstant(value: string | null): number | null {
     return Number.isFinite(result) ? result : null;
 }
 
-/** Toto's task list has row navigation, rather than a focusable table container. */
 export function TotoTaskList({ items, selectedId, onSelect, onOpen }: {
     items: TotoItem[];
     selectedId: string | null;

@@ -28,8 +28,6 @@ if ($LASTEXITCODE -ne 0 -or !$version) {
 
 $revision = & git -C $root rev-parse --verify "HEAD^{commit}"
 if ($LASTEXITCODE -ne 0) { throw "无法读取当前 Git 提交。" }
-# The running driver must match the code archived below. Otherwise it may call
-# helpers or tests that do not exist in HEAD, or validate a different release.
 & git -C $root diff --quiet $revision -- scripts/preflight-release.ps1
 if ($LASTEXITCODE -eq 1) {
     throw "预发布脚本与 HEAD 不一致（包括已暂存或未暂存的修改）。请先提交预发布脚本及其依赖，再运行检查；检查只使用 HEAD。"

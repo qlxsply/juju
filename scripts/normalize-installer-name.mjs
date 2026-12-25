@@ -4,8 +4,6 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { parseReleaseTag } from "./release-version.mjs";
 
-// The updater URL and published asset name remain lower-case even though
-// Tauri's display product name is JuJu.
 export async function normalizeInstallerName(directory, tag) {
     const version = parseReleaseTag(tag);
     for (const suffix of [".exe", ".exe.sig"]) {

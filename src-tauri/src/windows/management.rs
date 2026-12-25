@@ -274,7 +274,6 @@ pub(crate) fn validate_closable_window_label(label: &str) -> Result<(), String> 
     Ok(())
 }
 
-/// Caller holds the window identity lock and an admission lease.
 pub(crate) fn build_managed_window(
     app: &AppHandle,
     label: &str,
@@ -312,8 +311,6 @@ pub(crate) fn build_managed_window(
         }
     });
     let ready_result = receiver.recv_timeout(Duration::from_secs(30));
-    // Vite may still be scanning and optimizing dependencies on a cold start.
-    // Keep release behavior unchanged and do not display an unready window.
     #[cfg(debug_assertions)]
     let ready_result = match ready_result {
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) if label == "main" => {

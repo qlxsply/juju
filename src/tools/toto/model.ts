@@ -86,8 +86,7 @@ export function validateContent(input: unknown): string {
     return input.trim();
 }
 
-// UTC Date is used as a carrier for wall-clock fields; the host resolves time zone and DST.
-function wallDate(value: string): Date {
+function wallTimeAsUtcDate(value: string): Date {
     const date = new Date(`${value.replace(" ", "T")}Z`);
     if (!Number.isFinite(date.getTime())) throw new Error("计划日期或时间无效。");
     return date;
@@ -106,12 +105,12 @@ export function normalizeWallTime(input: unknown): string | null {
         throw new Error("计划日期或时间无效。");
     }
     const value = input.replace("T", " ") + (input.length === 16 ? ":00" : "");
-    if (formatWall(wallDate(value)) !== value) throw new Error("计划日期或时间无效。");
+    if (formatWall(wallTimeAsUtcDate(value)) !== value) throw new Error("计划日期或时间无效。");
     return value;
 }
 
 export function shiftWall(value: string, minutes: number): string {
-    return formatWall(new Date(wallDate(value).getTime() + minutes * 60_000));
+    return formatWall(new Date(wallTimeAsUtcDate(value).getTime() + minutes * 60_000));
 }
 
 function clock(value: string): string {
@@ -127,7 +126,7 @@ function parsePlanned(input: string, now: string): string {
     }
     const week = /^(W+)([1-7]?)(\d{4})$/.exec(input);
     if (week) {
-        const day = wallDate(now).getUTCDay() || 7;
+        const day = wallTimeAsUtcDate(now).getUTCDay() || 7;
         const target = week[2] ? Number(week[2]) : day;
         const date = shiftWall(now, (week[1].length * 7 + target - day) * 1440).slice(0, 10);
         return `${date} ${clock(week[3])}`;

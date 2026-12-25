@@ -31,7 +31,6 @@ function exportDatabase(snapshot: Snapshot) {
 }
 
 function BackupObject({ database, object }: { database: BackupDatabase; object: BackupDatabase["objects"][number] }) {
-    // Commit the breadcrumb, title and definition together, never a new title above stale fields.
     const [result, setResult] = useState<{ path: string[]; detail: ObjectDefinition } | { error: string }>();
     useEffect(() => {
         const controller = new AbortController();

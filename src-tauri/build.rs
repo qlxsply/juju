@@ -19,8 +19,6 @@ fn main() {
     );
     let output = std::path::Path::new(&output);
     let capabilities = output.join("app-capabilities");
-    // This directory is owned by this build script. Remove stale copies of
-    // permissions deleted since the last build before taking the new snapshot.
     if capabilities.exists() {
         std::fs::remove_dir_all(&capabilities).expect("remove stale capability snapshot");
     }

@@ -72,7 +72,7 @@ export const host = {
     warn: (message: string) => call<void>("warn", { message }),
     diagnostic(event: string, count?: number, durationMs?: number) {
         try { call<void>("diagnostic", { event, count, durationMs }); }
-        catch { /* Diagnostics must never interrupt persistence. */ }
+        catch { return; }
     },
 };
 

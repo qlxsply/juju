@@ -1,4 +1,3 @@
-//! One process-wide sink. Trace context is carried explicitly across IPC and worker queues.
 mod writer;
 
 use crate::{config::settings::AppSettings, runtime::app_paths::AppPaths};
@@ -19,7 +18,6 @@ static SESSION: LazyLock<String> = LazyLock::new(|| base32(random(), 4, UPPER));
 static NEXT_SPAN: AtomicU32 = AtomicU32::new(0);
 
 fn random() -> u64 {
-    // UUID v4 has random bits throughout its low 40 bits.
     uuid::Uuid::new_v4().as_u128() as u64
 }
 
@@ -72,8 +70,7 @@ pub struct Trace {
     operation: String,
 }
 
-fn span_id() -> String {
-    // WebViews use the lower half; native child spans use the upper half.
+fn native_span_id() -> String {
     base32(
         (NEXT_SPAN.fetch_add(1, Ordering::Relaxed) | 0x80000) as u64,
         4,
@@ -91,7 +88,7 @@ impl Trace {
     pub fn root(tool: &str, operation: &str, source: &str) -> Self {
         Self {
             trace_id: base32(random(), 8, LOWER),
-            span_id: span_id(),
+            span_id: native_span_id(),
             parent_span_id: None,
             tool: token(tool).into(),
             window: "none".into(),
@@ -102,7 +99,7 @@ impl Trace {
 
     pub fn child(&self) -> Self {
         Self {
-            span_id: span_id(),
+            span_id: native_span_id(),
             parent_span_id: Some(self.span_id.clone()),
             ..self.clone()
         }
@@ -252,7 +249,6 @@ pub fn configure(settings: &AppSettings) {
     });
 }
 
-// Keep the original error category, never the untrusted command result or its payload.
 pub fn category(text: &str) -> &'static str {
     let lower = text.to_ascii_lowercase();
     if lower.contains("not allowed") || lower.contains("permission") || text.contains("无权") {
@@ -284,7 +280,6 @@ impl log::Log for NativeLog {
         let module = record.target().rsplit("::").next().unwrap_or("core");
         let trace = Trace::current().unwrap_or_else(|| Trace::root("core", module, "system"));
         let text = record.args().to_string();
-        // Dynamic suffixes can contain paths, SQL, credentials or document content.
         let message = record.args().as_str().unwrap_or_else(|| {
             text.split(['：', ':', '=', '\n', '\r', ' '])
                 .next()

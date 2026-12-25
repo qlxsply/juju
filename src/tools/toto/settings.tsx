@@ -25,7 +25,6 @@ export default function TotoSettings({ reportError, globalShortcutConflict }: To
         const old = baseline.current;
         baseline.current = settings;
         setDraft(previous => {
-            // A refresh must not replace an in-progress field edit.
             return Object.fromEntries(Object.entries(settings).map(([key, value]) =>
                 [key, previous[key] === old[key] ? value : previous[key]])) as TotoToolSettings;
         });

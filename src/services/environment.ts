@@ -7,7 +7,6 @@ declare global {
     }
 }
 
-// The host injects the build channel before any page script, including in optimized builds.
 export const environment = window.__JUJU_ENV__ ?? { development: true, globalShortcuts: false };
 export const jujuIcon = environment.development ? developmentIcon : standardIcon;
 

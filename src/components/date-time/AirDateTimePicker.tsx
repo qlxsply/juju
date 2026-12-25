@@ -1,6 +1,6 @@
 import "../ju/JuInput.css";
 import "./date-time.css";
-import { useEffect, useId, useMemo, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type FocusEvent } from "react";
 import { registerPicker, restoringPickerFocus, showPicker } from "./picker-dismissal";
 import { beginFieldEdit, endFieldEdit } from "../../hooks/useDraftField";
 import AirDatepicker, { type AirDatepickerOptions } from "air-datepicker";
@@ -62,12 +62,7 @@ function nowDefault(mode: PickerMode, props: AirPickerProps): string | null {
 
 function toWallValue(fields: WallFields, props: AirPickerProps): string {
     if (props.mode !== "datetime") return fieldsToValue(fields, props.mode);
-    return dateTimeCarrierToInstant(fieldsToCarrier(fields), props.timeZone, props.disambiguation ?? defaultDisambiguation);
-}
-
-function fieldsToCarrier(fields: WallFields) {
-    // This Date is only a wall-field carrier for Air Datepicker, never a business instant.
-    return wallFieldsToCarrier(fields);
+    return dateTimeCarrierToInstant(wallFieldsToCarrier(fields), props.timeZone, props.disambiguation ?? defaultDisambiguation);
 }
 
 function getBounds(props: AirPickerProps) {
@@ -77,6 +72,19 @@ function getBounds(props: AirPickerProps) {
         throw new DateTimeValueError("min-max", localeText(props.locale).minMax);
     }
     return { min, max };
+}
+
+function clampTimeToBounds(minutesSinceMidnight: number, props: AirPickerProps) {
+    const { min, max } = getBounds(props);
+    const toMinutes = (time: string) => {
+        const [hour, minute] = time.split(":").map(Number);
+        return hour * 60 + minute;
+    };
+    if (min) minutesSinceMidnight = Math.max(minutesSinceMidnight, toMinutes(min));
+    if (max) minutesSinceMidnight = Math.min(minutesSinceMidnight, toMinutes(max));
+    const hour = Math.floor(minutesSinceMidnight / 60);
+    const minute = minutesSinceMidnight % 60;
+    return { hour, minute, text: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}` };
 }
 
 function isInBounds(value: string, props: AirPickerProps, bounds: ReturnType<typeof getBounds>) {
@@ -264,21 +272,26 @@ export function AirDateTimePicker(props: AirPickerProps) {
         }
     };
 
+    const restoreLastSelection = (current: AirPickerProps) => {
+        const previous = lastCommittedValue.current;
+        if (!previous) return;
+        try {
+            const carrier = toCarrier(previous, current);
+            if (!carrier) return;
+            void pickerRef.current?.selectDate(carrier, { silent: true, updateTime: true });
+            reportError("");
+            return previous;
+        } catch {
+            return undefined;
+        }
+    };
+
     const processTypedValue = (input: HTMLInputElement, current: AirPickerProps, inputFormat: string): string | null | undefined => {
         const text = input.value.trim();
         if (!text) {
             if (current.required) {
-                const previous = lastCommittedValue.current;
-                try {
-                    const carrier = toCarrier(previous, current);
-                    if (carrier && previous) {
-                        void pickerRef.current?.selectDate(carrier, { silent: true, updateTime: true });
-                        reportError("");
-                        return previous;
-                    }
-                } catch {
-                    // An invalid previously controlled value cannot be restored.
-                }
+                const restored = restoreLastSelection(current);
+                if (restored) return restored;
                 reportError(localeText(current.locale).required);
                 return undefined;
             }
@@ -300,7 +313,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
         }
     };
 
-    const getOptions = (current: AirPickerProps, selectedValue: string | null) => {
+    const buildPickerOptions = useEffectEvent((current: AirPickerProps, selectedValue: string | null) => {
         const formats = resolvePickerFormat({
             mode: current.mode,
             locale: current.locale,
@@ -320,14 +333,15 @@ export function AirDateTimePicker(props: AirPickerProps) {
                 dismiss.current = registerPicker(picker);
                 if (latestProps.current.mode === "time") return;
                 const options = latestProps.current;
-                let target = toNowCarrier(options);
+                const today = toNowCarrier(options);
+                let target = today;
                 try {
                     const selected = lastCommittedValue.current;
                     if (selected && isInBounds(normalizeValue(selected, options.mode, options), options, getBounds(options))) {
-                        target = toCarrier(selected, options) ?? target;
+                        target = toCarrier(selected, options) ?? today;
                     }
                 } catch {
-                    // Invalid values fall back to the current date.
+                    target = today;
                 }
                 picker.setCurrentView("days");
                 picker.setViewDate(target);
@@ -337,46 +351,43 @@ export function AirDateTimePicker(props: AirPickerProps) {
                     pickerRef.current?.$datepicker.classList.toggle("-juju-browsing-period-", view !== "days");
                 }
             },
-            // Keep interactive date/time popups inside an enclosing modal's
-            // focus and pointer boundary instead of placing them behind it.
             container: inputRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body,
         };
-    };
+    });
+
+    const readInitialSelection = useEffectEvent(() => ({
+        ...selectionState,
+        invalidInput: selectionState.error ? value : null,
+    }));
 
     useEffect(() => {
         const input = inputRef.current;
         const current = latestProps.current;
         if (!input || contextState.error) return;
         positionRef.current = createPopupPositionController(current.placement ?? "bottom-start");
-        const picker = new AirDatepicker(input, getOptions(current, selectionState.value));
+        const initialSelection = readInitialSelection();
+        const picker = new AirDatepicker(input, buildPickerOptions(current, initialSelection.value));
         pickerRef.current = picker;
-        timeSelectedRef.current = selectionState.value !== null;
+        timeSelectedRef.current = initialSelection.value !== null;
         picker.$datepicker.classList.toggle("-juju-time-empty-", current.mode === "time" && !timeSelectedRef.current);
         skipInitialSync.current = true;
-        if (selectionState.error && value) input.value = value;
+        if (initialSelection.invalidInput) input.value = initialSelection.invalidInput;
         const seedTimeReference = () => {
             if (current.mode !== "time") return;
             const options = latestProps.current;
             const now = validateTimeContext(options);
             const ref = timeReferenceRef.current ?? { hour: now.hour, minute: now.minute };
             const minuteStep = Math.max(1, options.minuteStep ?? 1);
-            let total = ref.hour * 60 + Math.floor(ref.minute / minuteStep) * minuteStep;
-            const bounds = getBounds(options);
-            const toMinutes = (text: string) => {
-                const [hours, minutes] = text.split(":").map(Number);
-                return hours * 60 + minutes;
-            };
-            if (bounds.min) total = Math.max(total, toMinutes(bounds.min));
-            if (bounds.max) total = Math.min(total, toMinutes(bounds.max));
-            const reference = `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-            timeReferenceRef.current = { hour: Math.floor(total / 60), minute: total % 60 };
-            const carrier = toCarrier(reference, options);
+            const steppedMinutes = ref.hour * 60 + Math.floor(ref.minute / minuteStep) * minuteStep;
+            const reference = clampTimeToBounds(steppedMinutes, options);
+            timeReferenceRef.current = { hour: reference.hour, minute: reference.minute };
+            const carrier = toCarrier(reference.text, options);
             if (carrier) {
                 picker.clear({ silent: true });
                 // The first selection establishes lastSelectedDate, which Air Datepicker
                 // uses to compute minute limits for the min/max boundary hours.
                 void picker.selectDate(carrier, { silent: true, updateTime: true });
-                const finalCarrier = toCarrier(reference, options);
+                const finalCarrier = toCarrier(reference.text, options);
                 if (!finalCarrier) return;
                 void picker.selectDate(finalCarrier, { silent: true, updateTime: true }).then(() => {
                     if (!picker.isDestroyed && !timeSelectedRef.current) input.value = "";
@@ -385,12 +396,11 @@ export function AirDateTimePicker(props: AirPickerProps) {
             }
         };
         seedTimeRef.current = seedTimeReference;
-        if (current.mode === "time" && !timeSelectedRef.current && !selectionState.error) seedTimeReference();
+        if (current.mode === "time" && !timeSelectedRef.current && !initialSelection.error) seedTimeReference();
 
         const keepInputFocusedWhilePointerSelecting = (event: MouseEvent) => {
             const target = event.target;
             if (!(target instanceof Node) || !picker.$datepicker.contains(target)) return;
-            // Set Air Datepicker's focus guard before the browser's default mousedown focus transfer.
             (picker as unknown as { inFocus: boolean }).inFocus = true;
             if (!(target instanceof Element) || !target.closest('input[type=range], [data-juju-time-toggle]')) event.preventDefault();
         };
@@ -414,31 +424,18 @@ export function AirDateTimePicker(props: AirPickerProps) {
             display.setAttribute("aria-label", isChinese ? (timeSelectedRef.current ? "已选时间" : "未选择时间") : (timeSelectedRef.current ? "Selected time" : "No time selected"));
         };
         updateTimeDisplay();
-        const onTimeDomChange = () => {
-            updateTimeDisplay();
-        };
-        const timeObserver = current.mode === "time" ? new MutationObserver(onTimeDomChange) : null;
+        const timeObserver = current.mode === "time" ? new MutationObserver(updateTimeDisplay) : null;
         timeObserver?.observe(picker.$datepicker, { childList: true, subtree: true });
-        const syncTimeHourBounds = (event: Event) => {
+        const syncMinuteBoundsBeforeHourChange = (event: Event) => {
             if (!(event.target instanceof HTMLInputElement) || event.target.name !== "hours") return;
             const minutes = picker.$datepicker.querySelector<HTMLInputElement>('input[name="minutes"]');
             if (!minutes) return;
             const options = latestProps.current;
-            const bounds = getBounds(options);
-            const toMinutes = (value: string) => {
-                const [hour, minute] = value.split(":").map(Number);
-                return hour * 60 + minute;
-            };
-            let total = Number(event.target.value) * 60 + Number(minutes.value);
-            if (bounds.min) total = Math.max(total, toMinutes(bounds.min));
-            if (bounds.max) total = Math.min(total, toMinutes(bounds.max));
-            const value = `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-            const carrier = toCarrier(value, options);
-            // Refresh Air Datepicker's minute bounds before its own input
-            // handler commits the new hour, without emitting a second change.
+            const requestedMinutes = Number(event.target.value) * 60 + Number(minutes.value);
+            const carrier = toCarrier(clampTimeToBounds(requestedMinutes, options).text, options);
             if (carrier) void picker.selectDate(carrier, { silent: true, updateTime: true });
         };
-        if (current.mode === "time") picker.$datepicker.addEventListener("input", syncTimeHourBounds, true);
+        if (current.mode === "time") picker.$datepicker.addEventListener("input", syncMinuteBoundsBeforeHourChange, true);
         const selectSliderPosition = (event: Event) => {
             if (timeSelectedRef.current || !(event.target instanceof HTMLInputElement) || event.target.type !== "range" || latestProps.current.disabled || latestProps.current.readOnly) return;
             window.setTimeout(() => {
@@ -468,7 +465,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
             picker.$datepicker.removeEventListener("focusout", onPopupFocusOut);
             dismiss.current?.();
             timeObserver?.disconnect();
-            picker.$datepicker.removeEventListener("input", syncTimeHourBounds, true);
+            picker.$datepicker.removeEventListener("input", syncMinuteBoundsBeforeHourChange, true);
             picker.$datepicker.removeEventListener("pointerup", selectSliderPosition);
             picker.$datepicker.removeEventListener("keyup", selectSliderPosition);
             positionRef.current?.dispose();
@@ -477,8 +474,6 @@ export function AirDateTimePicker(props: AirPickerProps) {
             pickerRef.current = null;
             seedTimeRef.current = null;
         };
-        // One Air Datepicker instance per input; callbacks read latestProps.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [props.mode, props.placement, contextState.error]);
 
     useEffect(() => {
@@ -500,7 +495,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
             lastCommittedValue.current = selectionState.value;
             return;
         }
-        picker.update(getOptions(current, selectionState.value), { silent: true });
+        picker.update(buildPickerOptions(current, selectionState.value), { silent: true });
         if (selectionState.value) {
             const carrier = toCarrier(selectionState.value, current);
             if (carrier) void picker.selectDate(carrier, { silent: true, updateTime: true });
@@ -511,8 +506,6 @@ export function AirDateTimePicker(props: AirPickerProps) {
         if (selectionState.error && value) picker.$el.value = value;
         lastCommittedValue.current = selectionState.value;
         if (props.disabled && picker.visible) picker.hide();
-        // External value/now/zone/locale/limit updates are silent.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [contextState.error, selectionState.value, selectionState.error, value, props.now, props.timeZone, props.locale, props.min, props.max, props.format, props.dateFormat, props.timeFormat, props.hourCycle, props.minuteStep, props.clearable, props.required, props.disabled, props.disambiguation]);
 
     if (contextState.error) {

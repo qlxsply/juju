@@ -6,7 +6,6 @@ export interface MemberRow {
     cells: Map<string, Property>;
 }
 
-// Filter whole members, not individual cells: a changed default still needs its type for context.
 export function sectionDisplay(properties: Property[], onlyChanges: boolean) {
     const members = new Map<string, MemberRow>();
     const summary: Property[] = [];

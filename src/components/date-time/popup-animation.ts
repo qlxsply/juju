@@ -7,7 +7,6 @@ export interface PopupPositionController {
     dispose: () => void;
 }
 
-// Only one picker should be closing when another picker starts opening.
 let closingPopup: { owner: object; finish: () => void } | null = null;
 
 export function createPopupPositionController(placement: PickerPlacement): PopupPositionController {
@@ -32,11 +31,7 @@ export function createPopupPositionController(placement: PickerPlacement): Popup
         animation = null;
     };
 
-    const finishHide = (token: number) => {
-        if (token !== generation) return;
-        if (closingPopup?.owner === owner) closingPopup = null;
-        const done = pendingDone;
-        pendingDone = null;
+    const releasePositioning = () => {
         clearAnimation();
         popper?.destroy();
         popper = null;
@@ -46,6 +41,14 @@ export function createPopupPositionController(placement: PickerPlacement): Popup
         lockedSide = null;
         currentElement?.classList.remove("-juju-visible-");
         currentElement = null;
+    };
+
+    const finishHide = (token: number) => {
+        if (token !== generation) return;
+        if (closingPopup?.owner === owner) closingPopup = null;
+        const done = pendingDone;
+        pendingDone = null;
+        releasePositioning();
         done?.();
     };
 
@@ -90,26 +93,14 @@ export function createPopupPositionController(placement: PickerPlacement): Popup
             return;
         }
 
-        // Finish a different picker's close immediately, so two popups never overlap.
         if (closingPopup && closingPopup.owner !== owner) closingPopup.finish();
 
-        // Reuse the same mounted node on a fast reopen. Calling the previous
-        // done callback here would destroy it in the middle of Air Datepicker's
-        // show(), making its measured height zero. The next actual hide will
-        // run that same cleanup callback once the popup is really closed.
+        // Air Datepicker's done() would detach the node being reopened.
         if (pendingDone) {
             pendingDone = null;
             if (closingPopup?.owner === owner) closingPopup = null;
             generation += 1;
-            clearAnimation();
-            popper?.destroy();
-            popper = null;
-            resizeObserver?.disconnect();
-            resizeObserver = null;
-            cancelResizeUpdate();
-            lockedSide = null;
-            currentElement?.classList.remove("-juju-visible-");
-            currentElement = null;
+            releasePositioning();
         }
 
         currentElement = $datepicker;

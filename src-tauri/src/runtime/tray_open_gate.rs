@@ -1,4 +1,3 @@
-//! Coalesces tray open requests while the Launcher is starting.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 

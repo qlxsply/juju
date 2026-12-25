@@ -1,7 +1,3 @@
-//! Pure reconciliation for the declared configuration format.
-//!
-//! This module does not perform filesystem I/O. A caller must persist a
-//! backup before committing any result marked `backup_required`.
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
@@ -84,7 +80,6 @@ impl ValueRule {
     }
 }
 
-/// Interpret build-generated declarations without executing tool JavaScript.
 pub fn generated_declarations(kind: &str) -> Result<Vec<Declaration>, String> {
     if kind != "config" && kind != "shortcut" {
         return Err("未知配置类别。".into());
@@ -169,7 +164,6 @@ pub fn generated_declarations(kind: &str) -> Result<Vec<Declaration>, String> {
     {
         append(Owner::Tool(tool.clone()), entries)?;
     }
-    // Check defaults, identities and duplicate declarations before returning.
     reconcile(None, &declarations)?;
     Ok(declarations)
 }
@@ -190,8 +184,6 @@ pub struct Reconciled {
     pub backup_required: bool,
 }
 
-/// Reconcile one category (`config.json` or `shortcuts.json`).
-/// Input must contain only declarations for that category.
 pub fn reconcile(raw: Option<&[u8]>, declarations: &[Declaration]) -> Result<Reconciled, String> {
     let mut ids = BTreeSet::new();
     for declaration in declarations {
@@ -277,7 +269,6 @@ pub fn reconcile(raw: Option<&[u8]>, declarations: &[Declaration]) -> Result<Rec
     }
     let document = json!({ "version": 1, "app": app, "tools": tools });
     let changed = current != Some(&document);
-    // Any removal (including unknown namespaces/fields) requires a backup.
     if let Some(old) = current {
         if has_removed_values(old, &document) {
             backup_required = true;

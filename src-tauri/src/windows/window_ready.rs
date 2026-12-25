@@ -1,4 +1,3 @@
-//! One-shot readiness acknowledgements bound to a window label and creation ID.
 use std::collections::HashMap;
 use std::sync::{Mutex, mpsc};
 

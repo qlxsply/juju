@@ -7,7 +7,6 @@ import { JuIconButton } from "./JuIconButton";
 import { JuScrollArea } from "./JuScrollArea";
 import { JuText } from "./JuText";
 
-/** Single-line text that exposes its full value only when it is truncated. */
 export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?: 0 | -1 }) {
     const textRef = useRef<HTMLSpanElement>(null);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -100,7 +99,6 @@ export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?
                     }}
                     onFocusCapture={() => { focusedInside.current = true; }}
                     onCloseAutoFocus={(event) => {
-                        // A hover preview must not focus (and scroll to) its trigger on dismissal.
                         if (!focusedInside.current) event.preventDefault();
                     }}
                     onMouseEnter={cancel}

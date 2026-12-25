@@ -40,7 +40,7 @@ function ObjectSelection({ objects, keys, onChange, busy, empty }: {
         </div>
         <JuList key={page} label="备份对象" rowKey={objectKey} rowHeight={36}
             rows={filtered.slice((page - 1) * pageSize, page * pageSize)}
-            selection={{ keys, scope: filtered, onChange, disabled: busy, label: row => `选择 ${row.name}` }}
+            selection={{ keys, filteredRows: filtered, onChange, disabled: busy, label: row => `选择 ${row.name}` }}
             emptyMessage={objects.length ? "没有匹配的对象" : empty}
             columns={[
                 { key: "name", title: "对象名称", minWidth: 200, render: row => <JuOverflowText text={row.name} /> },

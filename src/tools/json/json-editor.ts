@@ -9,10 +9,9 @@ type Editor = monaco.editor.IStandaloneCodeEditor;
 type Result = ReturnType<typeof transform>;
 type Diagnostics = ReturnType<typeof inspect>;
 
-// Each request owns its worker so cancellation also stops synchronous parsing.
-function run(input: string, signal: AbortSignal): Promise<Diagnostics>;
-function run(input: Request, signal: AbortSignal): Promise<Result>;
-function run(input: string | Request, signal: AbortSignal) {
+function runInDedicatedWorker(input: string, signal: AbortSignal): Promise<Diagnostics>;
+function runInDedicatedWorker(input: Request, signal: AbortSignal): Promise<Result>;
+function runInDedicatedWorker(input: string | Request, signal: AbortSignal) {
     return new Promise<Result | Diagnostics>((resolve, reject) => {
         signal.throwIfAborted();
         const worker = new JsonWorker();
@@ -48,7 +47,7 @@ function monitor(editor: Editor, report: (state: string) => void) {
         const { signal } = request = new AbortController();
         timer = window.setTimeout(async () => {
             try {
-                const { duplicates, error } = await run(model.getValue(), signal);
+                const { duplicates, error } = await runInDedicatedWorker(model.getValue(), signal);
                 if (signal.aborted) return;
                 monaco.editor.setModelMarkers(model, "juju.keys", duplicates.slice(0, 500).map(({ start, end }) => ({
                     ...monaco.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end)),
@@ -121,7 +120,7 @@ export function useJsonEditor(indent: number, compareMode: boolean) {
             const cursor = atCursor && !selection ? model.getOffsetAt(pointer ?? range.getPosition()) : undefined;
             const source = model.getValue();
             const version = model.getVersionId();
-            const { text, start, end, message } = await run({ source, selection, cursor, action, indent, eol: model.getEOL() }, signal);
+            const { text, start, end, message } = await runInDedicatedWorker({ source, selection, cursor, action, indent, eol: model.getEOL() }, signal);
             if (signal.aborted || editorRef.current !== editor || editor.getModel() !== model) return;
             if (version !== model.getVersionId()) throw new Error("文档已更改，已取消本次操作。");
             if (action.startsWith("Copy")) {
@@ -174,7 +173,7 @@ export function useJsonEditor(indent: number, compareMode: boolean) {
     }
     function compare(a: string, b: string) {
         return process(async signal => {
-            const normalize = (source: string) => run({ source, action: "Structure", indent }, signal);
+            const normalize = (source: string) => runInDedicatedWorker({ source, action: "Structure", indent }, signal);
             const left = await normalize(a);
             const right = await normalize(b);
             return [left.text, right.text] as [string, string];

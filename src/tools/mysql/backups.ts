@@ -34,7 +34,9 @@ function jsonObject(file: ReadDocument, label: string): Record<string, unknown> 
     try {
         const parsed: unknown = JSON.parse(file.text ?? "null");
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
-    } catch { /* Identify the corrupt document by path below. */ }
+    } catch (cause) {
+        throw new Error(`文档无效：${label}`, { cause });
+    }
     throw new Error(`文档无效：${label}`);
 }
 
@@ -128,8 +130,6 @@ export function saveBackup(path: string[], snapshot: Snapshot, note: string, rev
     return directory({ kind: "publish", path, files, marker: backupMarker, revision }, signal);
 }
 
-// Older backup indexes only contain names. Read missing comments lazily, scoped
-// to this catalog revision, without rewriting the archived documents.
 const inventories = new WeakMap<BackupDatabase, Identity[]>();
 export async function backupInventory(database: BackupDatabase, signal: AbortSignal) {
     const cached = inventories.get(database);

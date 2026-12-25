@@ -67,7 +67,6 @@ async function resolve(source: Source, level: Level, value: string, context: Sou
     const next = empty({ kind: "live", profile: profile.config.id, schemas });
     const schema = level === "profile" ? other.schema : value;
     if (!schema || !schemas.includes(schema)) return next;
-    // Only the connection's schema names survive a database switch.
     const objects = await listObjects(profile, schema, signal);
     return { ...next, schema, objects, selected: matchObjects(objects, other.objects) };
 }

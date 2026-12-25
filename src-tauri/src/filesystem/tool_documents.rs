@@ -147,7 +147,6 @@ pub(crate) fn write_text(
     write_locked(directory, name, text, expected, limit)
 }
 
-// The caller holds the directory resource lock for the entire multi-file update.
 pub(crate) fn write_locked(
     directory: &Path,
     name: &str,
@@ -394,8 +393,7 @@ fn apply_change(root: &Path, change: &DocumentChange) -> Result<Option<String>, 
     Ok(None)
 }
 
-// Commit the primary document last. On failure, restore only files we changed.
-fn commit(
+fn commit_primary_last(
     root: &Path,
     primary: DocumentChange,
     related: Vec<DocumentChange>,
@@ -453,7 +451,7 @@ pub async fn commit_tool_documents(
         let _scope = trace.enter();
         let checks = app.state::<crate::windows::tool_close::ToolCloseChecks>();
         let _operation = checks.begin_creation()?;
-        commit(&directory(&app, &tool)?, primary, related)
+        commit_primary_last(&directory(&app, &tool)?, primary, related)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -474,7 +472,7 @@ mod tests {
         };
         let rev = write(&root, "related/item", "old", None).unwrap();
         write(&root, "index", "external", None).unwrap();
-        let error = commit(
+        let error = commit_primary_last(
             &root,
             change("index", "new", None),
             vec![

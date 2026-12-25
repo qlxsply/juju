@@ -23,7 +23,13 @@ export function endFieldEdit(field: Field) {
     return !cancelling.has(field);
 }
 
-/** A field owns only the draft since focus. Cancellation must not run blur-to-save. */
+function restoreControlledField(field: Field, initial: string) {
+    if (field.value === initial) return;
+    const prototype = field instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(field, initial);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 export function useDraftField<T extends Field>({ onFocus, onBlur, onCancelEdit }: {
     onFocus?: (event: FocusEvent<T>) => void;
     onBlur?: (event: FocusEvent<T>) => void;
@@ -37,12 +43,7 @@ export function useDraftField<T extends Field>({ onFocus, onBlur, onCancelEdit }
             const initial = field.value;
             if (!field.readOnly) beginFieldEdit(field, () => {
                 if (cancel.current) cancel.current(initial);
-                else if (field.value !== initial) {
-                    // Notify controlled React fields through the same input path as typing.
-                    const prototype = field instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-                    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(field, initial);
-                    field.dispatchEvent(new Event("input", { bubbles: true }));
-                }
+                else restoreControlledField(field, initial);
             });
             onFocus?.(event);
         },

@@ -290,7 +290,6 @@ fn prepare_copy(app: &tauri::AppHandle, tool: &str, name: &str) -> Result<PathBu
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or("文件名无效。")?;
-    // A directory keeps the original name in Explorer, including long valid filenames.
     let temporary =
         tool_documents::document_path(&root, &format!("cache/clipboard/{}", uuid::Uuid::new_v4()))?;
     file_io::create_dir_all(&temporary).map_err(|error| error.to_string())?;

@@ -138,8 +138,7 @@ function locate(source: string, root: Value, selection?: Span, cursor?: number) 
     return { node, path };
 }
 
-// Normalize equivalent decimal spellings for comparison only, without expanding exponents.
-function decimal(raw: string) {
+function canonicalDecimalForComparison(raw: string) {
     const [mantissa, exponent = "0"] = raw.split(/[eE]/);
     const [integer, fraction = ""] = mantissa.replace(/^-/, "").split(".");
     const digits = (integer + fraction).replace(/^0+/, "");
@@ -168,7 +167,6 @@ export function transform({ source, action, indent, selection, cursor, eol = "\n
     const end = scoped ? node.end : source.length;
     const result = (text: string, message = "") => {
         if (text.length > capacity) throw new Error("转换结果过大，已停止处理。");
-        // Check the complete document against the desktop host's UTF-8 byte limit.
         if (!action.startsWith("Copy") && action !== "Structure") {
             const document = source.slice(0, start) + text + source.slice(end);
             if (document.length > capacity / 3 && new TextEncoder().encode(document).length > capacity) {
@@ -243,7 +241,7 @@ export function transform({ source, action, indent, selection, cursor, eol = "\n
             if (token.startsWith('"')) {
                 if (decode && (action === "DecodeAll" || layers === 0) && nested(token, depth, layers)) return;
                 write(structure ? JSON.stringify(JSON.parse(token)) : token);
-            } else write(structure && /^[-\d]/.test(token) ? decimal(token) : token);
+            } else write(structure && /^[-\d]/.test(token) ? canonicalDecimalForComparison(token) : token);
             return;
         }
         if (sort && children[0]?.key) {

@@ -1,8 +1,3 @@
-/**
- * A window shortcut may list multiple contexts when it is active in each of
- * them. Context identifiers are owned by the tool, so separate tools never
- * conflict merely because they use the same context name.
- */
 export interface ShortcutDeclaration {
     id: string;
     owner: string;
@@ -52,24 +47,19 @@ export function matchesShortcut(value: string, event: Pick<KeyboardEvent,
     ].filter(Boolean).join("+"));
 }
 
-function sameContext(left: ShortcutDeclaration, right: ShortcutDeclaration): boolean {
+function windowContextsOverlap(left: ShortcutDeclaration, right: ShortcutDeclaration): boolean {
     if (left.owner !== right.owner) return false;
-    // Missing contexts mean the whole tool: conservatively overlap every context.
     if (!left.contexts?.length || !right.contexts?.length) return true;
     return left.contexts.some(context => right.contexts?.includes(context));
 }
 
-/**
- * Returns all collisions, including non-disabling global/window collisions on
- * the window side. This permits both fields to explain the conflict in the UI
- * without disabling the window shortcut.
- */
 export function findShortcutConflicts(entries: readonly ShortcutDeclaration[]): Map<string, ShortcutConflict[]> {
     const result = new Map<string, ShortcutConflict[]>();
-    const add = (id: string, other: string, disables: boolean) => {
-        const conflicts = result.get(id) ?? [];
-        conflicts.push({ other, disables });
-        result.set(id, conflicts);
+    const recordConflict = (shortcut: ShortcutDeclaration, other: ShortcutDeclaration) => {
+        const conflicts = result.get(shortcut.id) ?? [];
+        const disables = shortcut.scope === "global" || other.scope === "window";
+        conflicts.push({ other: other.id, disables });
+        result.set(shortcut.id, conflicts);
     };
     for (let index = 0; index < entries.length; index++) {
         const left = entries[index]!;
@@ -77,9 +67,9 @@ export function findShortcutConflicts(entries: readonly ShortcutDeclaration[]): 
         if (!key) continue;
         for (const right of entries.slice(index + 1)) {
             if (left.id === right.id || key !== canonicalShortcut(right.value)) continue;
-            if (left.scope === "window" && right.scope === "window" && !sameContext(left, right)) continue;
-            add(left.id, right.id, left.scope === "global" || right.scope === "window");
-            add(right.id, left.id, right.scope === "global" || left.scope === "window");
+            if (left.scope === "window" && right.scope === "window" && !windowContextsOverlap(left, right)) continue;
+            recordConflict(left, right);
+            recordConflict(right, left);
         }
     }
     return result;

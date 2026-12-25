@@ -9,7 +9,6 @@ export interface JuListColumn<T> {
     title: string;
     width?: number;
     minWidth?: number;
-    /** Relative share of extra viewport width for flexible columns. */
     grow?: number;
     align?: "left" | "center" | "right";
     fixed?: "right";
@@ -29,7 +28,6 @@ interface JuListProps<T> {
     maxHeight?: number | string;
     maxWidth?: number | string;
     rowHeight?: number;
-    /** Fixed-height rows only. Keep rows stable between selection updates. */
     virtual?: boolean;
     headerHeight?: number;
     selectedKey?: string | number | null;
@@ -37,8 +35,7 @@ interface JuListProps<T> {
         keys: ReadonlySet<string | number>;
         onChange: (keys: Set<string | number>) => void;
         label: (row: T) => string;
-        /** All filtered rows when the caller paginates the visible rows. */
-        scope?: readonly T[];
+        filteredRows?: readonly T[];
         disabled?: boolean;
     };
     onViewportKeyDown?: KeyboardEventHandler<HTMLDivElement>;
@@ -51,6 +48,16 @@ interface JuListProps<T> {
     onRowDoubleClick?: (row: T) => void;
 }
 
+function virtualRowRange(view: HTMLElement, rowHeight: number) {
+    const overscan = 8;
+    const stripePairStart = 2 * Math.floor(view.scrollTop / (2 * rowHeight));
+    const spacerRows = 1;
+    return {
+        start: Math.max(0, stripePairStart - overscan - spacerRows),
+        end: Math.ceil((view.scrollTop + view.clientHeight) / rowHeight) + overscan,
+    };
+}
+
 export function JuList<T>({
     label, rows, rowKey, columns, emptyMessage = "暂无数据", appearance = "striped", rowTone, rowColors,
     maxHeight, maxWidth, rowHeight = 40, headerHeight = 36, selectedKey, onViewportKeyDown,
@@ -60,8 +67,8 @@ export function JuList<T>({
     const selectionWidth = selection ? 44 : 0;
     const minimum = sizes.reduce((sum, width) => sum + width, selectionWidth);
     const keyOf = (row: T) => typeof rowKey === "function" ? rowKey(row) : row[rowKey] as string | number;
-    const scope = selection?.scope ?? rows;
-    const count = selection ? scope.reduce((sum, row) => sum + Number(selection.keys.has(keyOf(row))), 0) : 0;
+    const filteredRows = selection?.filteredRows ?? rows;
+    const selectedRowCount = selection ? filteredRows.reduce((sum, row) => sum + Number(selection.keys.has(keyOf(row))), 0) : 0;
     function toggle(targets: readonly T[], checked: boolean) {
         if (!selection || selection.disabled) return;
         const next = new Set(selection.keys);
@@ -85,9 +92,7 @@ export function JuList<T>({
         if (!windowed) return;
         const sync = () => {
             if (!view.clientHeight) return;
-            // A leading spacer counts as one row for the striped appearance.
-            const start = Math.max(0, 2 * Math.floor(view.scrollTop / (2 * rowHeight)) - 9);
-            const end = Math.ceil((view.scrollTop + view.clientHeight) / rowHeight) + 8;
+            const { start, end } = virtualRowRange(view, rowHeight);
             setRange(old => old.start === start && old.end === end ? old : { start, end });
         };
         sync();
@@ -114,9 +119,9 @@ export function JuList<T>({
                         : sizes[index],
                 }} />)}</colgroup>
                 <thead><tr>{selection && <th scope="col">
-                    <JuCheckbox ariaLabel="全选当前筛选结果" disabled={selection.disabled || !scope.length}
-                        checked={!count ? false : count === scope.length ? true : "indeterminate"}
-                        onCheckedChange={checked => toggle(scope, checked)} />
+                    <JuCheckbox ariaLabel="全选当前筛选结果" disabled={selection.disabled || !filteredRows.length}
+                        checked={!selectedRowCount ? false : selectedRowCount === filteredRows.length ? true : "indeterminate"}
+                        onCheckedChange={checked => toggle(filteredRows, checked)} />
                 </th>}{columns.map((column, index) => <th key={column.key} scope="col" title={column.title}
                     className={fixed && index === columns.length - 1 ? "ju-list-fixed" : undefined}
                     style={{ textAlign: column.align }}>{column.title}</th>)}</tr></thead>

@@ -22,7 +22,6 @@
 .ju-select-placeholder { color: var(--muted-foreground); }
 
 .ju-select-content {
-    /* Select menus are portalled to the body, including those opened inside a dialog. */
     z-index: 22;
     width: var(--radix-popover-trigger-width);
     max-height: min(240px, var(--radix-popover-content-available-height));

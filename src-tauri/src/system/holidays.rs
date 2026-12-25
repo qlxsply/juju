@@ -1,8 +1,3 @@
-//! Mainland China holiday date validation and resolution.
-//!
-//! Dates here are civil dates, not instants. An announcement's year identifies
-//! the document, not necessarily the year of every date in that document.
-
 use crate::filesystem::file_io as fs;
 use chrono::{Datelike, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
@@ -105,8 +100,6 @@ fn current_index(dir: &Path) -> Result<BTreeMap<String, DayInfo>, String> {
         },
         Err(_) => return rebuild(dir),
     };
-    // Files may have been damaged, removed, or repaired outside the app.
-    // Never use stale official or manual entries merely because the cache parses.
     let actual = build_index(&announcements(dir)?, &load_overrides(dir)?)?;
     if cached != actual {
         log::trace!("节假日源数据变化");
@@ -144,8 +137,6 @@ pub fn holiday_snapshot(
     let manual_error = loaded.as_ref().err().cloned();
     let overrides = loaded.unwrap_or_default();
     let index = if manual_error.is_some() {
-        // Do not overwrite a previously valid index with incomplete manual data.
-        // If the file is repaired later, the next read must rebuild the index.
         if let Err(error) = mark_dirty(&dir) {
             log::error!("节假日索引标记失败：{error}");
         }
@@ -203,9 +194,6 @@ pub fn holiday_set_overrides(
     Ok(())
 }
 
-/// Resolve a civil date using manual overrides, cached announcements, and the
-/// default weekday/weekend rule. Read failures are returned instead of
-/// silently treating potentially stale data as authoritative.
 pub fn is_workday(app: &AppHandle, date: &str) -> Result<bool, String> {
     parse_date(date)?;
     let dir = directory(app)?;
@@ -423,9 +411,7 @@ pub struct DayInfo {
     pub label: String,
     pub is_weekend: bool,
     pub is_manual: bool,
-    /// Announcement selected for this date, even when a manual override wins.
     pub official_year: Option<i32>,
-    /// All announcement years mentioning this date, for conflict diagnosis.
     pub announcement_years: Vec<i32>,
     pub official_is_off_day: Option<bool>,
 }
@@ -494,7 +480,6 @@ fn validate_announcement(
     Ok(result)
 }
 
-/// Build an index only from validated documents and readable overrides.
 pub fn build_index(
     announcements: &BTreeMap<i32, Value>,
     overrides: &BTreeMap<String, Override>,

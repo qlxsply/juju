@@ -84,7 +84,6 @@ export function ComparePane(context: Sources & { work: MysqlWork }) {
                 else setMenu(current => current?.side === side ? undefined : current);
             }}
             choose={async (step, value) => {
-                // A delayed response must not reopen a menu after the user moved on.
                 const intent = { side };
                 setMenu(intent);
                 const level = await model.choose(step, value, other.match);

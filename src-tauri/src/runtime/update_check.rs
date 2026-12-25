@@ -7,7 +7,6 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-/// The same checked-in key is embedded in the app and used by release verification.
 pub fn public_key() -> &'static str {
     include_str!("../../../juju.key.pub").trim()
 }
@@ -169,8 +168,7 @@ async fn get_update(app: &AppHandle) -> Result<Option<Update>, String> {
     Ok(update)
 }
 
-// Tauri returns None when the published version is not newer. Read the
-// manifest only in that case so the settings page can still show its version.
+// Tauri returns None when the published version is not newer.
 async fn published_version() -> Option<String> {
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
@@ -335,7 +333,6 @@ pub async fn install_update(app: AppHandle, version: String) -> Result<(), Strin
         .await
         .map_err(|error| format!("下载或验证更新失败：{error}"))?;
 
-    // No installer is started before the download signature has been verified.
     let app_for_install = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let app = app_for_install;
@@ -373,7 +370,7 @@ pub async fn install_update(app: AppHandle, version: String) -> Result<(), Strin
             }
             Ok(())
         })();
-        // Windows exits on successful install; errors must unlock surviving windows.
+        // On Windows, Tauri exits the process after launching the installer.
         let _ = app.emit("app:exit-check-cancelled", ());
         checks.end_exit();
         result

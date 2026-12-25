@@ -1,4 +1,3 @@
-//! Unified configuration service, independent from tool business documents.
 use crate::config::config_reconcile::{self, Declaration, Owner};
 use crate::config::config_store::{
     self, ConfigChange, ConfigFile, FilesystemConfigStore, LoadedConfig,
@@ -173,8 +172,6 @@ impl UnifiedConfig {
         }
     }
 
-    /// Each file is recovered independently; successful initialization of
-    /// one file does not imply an atomic transaction across both files.
     pub fn initialize(&self) -> Result<(), String> {
         let mut store = self.store.lock().map_err(|_| "配置服务不可用。")?;
         config_store::initialize(&mut *store, ConfigFile::Settings, &self.config)?;
@@ -213,7 +210,6 @@ impl UnifiedConfig {
             .collect())
     }
 
-    /// Tool callers receive only their own namespace and the file revision.
     pub fn read_tool(&self, file: ConfigFile, tool: &str) -> Result<(Value, String), String> {
         if !self
             .declarations(file)
@@ -657,8 +653,6 @@ mod tests {
                 )
                 .is_err()
         );
-        // ToTo's Alt+Q is allowed for JSON; the existing JSON FoldAll is
-        // moved in the same batch so it no longer overlaps JSON Save.
         let updated = service
             .update(
                 ConfigFile::Shortcuts,

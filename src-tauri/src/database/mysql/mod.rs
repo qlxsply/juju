@@ -1,4 +1,3 @@
-//! Ephemeral MySQL sessions. Storage belongs to the calling tool.
 use crate::registry::builtin_tools;
 use crate::service_error::{ErrorCode, ServiceError};
 use futures_util::TryStreamExt;
@@ -156,7 +155,6 @@ impl Connection {
                     let interval = Duration::from_millis(connection.config.interval_ms);
                     let threshold = connection.config.consecutive_failures;
                     drop(connection);
-                    // A health check is shared by all subscriptions to this connection.
                     if status.receiver_count() == 0 {
                         failures = 0;
                         status.send_if_modified(|state| {
@@ -363,7 +361,6 @@ mod tests {
                     )
                     .await;
                 if matches!(mode, Transport::VerifyIdentity) {
-                    // The fixture certificate lacks a SAN for 127.0.0.1.
                     assert!(result.unwrap_err().to_string().contains("TLS"));
                 } else {
                     let result = result.unwrap();

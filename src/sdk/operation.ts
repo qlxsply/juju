@@ -3,8 +3,6 @@ import { useLayoutEffect, useRef } from "react";
 export type Cancel = () => void | Promise<void>;
 type Kind = "operation" | "task" | "interaction" | "popup";
 
-// Each WebView has its own module instance. A layer stays registered until its
-// owner actually exits, including while a task is aborting or cannot be aborted.
 export function activeDialog() {
     const dialogs = document.querySelectorAll<HTMLElement>('[data-juju-layer="dialog"]:not([data-state=closed])');
     return dialogs.item(dialogs.length - 1);
@@ -28,7 +26,6 @@ export function currentOperation(kind: Kind, dialog: HTMLElement | null) {
     }
 }
 
-/** Release pointer capture before any subsequent pointerup can commit the drag. */
 export function captureDrag(element: HTMLElement, pointer: number, rollback: () => void) {
     element.setPointerCapture(pointer);
     const finish = (event: PointerEvent) => {

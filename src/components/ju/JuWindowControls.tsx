@@ -8,7 +8,6 @@ interface Props {
     closeLabel?: string;
 }
 
-/** Window commands are supplied by the host. Omit a command to omit its button. */
 export function JuWindowControls({ maximized, onMinimize, onToggleMaximize, onClose, closeLabel = "关闭" }: Props) {
     const toggleLabel = maximized ? "恢复窗口" : "最大化";
     return <div className="ju-window-controls" role="group" aria-label="窗口控制">

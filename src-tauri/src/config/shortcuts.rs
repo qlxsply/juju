@@ -226,7 +226,6 @@ pub(crate) fn shortcut_policy(
     ))
 }
 
-// Called with SETTINGS_TRANSACTION_LOCK held after a window shortcut changes.
 pub(crate) fn refresh_shortcut_registrations(app: &AppHandle) -> Result<(), String> {
     let settings = AppSettings::load(app)?;
     app.state::<LauncherShortcutStatus>()

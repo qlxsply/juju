@@ -11,7 +11,6 @@ import "./WindowFrame.css";
 const actions = createContext<HTMLDivElement | null>(null);
 const edges = ["North", "South", "East", "West", "NorthEast", "NorthWest", "SouthEast", "SouthWest"] as const;
 
-/** Keep tool-specific commands in the tool's React tree, inside the host title bar. */
 export function WindowActions({ children }: { children: ReactNode }) {
     const slot = useContext(actions);
     return slot && createPortal(children, slot);

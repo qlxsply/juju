@@ -20,14 +20,18 @@ const tableOptions = ["字符集", "排序规则", "存储引擎", "行格式", 
 export const compareOnly = (row: Difference, item: Property) =>
     row.kind === "table" && item.group === "basic" && !tableOptions.includes(item.name);
 
+function changeSelectionKey(row: Difference, item: Property) {
+    const optionName = item.member === undefined ? item.name : null;
+    return JSON.stringify([row.id, item.group, item.member, optionName]);
+}
+
 function changesFor(row: Difference): Change[] {
     if (row.incomplete || row.status === "same") return [];
     if (row.kind === "view" || row.status !== "changed") return [{ id: row.id, group: "object", name: row.label }];
     const changes = new Map<string, Change>();
     for (const item of row.properties ?? []) {
         if (item.before === item.after || compareOnly(row, item)) continue;
-        // A member is indivisible; a standalone property (including column order) is its own change.
-        const id = JSON.stringify([row.id, item.group, item.member, item.member === undefined ? item.name : null]);
+        const id = changeSelectionKey(row, item);
         changes.set(id, { id, group: item.group, member: item.member, name: item.member ?? item.name });
     }
     return [...changes.values()];

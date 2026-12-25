@@ -1,14 +1,10 @@
-/* A common keyboard focus indicator, including non-native interactive controls. */
 :is(:any-link, button, input, textarea, select, summary, [tabindex], [role="menuitem"], [role="option"], [role="combobox"], [role="tab"]):focus-visible,
-/* Editable fields also indicate pointer focus; an expanded select remains active. */
 :is(.ju-input, .ju-textarea, .ju-select-trigger):focus,
 .ju-select-trigger[data-state="open"] {
     outline: var(--focus-outline);
     outline-offset: var(--focus-outline-offset);
 }
-/* On solid fills the default ring would match the background. */
 @media (forced-colors: none) {
-    /* Leave a rim of the button fill between the contrast ring and the page. */
     :is(.ju-button-primary, .ju-button-destructive):focus-visible {
         outline-offset: calc(var(--focus-outline-offset) - var(--border-width-strong));
     }

@@ -1,4 +1,3 @@
-/** Per-WebView prerequisites which may complete before or after the parent effect. */
 export class WindowReadiness {
     private ready = new Map<string, symbol>();
     private listeners = new Set<() => void>();

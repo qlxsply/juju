@@ -98,7 +98,6 @@ mod pointer_tests {
         activate_pending_data_root(&local).unwrap();
         assert_eq!(resolve_data_root(&local).unwrap(), new);
         assert!(!local.pending_data_location_file().exists());
-        // Simulate a crash after the pointer was written but before pending was removed.
         write_data_root_pointer(&local.pending_data_location_file(), &new).unwrap();
         activate_pending_data_root(&local).unwrap();
         assert_eq!(resolve_data_root(&local).unwrap(), new);

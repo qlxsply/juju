@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// Both signed builds receive the complete production overlay from prepare-release-config.
 const config = process.env.JUJU_RELEASE_CONFIG;
 const env = { ...process.env };
 if (env.CI === "true" && !config) throw new Error("CI 发布构建缺少签名配置。");

@@ -34,7 +34,6 @@ interface ConnectionCheck {
     error?: string;
 }
 
-// Keep short connection probes out of the page-wide busy/disabled state.
 function useConnectionProbe() {
     const active = useRef<{ target: string; controller: AbortController } | null>(null);
     const [pending, setPending] = useState<string>();

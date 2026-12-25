@@ -25,7 +25,6 @@ export interface HolidaySnapshot {
     fetching: boolean;
 }
 
-/** Each call consults the backend's current persisted state. Dates are civil YYYY-MM-DD strings. */
 export const getHolidayRange = (start: string, end: string, year = Number(start.slice(0, 4))) =>
     invoke<HolidaySnapshot>("holiday_snapshot", { start, end, year });
 export async function getHolidayDay(date: string): Promise<DayInfo> {
@@ -33,7 +32,6 @@ export async function getHolidayDay(date: string): Promise<DayInfo> {
     if (snapshot.manualError) throw new Error(snapshot.manualError);
     return snapshot.days[0];
 }
-/** Resolve a civil YYYY-MM-DD date using manual overrides, announcements, then the weekend rule. */
 export async function isWorkday(date: string): Promise<boolean> {
     return !(await getHolidayDay(date)).isOffDay;
 }

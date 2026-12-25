@@ -41,7 +41,6 @@ export function validateTimeContext(context: PickerTimeContext): WallFields {
     }
     try {
         const zoned = contextInstant(context).toZonedDateTimeISO(context.timeZone);
-        // Validate the language tag without relying on the host's default locale.
         new Intl.DateTimeFormat(context.locale, { timeZone: "UTC" }).format(0);
         return fieldsFromZoned(zoned);
     } catch (error) {
@@ -61,10 +60,6 @@ export function fieldsFromZoned(zoned: Temporal.ZonedDateTime): WallFields {
     };
 }
 
-/**
- * Date is used only as Air Datepicker's local calendar-field carrier. Its epoch
- * value is never interpreted or returned as a business timestamp.
- */
 export function wallFieldsToCarrier(fields: WallFields): Date {
     const carrier = new Date(0);
     carrier.setFullYear(fields.year, fields.month - 1, fields.day);
@@ -128,7 +123,6 @@ export function fieldsToValue(fields: WallFields, mode: PickerMode, timeZone?: s
         return `${pad(fields.year, 4)}-${pad(fields.month)}-${pad(fields.day)}`;
     }
     if (mode === "time") {
-        // Preserve Toto's established HH:mm storage/API format.
         return `${pad(fields.hour)}:${pad(fields.minute)}`;
     }
     if (!timeZone) throw new DateTimeValueError("invalid-context", "DateTimePicker 必须指定时区。");
@@ -167,19 +161,17 @@ export function normalizeValue(value: string, mode: PickerMode, context: PickerT
     }
     if (mode === "time") {
         const seconds = /^(\d{2}):(\d{2}):(\d{2})(?:[.,]\d+)?$/.exec(value)?.[3];
-        // Temporal accepts ISO leap-second notation, but this control has no
-        // leap-second semantics and must not silently normalize :60 to :59.
+        // Temporal normalizes :60 to :59 even with overflow: "reject".
         if (seconds !== undefined && Number(seconds) > 59) {
             throw new DateTimeValueError("invalid-value", `无效的时间：${value}`);
         }
         const time = Temporal.PlainTime.from(value, { overflow: "reject" });
         return `${pad(time.hour)}:${pad(time.minute)}`;
     }
-    // Parse as an instant first. Time-zone changes can then only alter its display.
     try {
-        Temporal.Instant.from(value);
-        Temporal.Instant.from(value).toZonedDateTimeISO(context.timeZone);
-        return Temporal.Instant.from(value).toString();
+        const instant = Temporal.Instant.from(value);
+        instant.toZonedDateTimeISO(context.timeZone);
+        return instant.toString();
     } catch (error) {
         throw new DateTimeValueError("invalid-value", `DateTimePicker 必须接收绝对 ISO 时间：${String(error)}`);
     }

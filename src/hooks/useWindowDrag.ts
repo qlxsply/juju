@@ -2,7 +2,6 @@ import { useCallback, type MouseEvent } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-/** Shared drag gesture for borderless desktop windows; controls remain clickable. */
 export function useWindowDrag() {
     return useCallback((event: MouseEvent<HTMLElement>) => {
         if (!isTauri() || event.button !== 0) return;

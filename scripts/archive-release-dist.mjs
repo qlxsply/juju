@@ -1,8 +1,6 @@
 import { cp, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-// Tauri executes this immediately after its one frontend build. CI archives the
-// exact generated files before removing maps from the assets embedded in juju.
 async function removeMaps(directory) {
     let count = 0;
     for (const entry of await readdir(directory, { withFileTypes: true })) {

@@ -100,11 +100,10 @@ function tokenize(pattern: string): PatternPart[] {
             result.push({ token });
             index += token.length;
         } else if (pattern[index] === "'") {
-            // UTS-35 quoted literals are copied verbatim for input parsing.
-            const end = pattern.indexOf("'", index + 1);
-            if (end < 0) throw new Error("日期格式中的引号未闭合。");
-            result.push({ literal: pattern.slice(index + 1, end) });
-            index = end + 1;
+            const closingQuote = pattern.indexOf("'", index + 1);
+            if (closingQuote < 0) throw new Error("日期格式中的引号未闭合。");
+            result.push({ literal: pattern.slice(index + 1, closingQuote) });
+            index = closingQuote + 1;
         } else {
             result.push({ literal: pattern[index] });
             index += 1;

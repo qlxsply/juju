@@ -1,4 +1,3 @@
-//! Atomic filesystem updates with per-resource coordination.
 use std::collections::HashMap;
 use std::fs;
 use std::io;
@@ -106,9 +105,7 @@ pub fn canonicalize(path: impl AsRef<Path>) -> io::Result<PathBuf> {
     report("解析路径", path, fs::canonicalize(path), None)
 }
 
-/// Best-effort conditional replacement coordinated with this process's file
-/// operations. Non-cooperating external processes can still race the final
-/// check and rename; callers must not treat this as an OS-level file lock.
+// External writers can still race the final check and rename.
 pub(crate) fn write_atomic_if_unchanged(
     path: &Path,
     expected: Option<&[u8]>,
