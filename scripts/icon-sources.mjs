@@ -1,14 +1,13 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { join } from "node:path";
 import { PNG } from "pngjs";
+import { appIcons, resolveToolIcon, sourceName } from "./tool-icon.mjs";
 
 const size = 1024;
 const alphaThreshold = 128;
 const maxMargin = 4;
 const minCoverage = 0.38;
 const maxCoverage = 0.58;
-const sourceName = /^[a-z0-9]+(?:-[a-z0-9]+)*\.png$/;
-export const appIcons = ["juju", "juju-dev"];
 
 export function measureIcon(buffer) {
     if (buffer.readUInt32BE(16) !== size || buffer.readUInt32BE(20) !== size) {
@@ -67,9 +66,8 @@ export function requiredIconSources(root) {
         if (!entry.isDirectory()) continue;
         const directory = join(tools, entry.name);
         const { icon } = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
-        const path = relative(join(root, "src/assets/icons"), resolve(directory, icon)).replaceAll("\\", "/");
-        const match = /^([^/]+)\/64x64\.png$/.exec(path);
-        if (match && match[1] !== "..") required.add(`${match[1]}.png`);
+        const { source } = resolveToolIcon(join(root, "src"), directory, icon);
+        if (source) required.add(source);
     }
     return required;
 }

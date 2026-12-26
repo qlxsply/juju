@@ -1,8 +1,9 @@
 import { readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve, relative } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { validateManifest } from "./tool-manifest.mjs";
+import { resolveToolIcon } from "./tool-icon.mjs";
 import { deriveToolConfigDeclarations, validateConfigDeclarations } from "./config-declarations.mjs";
 import { resolveAppDefaults } from "../src/sdk/config/app-defaults.mjs";
 
@@ -75,10 +76,10 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
     for (const entry of ["ui.tsx", ...(spec.settings ? ["settings.tsx"] : [])]) {
         if (!(await stat(join(directoryPath, entry))).isFile()) throw new Error(`${path}: invalid entry ${entry}`);
     }
-    const icon = resolve(directoryPath, spec.icon);
-    const iconPath = relative(resolve(root, ".."), icon).replaceAll("\\", "/");
-    if (!/^(?:assets\/icons|tools)\//.test(iconPath) || !(await stat(icon)).isFile()) {
-        throw new Error(`${path}: icon must be a file under src/assets/icons or src/tools`);
+    const { file: icon, source } = resolveToolIcon(resolve(root, ".."), directoryPath, spec.icon);
+    if (!(await stat(icon)).isFile()) throw new Error(`${path}: invalid icon ${icon}`);
+    if (source && !(await stat(resolve(root, "../../assets/icon-sources", source))).isFile()) {
+        throw new Error(`${path}: invalid icon source ${source}`);
     }
     let background = "None";
     if (spec.background) {

@@ -2,7 +2,7 @@ import updates from "./updates.module.css";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { ChevronDown, Download, History, RefreshCw, Trash2 } from "lucide-react";
-import { openLogDirectory, type AppSettings } from "../../services/desktop";
+import { openLogDirectory, type AppSettings, type CommitSettings } from "../../services/desktop";
 import { environment } from "../../services/environment";
 import { builtins } from "../../tools/builtins";
 import { JuButton, JuCheckbox, JuConfirmDialog, JuInput, JuSelect, JuToast } from "../ju";
@@ -22,7 +22,7 @@ interface Row {
 const manage = <T,>(action: string) => invoke<T>("diagnostics", { action });
 
 export function DiagnosticsPanel({ settings, commit, logDirectory }: {
-    settings: AppSettings; commit: (settings: AppSettings) => Promise<boolean>; logDirectory: string;
+    settings: AppSettings; commit: CommitSettings; logDirectory: string;
 }) {
     const [status, setStatus] = useState<Status>();
     const [rows, setRows] = useState<Row[]>();

@@ -26,7 +26,7 @@ import {
     JuSelect,
     JuScrollArea,
 } from "../ju";
-import type { AppSettings } from "../../services/desktop";
+import type { AppSettings, CommitSettings } from "../../services/desktop";
 import { windowReadiness } from "../../sdk/windows/window-readiness";
 import { environment, jujuIcon } from "../../services/environment";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
@@ -246,31 +246,34 @@ export function SettingsPage({
         return () => { active = false; unlisten?.(); };
     }, [onSettingsChanged]);
 
-    const commit = async (next: AppSettings): Promise<boolean> => {
+    const commit: CommitSettings = async (next) => {
         const previous = settings;
         onSettingsChanged(next);
         setError("");
+        let result;
         try {
-            const unsynced = await saveAppSettings(next, previous);
-            const saved = await loadSettingsPageSettings();
-            onSettingsChanged(saved);
-            setThemeMode(saved.theme);
-            if (unsynced.length) {
-                setError(`设置已保存，以下窗口未确认开发模式更新：${unsynced.join("、")}。请重新打开窗口或重启应用。`);
-                return false;
-            }
-            return true;
+            result = await saveAppSettings(next, previous);
         } catch (reason) {
             onSettingsChanged(await loadSettingsPageSettings().catch(() => previous));
-            setError(String(reason));
-            return false;
+            const message = String(reason);
+            setError(message);
+            return { status: "failed", message };
         }
+        const { settings: saved, unsyncedWindows: windows, reloadError } = result;
+        onSettingsChanged(saved);
+        setThemeMode(saved.theme);
+        if (!windows.length && reloadError === null) return { status: "saved" };
+        const warnings = [];
+        if (windows.length) warnings.push(`以下窗口未确认开发模式更新：${windows.join("、")}。请重新打开窗口或重启应用。`);
+        if (reloadError !== null) warnings.push(`重新读取失败：${reloadError}。请重新打开设置以加载最新配置。`);
+        setError(`设置已保存。${warnings.join(" ")}`);
+        return { status: "partial", windows, reloadError };
     };
 
-    const update = <K extends keyof AppSettings>(
+    const update = async <K extends keyof AppSettings>(
         key: K,
         value: AppSettings[K],
-    ) => commit({ ...settings, [key]: value });
+    ) => (await commit({ ...settings, [key]: value })).status !== "failed";
 
     const updateToolKey = (toolId: string, value: string) =>
         update("toolKeys", { ...settings.toolKeys, [toolId]: value });
@@ -500,7 +503,7 @@ export function SettingsPage({
                 </SettingsSection>
                 <SettingsSection title="工具管理">
                     <ToolOrderSettings order={settings.toolOrder ?? []} enabled={settings.toolEnabled ?? {}}
-                        onChange={(toolOrder) => commit({ ...settings, toolOrder })}
+                        onChange={(toolOrder) => update("toolOrder", toolOrder)}
                         onToggle={async (id, enabled) => {
                             setError("");
                             try { onSettingsChanged(await setToolEnabled(id, enabled)); }

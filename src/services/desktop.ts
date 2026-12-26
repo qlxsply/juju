@@ -104,7 +104,20 @@ export async function loadAppSettings(): Promise<AppSettings> {
     }
 }
 
-export async function saveAppSettings(settings: AppSettings, previous?: AppSettings): Promise<string[]> {
+interface SavedSettings {
+    settings: AppSettings;
+    unsyncedWindows: string[];
+    reloadError: string | null;
+}
+
+export type SettingsCommitResult =
+    | { status: "saved" }
+    | { status: "partial"; windows: string[]; reloadError: string | null }
+    | { status: "failed"; message: string };
+
+export type CommitSettings = (next: AppSettings) => Promise<SettingsCommitResult>;
+
+export async function saveAppSettings(settings: AppSettings, previous?: AppSettings): Promise<SavedSettings> {
     if (isTauri()) {
         if (!previous) throw new Error("缺少应用设置读取版本。");
         const changes: Record<string, unknown> = {};
@@ -117,7 +130,7 @@ export async function saveAppSettings(settings: AppSettings, previous?: AppSetti
             const delta = Object.fromEntries(Object.entries(settings[key]).filter(([id, value]) => previous[key][id] !== value));
             if (Object.keys(delta).length) changes[key] = delta;
         }
-        return invoke<string[]>("save_app_settings", {
+        return invoke<SavedSettings>("save_app_settings", {
             changes, configRevision: settings.configRevision, shortcutsRevision: settings.shortcutsRevision,
         });
     } else {
@@ -125,7 +138,7 @@ export async function saveAppSettings(settings: AppSettings, previous?: AppSetti
             throw new Error("开启开发模式前请先确认风险。");
         }
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings, null, 2));
-        return [];
+        return { settings, unsyncedWindows: [], reloadError: null };
     }
 }
 

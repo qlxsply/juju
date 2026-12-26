@@ -1,12 +1,12 @@
 import { useState } from "react";
-import type { AppSettings } from "../../services/desktop";
+import type { AppSettings, CommitSettings } from "../../services/desktop";
 import { environment } from "../../services/environment";
 import { JuConfirmDialog, JuSwitch } from "../ju";
 import { SettingRow } from "./settings-controls";
 
 export function DeveloperModeSetting({ settings, commit, onNotice }: {
     settings: AppSettings;
-    commit: (next: AppSettings) => Promise<boolean>;
+    commit: CommitSettings;
     onNotice: (message: string) => void;
 }) {
     const [confirming, setConfirming] = useState(false);
@@ -23,7 +23,7 @@ export function DeveloperModeSetting({ settings, commit, onNotice }: {
                 developerMode: enabled,
                 developerModeAcknowledged: settings.developerModeAcknowledged || (enabled && needsConfirmation),
             });
-            if (applied) onNotice(enabled ? "已开启开发模式" : "已禁用开发者快捷键。请关闭已打开的开发者工具或重启应用。");
+            if (applied.status === "saved") onNotice(enabled ? "已开启开发模式" : "已禁用开发者快捷键。请关闭已打开的开发者工具或重启应用。");
         } finally {
             setSaving(false);
         }

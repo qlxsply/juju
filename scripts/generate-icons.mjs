@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appIcons, inspectIconSources, requiredIconSources } from "./icon-sources.mjs";
+import { inspectIconSources, requiredIconSources } from "./icon-sources.mjs";
+import { appIcons } from "./tool-icon.mjs";
 import { changedOutputs, publishOutputs } from "./icon-output.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -33,6 +34,15 @@ function generate(staging, metrics) {
     return [...outputs, `${frontend}/metrics.json`];
 }
 
+function existingIcons() {
+    try {
+        return readdirSync(join(root, frontend), { withFileTypes: true });
+    } catch (error) {
+        if (error.code === "ENOENT") return [];
+        throw error;
+    }
+}
+
 function processIcons(checkOnly) {
     const { metrics, errors, warnings } = inspectIconSources(join(root, "assets/icon-sources"), requiredIconSources(root));
     for (const [name, { width, height, coverage }] of Object.entries(metrics)) {
@@ -40,7 +50,7 @@ function processIcons(checkOnly) {
     }
     for (const warning of warnings) console.warn(warning);
     if (errors.length) throw new Error(errors.join("\n"));
-    for (const entry of readdirSync(join(root, frontend), { withFileTypes: true })) {
+    for (const entry of existingIcons()) {
         if (entry.isDirectory() && !Object.hasOwn(metrics, entry.name)) {
             console.warn(`未找到对应原稿，请人工核对可能残留的目录：${frontend}/${entry.name}`);
         }
@@ -59,4 +69,20 @@ function processIcons(checkOnly) {
     }
 }
 
-processIcons(process.argv.includes("--check"));
+function generateExclusively() {
+    const lock = join(root, ".juju-icons-lock");
+    try {
+        mkdirSync(lock);
+    } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        throw new Error(`图标生成锁已存在：${lock}。请等待生成完成；若进程已异常退出，确认没有其他生成进程后再删除空锁目录。`, { cause: error });
+    }
+    try {
+        processIcons(false);
+    } finally {
+        rmdirSync(lock);
+    }
+}
+
+if (process.argv.includes("--check")) processIcons(true);
+else generateExclusively();

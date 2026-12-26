@@ -226,6 +226,8 @@ export default function TextStatsWindow({ view }: { view: string }) {
 
 ### 4.3 键盘与可访问性
 
+升级 Tauri 时复核内置 `toggle-devtools.js` 和 IPC 权限拒绝格式。若仍需[兼容处理](../src/services/tauri/devtools.ts)，在调试构建和启用 `tauri/devtools` 的非调试构建中验证：`Ctrl+Shift+I` 可送达业务控件，只有预期的内部命令拒绝被过滤，其他异常仍上报；切换开发模式前后分别检查裸 F12 和带修饰键的 F12。
+
 输入关联可读标签；纯图标按钮提供可访问名称。Tab 顺序、列表方向键、弹层初始焦点和关闭后的焦点恢复要可预测。快捷键尊重输入法合成、`defaultPrevented`、编辑焦点、只读和忙碌状态。只在真正处理命令时拦截默认行为。
 
 遵循 [useEscapeManager](../src/hooks/useEscapeManager.ts) 的分层处理：先处理弹出层、临时交互、字段编辑和编辑器内部状态，再处理当前操作、对话框和窗口。一次 Esc 只退出一层。通过 [registerOperation](../src/sdk/operation.ts) 登记可取消操作；在操作真正结束时注销，不能在刚发出取消信号时就允许窗口关闭。

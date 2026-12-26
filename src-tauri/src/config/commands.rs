@@ -33,6 +33,14 @@ pub(crate) async fn load_settings_page_settings(
     load_app_settings(app, window, diagnostic).await
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SavedSettings {
+    settings: AppSettings,
+    unsynced_windows: Vec<String>,
+    reload_error: Option<String>,
+}
+
 #[tauri::command]
 pub(crate) async fn save_app_settings(
     window: tauri::WebviewWindow,
@@ -40,7 +48,7 @@ pub(crate) async fn save_app_settings(
     changes: serde_json::Map<String, serde_json::Value>,
     config_revision: String,
     shortcuts_revision: String,
-) -> Result<Vec<String>, String> {
+) -> Result<SavedSettings, String> {
     if window.label() != "settings" {
         return Err("只能在设置窗口修改应用设置。".into());
     }
@@ -59,7 +67,7 @@ fn commit_app_settings(
     changes: serde_json::Map<String, serde_json::Value>,
     config_revision: String,
     shortcuts_revision: String,
-) -> Result<Vec<String>, String> {
+) -> Result<SavedSettings, String> {
     let _settings_guard = SETTINGS_TRANSACTION_LOCK
         .try_lock()
         .map_err(|_| "设置正在更新，请稍后重试。")?;
@@ -72,12 +80,16 @@ fn commit_app_settings(
     {
         return Err("开发版不支持开机启动和自动更新。".into());
     }
-    let settings = previous.with_changes(changes, config_revision, shortcuts_revision)?;
+    let mut settings = previous.with_changes(changes, config_revision, shortcuts_revision)?;
     let service = app.state::<unified_config::UnifiedConfig>();
     let Some((file, revision, changes)) =
         AppSettings::prepare_save(&service, &previous, &settings)?
     else {
-        return Ok(Vec::new());
+        return Ok(SavedSettings {
+            settings: previous,
+            unsynced_windows: Vec::new(),
+            reload_error: None,
+        });
     };
     let status = app.state::<LauncherShortcutStatus>();
     let registered = status.snapshot()?;
@@ -105,21 +117,23 @@ fn commit_app_settings(
     } else {
         None
     };
-    if let Err(error) = service.update_changes(file, &revision, &changes) {
-        if let Some(enabled) = prior_autostart
-            && let Err(rollback) = set_autostart(enabled)
-        {
-            return Err(format!("{error}；恢复开机启动失败：{rollback}"));
-        }
-        return match status.replace(app, &registered) {
-            Ok(()) => Err(error.to_string()),
-            Err(rollback) => {
-                let error = format!("{error}；恢复系统快捷键失败：{rollback}");
-                let _ = app.emit("app:shortcut-registration-error", &error);
-                Err(error)
+    let written = service
+        .update_changes(file, &revision, &changes)
+        .map_err(|error| {
+            if let Some(enabled) = prior_autostart
+                && let Err(rollback) = set_autostart(enabled)
+            {
+                return format!("{error}；恢复开机启动失败：{rollback}");
             }
-        };
-    }
+            match status.replace(app, &registered) {
+                Ok(()) => error.to_string(),
+                Err(rollback) => {
+                    let error = format!("{error}；恢复系统快捷键失败：{rollback}");
+                    let _ = app.emit("app:shortcut-registration-error", &error);
+                    error
+                }
+            }
+        })?;
     #[cfg(windows)]
     let unsynced = if previous.developer_mode != settings.developer_mode {
         crate::windows::developer_mode::apply(app, settings.developer_mode)
@@ -128,12 +142,32 @@ fn commit_app_settings(
     };
     #[cfg(not(windows))]
     let unsynced = Vec::new();
-    let saved = AppSettings::load(app)?;
+    let (saved, reload_error) = match AppSettings::load(app) {
+        Ok(saved) => (saved, None),
+        Err(error) => {
+            log::warn!("设置已保存，重新读取失败：{error}");
+            match file {
+                config_store::ConfigFile::Settings => {
+                    settings.config_revision = written.revision;
+                    settings.shortcuts_revision = previous.shortcuts_revision;
+                }
+                config_store::ConfigFile::Shortcuts => {
+                    settings.shortcuts_revision = written.revision;
+                    settings.config_revision = previous.config_revision;
+                }
+            }
+            (settings, Some(error))
+        }
+    };
     logging::configure(&saved);
     let _ = app.emit("app:log-policy", logging::policy());
     log::info!("应用配置已提交 文件={}", file.name());
-    let _ = app.emit("app:settings-changed", saved);
-    Ok(unsynced)
+    let _ = app.emit("app:settings-changed", &saved);
+    Ok(SavedSettings {
+        settings: saved,
+        unsynced_windows: unsynced,
+        reload_error,
+    })
 }
 
 #[tauri::command]

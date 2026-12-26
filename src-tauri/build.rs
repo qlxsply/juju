@@ -5,6 +5,8 @@ fn main() {
     println!("cargo:rerun-if-changed=../src/app/config-declarations.json");
     println!("cargo:rerun-if-changed=../scripts/build-builtin-tools.mjs");
     println!("cargo:rerun-if-changed=../scripts/tool-manifest.mjs");
+    println!("cargo:rerun-if-changed=../scripts/tool-icon.mjs");
+    println!("cargo:rerun-if-changed=../assets/icon-sources");
     println!("cargo:rerun-if-changed=../scripts/config-declarations.mjs");
     println!("cargo:rerun-if-changed=../pnpm-lock.yaml");
     let output = std::env::var_os("OUT_DIR").expect("Cargo OUT_DIR");

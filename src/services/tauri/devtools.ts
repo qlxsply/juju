@@ -4,8 +4,10 @@ export function preventWebviewF12(event: KeyboardEvent) {
     }
 }
 
+const debugDevtoolsDenial = "webview.internal_toggle_devtools explicitly denied on origin local\n\n"
+    + "referenced by: capability: windows-devtools, permission: deny-internal-toggle-devtools";
+const releaseDevtoolsDenial = "Command plugin:webview|internal_toggle_devtools not allowed by ACL";
+
 export function isExpectedDevtoolsDenial(reason: unknown): boolean {
-    return typeof reason === "string"
-        && reason.startsWith("webview.internal_toggle_devtools explicitly denied on origin local")
-        && reason.includes("capability: windows-devtools, permission: deny-internal-toggle-devtools");
+    return reason === debugDevtoolsDenial || reason === releaseDevtoolsDenial;
 }
