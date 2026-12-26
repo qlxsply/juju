@@ -206,6 +206,8 @@ pnpm release:check juju_v3.0.1
 
 开发前请阅读 [JuJu 开发指南](docs/development.md)。[新增工具流程](docs/development.md#new-tool) 包含可运行示例、前后台分工、Rust 服务扩展条件和验收清单。
 
+使用编程代理时，参阅[项目协作规范](AGENTS.md)和 [Skill 使用指南](docs/agent-skills.md)，按任务选择工具开发、组件开发或专项验证流程。
+
 ### 技术架构
 
 ```text
