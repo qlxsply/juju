@@ -1,8 +1,8 @@
 import { clsx } from "clsx";
 import toto from "./toto.module.css";
 import { isDesktop, onAppEvent, onFocusChanged, focusToolWindow, openSettingsWindow } from "../../sdk/windows/host";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ClipboardList, Plus, RefreshCw, Settings2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bell, CalendarClock, ClipboardList, Plus, RefreshCw, Settings2 } from "lucide-react";
 import { Temporal } from "@js-temporal/polyfill";
 import {
     JuButton,
@@ -15,6 +15,7 @@ import {
     JuTextarea,
 } from "../../components/ju";
 import { TotoTaskList } from "./TotoTaskList";
+import { displayPlanTime, makeNextPlan, nextOptions, type NextOption } from "./next-plan";
 import { totoCurrentWallTime, totoPickerValueToWallTime, totoReminderFromPlan, totoWallTimeToPickerValue } from "./toto-date-time";
 import type { TotoItem, TotoQuickPreview, TotoToolSettings } from "./model";
 import { WindowActions } from "../../components/shell/WindowFrame";
@@ -36,10 +37,7 @@ import {
 
 type ItemDialogMode = "add" | "edit" | "detail" | "complete" | "cancel" | null;
 
-const quickEntryHint = [
-    "完整语法：[事项内容] @计划时间@提前提醒分钟",
-    "普通内容可不加方括号，内容包含 @ [ ] 时使用方括号",
-    "",
+const timeHint = [
     "绝对时间",
     "HHmm（当天） · ddHHmm（本月）",
     "MMddHHmm（本年） · yyyyMMddHHmm",
@@ -53,6 +51,24 @@ const quickEntryHint = [
     "提醒时间",
     "@提前分钟：可省略或留空，使用设置中的默认提前分钟",
 ].join("\n");
+
+const quickEntryHint = `完整语法：[事项内容] @计划时间@提前提醒分钟\n普通内容可不加方括号，内容包含 @ [ ] 时使用方括号\n\n${timeHint}`;
+const nextHint = `只需输入计划时间，可追加 @提前提醒分钟，例如 W51700@30。\n\n${timeHint}`;
+
+interface NextDraft {
+    option: NextOption;
+    input: string;
+    now: string;
+}
+
+function previewNext(item: TotoItem, draft: NextDraft, minutes: number) {
+    if (draft.option === "自定义" && !draft.input.trim()) return null;
+    try {
+        return { plan: makeNextPlan(item, draft.option, draft.input, draft.now, minutes) };
+    } catch (reason) {
+        return { error: reason instanceof Error ? reason.message : String(reason) };
+    }
+}
 
 export function TotoToolWindow() {
     const timeContext = useTimeContext();
@@ -78,6 +94,13 @@ export function TotoToolWindow() {
     const [reminderSyncError, setReminderSyncError] = useState("");
     const [reminderPickerVersion, setReminderPickerVersion] = useState(0);
     const [notes, setNotes] = useState("");
+    const [nextDraft, setNextDraft] = useState<NextDraft | null>(null);
+    const canContinue = mode === "complete" && !!target?.planned_at;
+    const draft = canContinue ? nextDraft : null;
+    const nextPreview = useMemo(() => draft && target
+        ? previewNext(target, draft, Number(toolSettings.default_remind_minutes))
+        : null, [draft, target, toolSettings.default_remind_minutes]);
+    const nextPlan = nextPreview?.plan;
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [busy, setBusy] = useState(false);
@@ -213,9 +236,23 @@ export function TotoToolWindow() {
         dialogTrace.current = begin("toto.finish");
         recordInfo(dialogTrace.current, `dialog.open.${endMode}`);
         setTarget(item);
+        setNextDraft(null);
         setNotes(item.notes);
         setError("");
         setMode(endMode);
+    };
+
+    const currentTime = useCallback(() => {
+        const clock = clockRef.current;
+        const elapsed = clock ? Math.max(0, Math.floor(performance.now() - clock.startedAt)) : 0;
+        const instant = Temporal.Instant.from(timeContext.now).add({ milliseconds: elapsed });
+        return instant.toZonedDateTimeISO(timeContext.timeZone).toPlainDateTime()
+            .toString({ smallestUnit: "second" }).replace("T", " ");
+    }, [timeContext]);
+
+    const changeNext = (option: NextOption | null, input = "") => {
+        setError("");
+        setNextDraft(option ? { option, input, now: currentTime() } : null);
     };
 
     const syncReminderFromPlan = (date: string, time: string) => {
@@ -241,7 +278,7 @@ export function TotoToolWindow() {
     const save = useCallback(async (trigger: "inputEnter" | "textareaEnter" | "button" = "button") => {
         const trace = mode === "add" || mode === "complete" || mode === "cancel" ? dialogTrace.current : undefined;
         if (trace) recordInfo(trace, `dialog.${busyRef.current ? "busy" : "submit"}.${mode}.${trigger}`);
-        if (busyRef.current) return;
+        if (busyRef.current || (draft && !nextPlan)) return;
         busyRef.current = true;
         setBusy(true);
         setError("");
@@ -275,13 +312,31 @@ export function TotoToolWindow() {
                 await updateTotoItemFull(target, content, plannedAt, remindAt, notes);
                 setNotice("事项已更新。");
             } else if ((mode === "complete" || mode === "cancel") && target) {
+                if (nextPlan && nextPlan.plannedAt <= currentTime()) {
+                    throw new Error("下一次计划时间已过，请重新选择。");
+                }
                 if (trace) {
                     const selection = target.id === selectedId ? "selected" : "selectionChanged";
                     recordInfo(trace, `request.finish.${mode}.${selection}.${notes === target.notes ? "unchanged" : "noteChanged"}`);
                 }
                 const status = await finishTotoItemWithNote(target, mode === "complete", notes, trace);
                 if (trace) recordInfo(trace, status === "已完成" ? "result.completed" : "result.cancelled");
-                setNotice(`事项${status}。`);
+                if (status === "已完成" && nextPlan) {
+                    try {
+                        const added = await addTotoQuickItem(nextPlan.quickInput ?? `[${target.content}]`, timeContext, trace);
+                        if (!nextPlan.quickInput) {
+                            await updateTotoItemFull(added, target.content, nextPlan.plannedAt, nextPlan.reminderAt, "");
+                        }
+                        setNotice(`事项已完成，下一次已安排至 ${displayPlanTime(added.planned_at ?? nextPlan.plannedAt)}。`);
+                    } catch (reason) {
+                        setMode(null);
+                        await refresh();
+                        setError(`本次事项已完成，续排未成功，请检查进行中列表。${String(reason)}`);
+                        return;
+                    }
+                } else {
+                    setNotice(`事项${status}。`);
+                }
             }
             if (trace && mode === "add") recordInfo(trace, "result.added");
             setMode(null);
@@ -293,7 +348,7 @@ export function TotoToolWindow() {
             busyRef.current = false;
             setBusy(false);
         }
-    }, [content, mode, notes, planDate, planTime, planValidationError, quickInput, refresh, reminderDate, reminderTime, reminderValidationError, reminderSyncError, selectedId, target, timeContext, usePlan, useReminder]);
+    }, [content, currentTime, draft, mode, nextPlan, notes, planDate, planTime, planValidationError, quickInput, refresh, reminderDate, reminderTime, reminderValidationError, reminderSyncError, selectedId, target, timeContext, usePlan, useReminder]);
 
     const showDetails = (item: TotoItem) => {
         setTarget(item);
@@ -311,13 +366,13 @@ export function TotoToolWindow() {
                 || (usePlan && `${planDate} ${planTime}` !== target.planned_at?.slice(0, 16))
                 || useReminder !== (target.reminder_at !== null)
                 || (useReminder && `${reminderDate} ${reminderTime}` !== target.reminder_at?.slice(0, 16))
-            : (mode === "complete" || mode === "cancel") && !!target && notes !== target.notes;
+            : (mode === "complete" || mode === "cancel") && !!target && (notes !== target.notes || !!draft?.option);
         if (!changed) return true;
         if (reason !== "window" && isDesktop()) {
             await focusToolWindow();
         }
         return window.confirm("事项尚有未保存的更改，仍要关闭 ToTo 吗？");
-    }), [content, mode, notes, planDate, planTime, quickInput, reminderDate, reminderTime, target, usePlan, useReminder]);
+    }), [content, draft, mode, notes, planDate, planTime, quickInput, reminderDate, reminderTime, target, usePlan, useReminder]);
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
@@ -374,10 +429,16 @@ export function TotoToolWindow() {
             <footer className={toto.toolFooter}><JuStatusBar><span role={notice ? "status" : undefined}>{notice || `进行中：${items.length} 项`}</span><span>Alt+A 新增 · Alt+Q 历史 · Alt+R 刷新 · Alt+D 详情 · Alt+E 编辑 · Alt+F 完成 · Alt+C 取消</span></JuStatusBar></footer>
             <JuDialog
                 title={dialogTitle}
-                className={mode === "edit" ? toto.itemDialogEdit : mode === "detail" || mode === "complete" || mode === "cancel" ? toto.itemDialogExpanded : undefined}
+                className={clsx(mode === "edit" ? toto.itemDialogEdit : mode === "detail" || mode === "complete" || mode === "cancel" ? toto.itemDialogExpanded : undefined,
+                    canContinue && toto.scheduleDialog)}
                 open={mode !== null}
                 onOpenChange={(open) => { if (!open && !busyRef.current) { setError(""); setMode(null); } }}
-                footer={mode === "detail" ? <JuButton onClick={() => setMode(null)}>关闭</JuButton> : <><JuButton variant="outline" onClick={() => setMode(null)}>取消</JuButton><JuButton loading={busy} onClick={() => void save()}>{mode === "complete" || mode === "cancel" ? "确认" : mode === "edit" ? "保存" : "新增"}</JuButton></>}
+                footer={mode === "detail" ? <JuButton onClick={() => setMode(null)}>关闭</JuButton> : <>
+                    <JuButton variant="outline" disabled={busy} onClick={() => setMode(null)}>取消</JuButton>
+                    <JuButton loading={busy} disabled={!!draft && !nextPlan} onClick={() => void save()}>
+                        {draft ? "完成并续排" : canContinue ? "确认完成" : mode === "complete" || mode === "cancel" ? "确认" : mode === "edit" ? "保存" : "新增"}
+                    </JuButton>
+                </>}
             >
                 {mode === "add" && <div className={toto.quickEditor}>
                     <JuInput label="事项内容" hint={quickEntryHint} autoFocus value={quickInput}
@@ -434,7 +495,33 @@ export function TotoToolWindow() {
                     </div>
                     <JuTextarea label="备注" value={notes} onChange={(event) => setNotes(event.currentTarget.value)} />
                 </div>}
-                {(mode === "complete" || mode === "cancel") && <div className={toto.endForm}><p><JuText>确认{mode === "complete" ? "完成" : "取消"}：{target?.content}</JuText></p><JuTextarea label={mode === "complete" ? "完成备注" : "取消备注"} value={notes} onChange={(event) => setNotes(event.currentTarget.value)} /></div>}
+                {(mode === "complete" || mode === "cancel") && <div className={toto.endForm}>
+                    <p><JuText>确认{mode === "complete" ? "完成" : "取消"}：{target?.content}</JuText></p>
+                    <JuTextarea label={mode === "complete" ? "完成备注" : "取消备注"} value={notes} disabled={busy}
+                        onChange={(event) => setNotes(event.currentTarget.value)} />
+                    {canContinue && <section className={toto.nextSection}>
+                        <div className={toto.nextOptions} role="group" aria-label="下一次计划">
+                            <span>下一次计划</span>
+                            {[null, ...nextOptions].map(option => <JuButton key={option ?? "不续排"} disabled={busy}
+                                variant="outline" aria-pressed={option === (draft?.option ?? null)}
+                                onClick={() => changeNext(option, draft?.input)}>{option ?? "不续排"}</JuButton>)}
+                        </div>
+                        <JuInput key={draft?.option === "自定义" ? "custom" : "preset"} label="快捷时间" hint={nextHint}
+                            autoFocus={draft?.option === "自定义"} disabled={busy || draft?.option !== "自定义"}
+                            placeholder={draft?.option === "自定义" ? "例如 +0900 或 W51700@30" : "选择自定义后输入"}
+                            value={draft?.option === "自定义" ? draft.input : ""}
+                            onChange={event => changeNext("自定义", event.currentTarget.value)} />
+                        <div className={clsx(toto.quickPreview, toto.nextPreview, nextPreview?.error && toto.invalid)} role="status">
+                            {nextPlan && draft ? <>
+                                <span><CalendarClock className="ju-icon" aria-hidden />计划时间：{displayPlanTime(nextPlan.plannedAt)}</span>
+                                <span><Bell className="ju-icon" aria-hidden />提醒时间：{nextPlan.reminderAt ? displayPlanTime(nextPlan.reminderAt) : "无提醒"}
+                                    {nextPlan.reminderAt && nextPlan.reminderAt <= draft.now &&
+                                        <strong className={toto.nextWarning}>可能立即提醒</strong>}
+                                </span>
+                            </> : nextPreview?.error || (draft ? "请输入下一次计划时间。" : "仅完成本次事项。选择续排后，将复制事项内容，不复制备注。")}
+                        </div>
+                    </section>}
+                </div>}
                 {mode === "detail" && target && <dl className={toto.itemDetail}>{[["事项内容", target.content], ["计划时间", target.planned_at ?? "—"], ["提醒时间", target.reminder_at ?? "—"], ["创建时间", target.created_at], ["提醒状态", target.reminder_status], ["响铃时间", target.reminded_at ?? "—"], ["备注", target.notes || "—"]].map(([label, value]) => <div key={label}><dt><JuText>{label}</JuText></dt><dd><JuText>{value}</JuText></dd></div>)}</dl>}
                 {error && mode !== "add" && <p className="ju-error" role="alert"><JuText>{error}</JuText></p>}
             </JuDialog>
