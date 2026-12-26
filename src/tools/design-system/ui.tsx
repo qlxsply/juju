@@ -10,6 +10,7 @@ import { tokenCategories } from "../../design-system/tokens";
 import { componentPageGroups, listPage, type ShowcasePage } from "./component-pages";
 import { TokenExamples } from "./TokenExamples";
 import { LayoutGuide } from "./LayoutGuide";
+import { BrandIcons } from "./BrandIcons";
 
 const tokenPages: ShowcasePage[] = tokenCategories.map((category) => ({
     id: `token-${category}`,
@@ -25,6 +26,10 @@ const pageGroups: { title: string; pages: ShowcasePage[] }[] = [
     {
         title: "布局规范",
         pages: [{ id: "pixel-alignment", title: "尺寸与间距", content: <LayoutGuide /> }],
+    },
+    {
+        title: "图标规范",
+        pages: [{ id: "brand-icons", title: "应用与工具图标", content: <BrandIcons /> }],
     },
     ...componentPageGroups,
 ];

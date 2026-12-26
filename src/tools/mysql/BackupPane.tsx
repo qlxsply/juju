@@ -1,8 +1,8 @@
 import mysql from "./mysql.module.css";
 import { useEffect, useState } from "react";
-import { Check, Copy, Database, DatabaseBackup, Download, Eye, Folder as FolderIcon, FolderOpen, Pencil, Plus, Table2, Tag, Trash2, X } from "lucide-react";
+import { Database, Download, Eye, Folder as FolderIcon, FolderOpen, Pencil, Table2, Tag, Trash2 } from "lucide-react";
 import {
-    JuAccordion, JuBadge, JuButton, JuConfirmDialog, JuContextMenu, JuDescriptions, JuDialog, JuEmptyState,
+    JuAccordion, JuBadge, JuActionIcon, JuButton, JuConfirmDialog, JuContextMenu, JuDescriptions, JuDialog, JuEmptyState,
     JuIconButton, JuInput, JuList, JuOverflowText, JuScrollArea, JuSplitter, JuTabs, JuTree,
     type JuMenuAction, type JuTreeNode,
 } from "../../components/ju";
@@ -170,8 +170,8 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
     const sqlActions = (database: BackupDatabase, object?: BackupDatabase["objects"][number]): JuMenuAction[] => {
         const key = JSON.stringify(object ? [...database.path, objectKey(object)] : database.path);
         const feedback = copyFeedback?.key === key ? copyFeedback : undefined;
-        const icon = !feedback ? <Copy /> : feedback.success
-            ? <Check className={mysql.copySuccess} /> : <X className={mysql.copyFailure} />;
+        const icon = !feedback ? <JuActionIcon name="copy" /> : feedback.success
+            ? <JuActionIcon name="success" className={mysql.copySuccess} /> : <JuActionIcon name="close" className={mysql.copyFailure} />;
         const readSql = async (signal: AbortSignal) => {
             const snapshot = await backupSnapshot(database, object ? [objectKey(object)] : "all", signal);
             return object ? snapshot.objects[0].ddl : exportDatabase(snapshot);
@@ -201,20 +201,20 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
     const nodes: JuTreeNode[] = environments.map(env => ({
         ...node(env.path, env.name), icon: <FolderIcon />, expandedIcon: <FolderOpen />,
         actions: [
-            { label: "新增版本", icon: <Plus />, onClick: () => openName(env.path, env.versions) },
+            { label: "新增版本", icon: <JuActionIcon name="add" />, onClick: () => openName(env.path, env.versions) },
             ...folderActions(env, environments, !env.versions.length),
         ],
         children: env.versions.map(ver => ({
             ...node(ver.path, ver.name), icon: <Tag />,
             actions: [
-                { label: "备份", icon: <DatabaseBackup />, onClick: () => openBackup(ver) },
+                { label: "备份", icon: <JuActionIcon name="backup" />, onClick: () => openBackup(ver) },
                 ...folderActions(ver, env.versions, !ver.databases.length),
             ],
             children: ver.databases.map(db => ({
                 ...node(db.path, db.name), icon: <Database />,
                 actions: [
                     ...sqlActions(db),
-                    { label: "重新备份", icon: <DatabaseBackup />, onClick: () => openBackup(ver, db) },
+                    { label: "重新备份", icon: <JuActionIcon name="backup" />, onClick: () => openBackup(ver, db) },
                     ...folderActions(db, ver.databases, true),
                 ],
                 children: db.objects.map(obj => ({
@@ -226,12 +226,12 @@ export function BackupPane({ catalog, profiles, refresh, work }: {
     }));
     const selected = JSON.stringify(path);
     const tree = <JuContextMenu disabled={work.busy} actions={[
-        { label: "新增环境", icon: <Plus />, onClick: addEnvironment }, reveal([]),
+        { label: "新增环境", icon: <JuActionIcon name="add" />, onClick: addEnvironment }, reveal([]),
     ]}>
         <nav className={mysql.tree} aria-label="备份目录树">
             <header><strong>备份环境</strong>
                 {!dialog && !nameDialog && work.error && <MysqlNotice text={work.error} level="error" />}
-                <JuIconButton label="新增环境" title="新增环境" disabled={work.busy} onClick={addEnvironment}><Plus size={17} /></JuIconButton>
+                <JuIconButton label="新增环境" title="新增环境" disabled={work.busy} onClick={addEnvironment}><JuActionIcon name="add" /></JuIconButton>
             </header>
             <JuScrollArea tabIndex={-1}>
                 {nodes.length ? <JuTree label="备份环境" nodes={nodes} selected={selected} disabled={work.busy} />

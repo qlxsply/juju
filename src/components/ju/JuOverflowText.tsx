@@ -1,6 +1,6 @@
+import { JuActionIcon } from "./JuActionIcon";
 import "./JuOverflowText.css";
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
 import { writeClipboardText } from "../../sdk/system/clipboard";
 import { PopoverArrow, PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "../ui/popover";
 import { JuIconButton } from "./JuIconButton";
@@ -114,7 +114,7 @@ export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?
                     </PopoverArrow>
                     <JuScrollArea className="ju-overflow-full-text" label="完整文本">{text}</JuScrollArea>
                     <JuIconButton label="复制全文" title="复制全文" size="compact" onClick={() => void copy()}>
-                        {message === "已复制" ? <Check size={16} color="var(--success)" /> : <Copy size={16} />}
+                        {message === "已复制" ? <JuActionIcon name="success" color="var(--success)" /> : <JuActionIcon name="copy" />}
                     </JuIconButton>
                     <span role="status" className={message && message !== "已复制" ? "ju-overflow-error" : "sr-only"}>{message}</span>
                 </PopoverContent>

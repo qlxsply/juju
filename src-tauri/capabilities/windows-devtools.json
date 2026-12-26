@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "windows-devtools",
+  "description": "Windows developer tools are controlled by the native developer mode setting.",
+  "platforms": ["windows"],
+  "windows": ["*"],
+  "permissions": ["core:webview:deny-internal-toggle-devtools"]
+}

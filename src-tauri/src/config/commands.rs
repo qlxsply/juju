@@ -120,6 +120,10 @@ fn commit_app_settings(
             }
         };
     }
+    #[cfg(windows)]
+    if previous.developer_mode != settings.developer_mode {
+        crate::windows::developer_mode::apply(app, settings.developer_mode);
+    }
     let saved = AppSettings::load(app)?;
     logging::configure(&saved);
     let _ = app.emit("app:log-policy", logging::policy());

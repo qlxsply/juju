@@ -678,19 +678,37 @@ pub(crate) fn request_settings_window(
 }
 
 #[cfg(windows)]
-pub(crate) fn disable_form_history(webview: tauri::Webview) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
+pub(crate) fn configure_webview2(webview: tauri::Webview) {
+    use super::developer_mode::DeveloperMode;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Settings3, ICoreWebView2Settings4,
+    };
     use windows_core::Interface;
 
-    if let Err(error) = webview.with_webview(|view| {
+    let mode = webview.state::<DeveloperMode>().inner().clone();
+    if let Err(error) = webview.with_webview(move |view| {
+        if let Err(error) = mode.configure(&view.controller()) {
+            log::warn!("配置 WebView2 开发者工具失败：{error}");
+        }
         // SAFETY: Tauri runs this callback on the WebView2 controller's UI thread.
-        let settings = unsafe {
+        let settings = match unsafe {
             view.controller()
                 .CoreWebView2()
                 .and_then(|core| core.Settings())
-                .and_then(|settings| settings.cast::<ICoreWebView2Settings4>())
+        } {
+            Ok(settings) => settings,
+            Err(error) => {
+                log::warn!("获取 WebView2 设置失败：{error}");
+                return;
+            }
         };
-        match settings {
+        if let Err(error) = settings
+            .cast::<ICoreWebView2Settings3>()
+            .and_then(|settings| unsafe { settings.SetAreBrowserAcceleratorKeysEnabled(false) })
+        {
+            log::warn!("关闭 WebView2 浏览器快捷键失败：{error}");
+        }
+        match settings.cast::<ICoreWebView2Settings4>() {
             Ok(settings) => unsafe {
                 if let Err(error) = settings.SetIsGeneralAutofillEnabled(false) {
                     log::warn!("关闭 WebView2 表单自动填充失败：{error}");
@@ -702,6 +720,6 @@ pub(crate) fn disable_form_history(webview: tauri::Webview) {
             Err(error) => log::warn!("获取 WebView2 表单设置失败：{error}"),
         }
     }) {
-        log::warn!("无法配置 WebView2 表单设置：{error}");
+        log::warn!("无法配置 WebView2：{error}");
     }
 }

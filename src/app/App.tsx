@@ -5,7 +5,6 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import windowSizes from "./window-sizes.json";
-import { Settings as SettingsIcon } from "lucide-react";
 import { invoke } from "../services/tauri/invoke";
 import { jujuIcon } from "../services/environment";
 import { orderedTools, toolCatalog } from "../tools/catalog";
@@ -13,7 +12,7 @@ import { builtinRoute, findBuiltin } from "../tools/builtins";
 import { launcherTabWrapIndex } from "../tools/launcher-focus.mjs";
 import { toolCloseCoordinator } from "../sdk/windows/tool-close";
 import { windowReadiness } from "../sdk/windows/window-readiness";
-import { JuButton, JuIconButton, JuScrollArea } from "../components/ju";
+import { JuActionIcon, JuButton, JuIconButton, JuScrollArea } from "../components/ju";
 import { useThemeStore } from "../design-system/theme-store";
 import { TimeContextProvider } from "../components/date-time/time-context-provider";
 import { SettingsPage as ReferenceSettingsPage } from "../components/shell/SettingsPage";
@@ -399,7 +398,7 @@ function Launcher({
             <main className={clsx(styles.window, styles.mainWindow)} id="launcher">
                 <WindowTitleBar title="JuJu" icon={jujuIcon}>
                     <JuIconButton label="设置" onClick={onOpenSettings}>
-                        <SettingsIcon size={20} strokeWidth={1.8} />
+                        <JuActionIcon name="settings" />
                     </JuIconButton>
                 </WindowTitleBar>
                 {settingsError && <p role="alert" className="ju-error">{settingsError}。请检查日志后重试。</p>}

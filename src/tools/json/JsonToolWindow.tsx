@@ -12,14 +12,8 @@ import {
     Copy,
     Layers,
     Quote,
-    Plus,
     FileText,
-    FolderInput,
-    Pencil,
-    RefreshCw,
     Search,
-    Settings2,
-    Trash2,
     WandSparkles,
 } from "lucide-react";
 import Editor, { DiffEditor, loader } from "@monaco-editor/react";
@@ -30,7 +24,7 @@ import "monaco-editor/editor/contrib/suggest/browser/suggestController.js";
 import "monaco-editor/language/json/monaco.contribution.js";
 import "./monaco";
 import { WindowActions } from "../../components/shell/WindowFrame";
-import { JuButton, JuIconButton, JuScrollArea, JuSplitButton, JuTooltip } from "../../components/ju";
+import { JuActionIcon, JuButton, JuIconButton, JuScrollArea, JuSplitButton, JuTooltip } from "../../components/ju";
 import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
 import { matchesShortcut, shortcutIsEnabled } from "../../sdk/config/shortcuts";
 import { useThemeStore } from "../../design-system/theme-store";
@@ -796,7 +790,7 @@ export function JsonToolWindow() {
                             alternatives={[action("CopyMinified"), action("CopySerialized"), action("CopyFile", true)]} />
                         <JuSplitButton size="compact" label="文本对比" icon={<Columns2 size={16} />} primary={action("EnterDiff")}
                             alternatives={[action("StructureDiff")]} />
-                        <JuTooltip content="设置" side="bottom"><JuIconButton label="设置" size="compact" onClick={() => void openSettingsWindow("json")}><Settings2 size={16} /></JuIconButton></JuTooltip>
+                        <JuTooltip content="设置" side="bottom"><JuIconButton label="设置" size="compact" onClick={() => void openSettingsWindow("json")}><JuActionIcon name="sliders" /></JuIconButton></JuTooltip>
                     </>}
                 </div>
             </WindowActions>
@@ -805,8 +799,8 @@ export function JsonToolWindow() {
                     <div className={styles.fileHeading}>
                         <div className={styles.fileHeadingTitle}><strong>文件列表</strong><span>{documents.length} 个</span></div>
                         {compareMode ? <span className={styles.compareModeLabel}>对比模式</span> : <div className={styles.headingActions}>
-                            <JuTooltip content={`刷新 · ${refreshShortcut.value}`} side="bottom"><JuIconButton label="刷新" size="compact" onClick={() => void refreshList()}><RefreshCw size={16} /></JuIconButton></JuTooltip>
-                            {tooltip(<JuIconButton label="新建文档" size="compact" onClick={() => void create()}><Plus size={16} /></JuIconButton>, "新建文档", "New")}
+                            <JuTooltip content={`刷新 · ${refreshShortcut.value}`} side="bottom"><JuIconButton label="刷新" size="compact" onClick={() => void refreshList()}><JuActionIcon name="refresh" /></JuIconButton></JuTooltip>
+                            {tooltip(<JuIconButton label="新建文档" size="compact" onClick={() => void create()}><JuActionIcon name="add" /></JuIconButton>, "新建文档", "New")}
                         </div>}
                     </div>
                     <label className={styles.filter}><Search size={15} /><InputPrimitive aria-label="搜索文件" value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="搜索文件" /></label>
@@ -840,9 +834,9 @@ export function JsonToolWindow() {
                     </div>
                     </JuScrollArea>
                     <div className={styles.sidebarActions}>
-                        {tooltip(<JuIconButton label="导入文件" disabled={compareMode} onClick={() => void importNativeFiles()}><FolderInput size={15} /></JuIconButton>, "导入文件")}
-                        {tooltip(<JuIconButton label="重命名文档" disabled={compareMode || !current} onClick={() => beginRename()}><Pencil size={15} /></JuIconButton>, "重命名文档", "Rename")}
-                        {tooltip(<JuIconButton label="删除文档" disabled={compareMode || !current} onClick={() => void remove()}><Trash2 size={15} /></JuIconButton>, "删除文档", "Delete")}
+                        {tooltip(<JuIconButton label="导入文件" disabled={compareMode} onClick={() => void importNativeFiles()}><JuActionIcon name="importFile" /></JuIconButton>, "导入文件")}
+                        {tooltip(<JuIconButton label="重命名文档" disabled={compareMode || !current} onClick={() => beginRename()}><JuActionIcon name="edit" /></JuIconButton>, "重命名文档", "Rename")}
+                        {tooltip(<JuIconButton label="删除文档" disabled={compareMode || !current} onClick={() => void remove()}><JuActionIcon name="delete" /></JuIconButton>, "删除文档", "Delete")}
                     </div>
                 </aside>
                     <main className={editorStyles.editorArea} onKeyDownCapture={event => {

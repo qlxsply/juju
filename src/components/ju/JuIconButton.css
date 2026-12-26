@@ -9,6 +9,11 @@
     color: var(--foreground);
     cursor: pointer;
 }
+.ju-icon-button > svg {
+    width: var(--icon-size);
+    height: var(--icon-size);
+}
+
 .ju-icon-button-compact {
     width: var(--icon-button-size-sm);
     height: var(--icon-button-size-sm);

@@ -7,6 +7,7 @@ import { builtins } from "../tools/builtins";
 import packageJson from "../../package.json";
 import declarations from "../app/config-declarations.json" with { type: "json" };
 import { configDefault } from "../sdk/config/defaults";
+import { environment } from "./environment";
 
 
 export interface AppSettings {
@@ -23,6 +24,8 @@ export interface AppSettings {
     autoCheckUpdates: boolean;
     debugLogging: boolean;
     logLevel: "auto" | "info" | "debug" | "trace";
+    developerMode: boolean;
+    developerModeAcknowledged: boolean;
     logModules: string[];
     returnToLauncherOnToolClose: boolean;
     releaseMemoryOnWindowClose: boolean;
@@ -68,6 +71,8 @@ export const defaultAppSettings: AppSettings = {
     autoCheckUpdates: configDefault(declarations, "autoCheckUpdates", "boolean"),
     debugLogging: configDefault(declarations, "debugLogging", "boolean"),
     logLevel: configDefault(declarations, "logLevel", "string") as AppSettings["logLevel"],
+    developerMode: environment.development,
+    developerModeAcknowledged: configDefault(declarations, "developerModeAcknowledged", "boolean"),
     logModules: configDefault(declarations, "logModules", "stringArray"),
     returnToLauncherOnToolClose: configDefault(declarations, "returnToLauncherOnToolClose", "boolean"),
     releaseMemoryOnWindowClose: configDefault(declarations, "releaseMemoryOnWindowClose", "boolean"),

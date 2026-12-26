@@ -1,0 +1,102 @@
+.gallery {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+    color: var(--foreground);
+}
+
+.gallery h2 {
+    margin: 0;
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+}
+
+.gallery p,
+.comparison tbody th span {
+    display: block;
+    margin: 0;
+    color: var(--muted-foreground);
+    font-weight: var(--font-weight-normal);
+    line-height: var(--line-height-control);
+}
+
+.controls {
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+    padding-block: var(--space-3);
+    border-block: 1px solid var(--border);
+}
+
+.controls :global(.ju-radio-group) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+}
+
+.comparison {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.comparison table {
+    width: 100%;
+    border-spacing: 0;
+    border-collapse: separate;
+    white-space: nowrap;
+}
+
+.comparison th {
+    font-weight: var(--font-weight-semibold);
+    text-align: center;
+    background: var(--surface);
+    height: 32px;
+}
+
+.comparison th:first-child {
+    width: 152px;
+    padding-inline: var(--space-3);
+    text-align: left;
+}
+
+.comparison td {
+    min-width: 48px;
+    padding: var(--space-2);
+    vertical-align: middle;
+}
+
+.comparison tbody tr > * {
+    box-shadow: inset 0 1px var(--border);
+}
+
+.comparison [data-background="light"] td { background: #fff; }
+.comparison [data-background="dark"] td { background: #171e2c; }
+.comparison [data-background="selected"] td { background: var(--selection); }
+.comparison [data-background="transparent"] tbody {
+    background: conic-gradient(#e3e8ef 25%, #fff 0 50%, #e3e8ef 0 75%, #fff 0) 0 0 / 16px 16px;
+}
+
+.canvas {
+    width: fit-content;
+    position: relative;
+    margin: auto;
+}
+
+.canvas img {
+    display: block;
+    max-width: none;
+}
+
+.guides {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    outline: 1px solid #2563eb;
+    outline-offset: 1px;
+    pointer-events: none;
+}

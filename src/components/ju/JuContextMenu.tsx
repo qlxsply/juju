@@ -24,7 +24,7 @@ export function JuContextMenu({ actions, children, trigger = "context", disabled
         {action.separator && <Separator className="ju-context-separator" />}
         <Item className="ju-context-item" data-danger={action.danger || undefined}
             disabled={action.disabled || disabled} onSelect={action.onClick}>
-            {action.icon}{action.label}
+            {action.icon}<span className="ju-context-label">{action.label}</span>
             {action.shortcut && <kbd className="ju-context-shortcut">{action.shortcut}</kbd>}
         </Item>
     </Fragment>);

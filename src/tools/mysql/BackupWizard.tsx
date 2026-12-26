@@ -1,8 +1,7 @@
 import mysql from "./mysql.module.css";
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
 import {
-    filterListRows, JuButton, JuDialog, JuIconButton, JuInput, JuList, JuOverflowText, JuPagination, JuSelect,
+    filterListRows, JuActionIcon, JuButton, JuDialog, JuIconButton, JuInput, JuList, JuOverflowText, JuPagination, JuSelect,
 } from "../../components/ju";
 import type { MysqlProfile } from "./profiles";
 import { useOperation } from "../../sdk/operation";
@@ -190,7 +189,7 @@ export function BackupWizard({ version, previous, profiles, work, refresh, onClo
                         }} />
                     <JuIconButton label="刷新数据库列表" title="刷新数据库列表" disabled={!profile || loading}
                         onClick={() => profile && load(profile, schema)}>
-                        <RefreshCw size={16} className={loading ? mysql.refreshing : undefined} />
+                        <JuActionIcon name="refresh" className={loading ? mysql.refreshing : undefined} />
                     </JuIconButton>
                 </div>
                 <JuSelect label="数据库" value={schema} disabled={!schemas?.length}

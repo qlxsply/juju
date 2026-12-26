@@ -93,6 +93,8 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
     tools.push(`(include_str!(${JSON.stringify(path.replaceAll("\\", "/"))}), ${nativeIcon}, ${background})`);
 }
 if (!checkOnly) {
+    const developerMode = declarations.app.find(entry => entry.id === "developerMode");
+    if (!process.env.CARGO_FEATURE_PRODUCTION) developerMode.default = true;
     await writeFile(join(output, "builtin_tools.rs"), `&[\n${tools.join(",\n")}\n]\n`);
     await writeFile(join(output, "config_declarations.json"), `${JSON.stringify(declarations, null, 2)}\n`);
     await writeFile(join(output, "tool_capabilities.json"), `${JSON.stringify(windowCapabilities, null, 2)}\n`);

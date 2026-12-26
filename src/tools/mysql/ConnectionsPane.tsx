@@ -1,9 +1,8 @@
 import { clsx } from "clsx";
 import mysql from "./mysql.module.css";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Eye, EyeOff, X } from "lucide-react";
 import {
-    filterListRows, focusFirstInvalidField, JuButton, JuCheckbox, JuConfirmDialog, JuDialog, JuIconButton, JuInput, JuList, JuListPanel,
+    filterListRows, focusFirstInvalidField, JuActionIcon, JuButton, JuCheckbox, JuConfirmDialog, JuDialog, JuIconButton, JuInput, JuList, JuListPanel,
     JuListRowActions, JuListToolbar, JuSelect, JuMessageIcon, JuRevealText, JuToast,
     type JuListColumn, type JuListTone, type ValidationMessage,
 } from "../../components/ju";
@@ -93,9 +92,8 @@ const transportHelp: Record<MysqlConnectionConfig["transport"], string> = {
 
 function PasswordToggle({ visible, toggle }: { visible: boolean; toggle: () => void }) {
     const label = visible ? "隐藏密码" : "显示密码";
-    const Icon = visible ? EyeOff : Eye;
     return <JuIconButton label={label} title={label} onMouseDown={event => event.preventDefault()} onClick={toggle}>
-        <Icon size={17} />
+        <JuActionIcon name={visible ? "hidePassword" : "showPassword"} />
     </JuIconButton>;
 }
 
@@ -120,7 +118,7 @@ function PemField({ label, file, error, hint, onChange }: {
                 aria-describedby={error || hint ? `${id}-validation` : undefined}
                 onClick={() => input.current?.click()}>选择文件</JuButton>
             <span>{typeof file === "string" ? file : file?.name ?? "未选择文件"}</span>
-            {file && <JuIconButton label={`移除${label}`} size="compact" onClick={() => onChange(null)}><X size={15} /></JuIconButton>}
+            {file && <JuIconButton label={`移除${label}`} size="compact" onClick={() => onChange(null)}><JuActionIcon name="close" /></JuIconButton>}
         </div>
     </div>;
 }

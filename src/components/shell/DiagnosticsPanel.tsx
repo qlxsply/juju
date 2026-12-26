@@ -6,7 +6,7 @@ import { openLogDirectory, type AppSettings } from "../../services/desktop";
 import { environment } from "../../services/environment";
 import { builtins } from "../../tools/builtins";
 import { JuButton, JuCheckbox, JuConfirmDialog, JuInput, JuSelect, JuToast } from "../ju";
-import { PathRow, SettingRow } from "./settings-controls";
+import { PathRow, SettingRow, ToolSwitch } from "./settings-controls";
 
 const modules = [
     ["core", "应用核心"], ["launcher", "启动器"], ["settings", "设置"], ["windows", "窗口管理"],
@@ -29,6 +29,22 @@ export function DiagnosticsPanel({ settings, commit, logDirectory }: {
     const [message, setMessage] = useState("");
     const [notice, setNotice] = useState("");
     const [busy, setBusy] = useState(false);
+    const [confirmDeveloperMode, setConfirmDeveloperMode] = useState(false);
+    const [savingDeveloperMode, setSavingDeveloperMode] = useState(false);
+    const setDeveloperMode = async (enabled: boolean) => {
+        if (savingDeveloperMode) return;
+        setSavingDeveloperMode(true);
+        try {
+            const saved = await commit({
+                ...settings,
+                developerMode: enabled,
+                developerModeAcknowledged: settings.developerModeAcknowledged || (enabled && !environment.development),
+            });
+            if (saved) setNotice(enabled ? "已开启开发模式" : "已禁用开发者快捷键。请关闭已打开的开发者工具或重启应用。");
+        } finally {
+            setSavingDeveloperMode(false);
+        }
+    };
     const selected = settings.logModules ?? [];
     const level = settings.logLevel && settings.logLevel !== "auto" ? settings.logLevel :
         environment.development || settings.debugLogging ? "debug" : "info";
@@ -60,6 +76,16 @@ export function DiagnosticsPanel({ settings, commit, logDirectory }: {
     const query = search.trim().toLowerCase();
     const visibleRows = query ? rows?.filter(row => JSON.stringify(row).toLowerCase().includes(query)) : rows;
     return <>
+        <SettingRow kind="toggle" label="开发模式" info="开启后按 F12 打开开发者工具。关闭开发模式后，请手动关闭已打开的开发者工具或重启应用。">
+            <ToolSwitch label="开发模式" checked={settings.developerMode} onChange={enabled => {
+                if (enabled && !environment.development && !settings.developerModeAcknowledged) {
+                    setConfirmDeveloperMode(true);
+                } else void setDeveloperMode(enabled);
+            }} />
+        </SettingRow>
+        <JuConfirmDialog title="开启开发模式？" open={confirmDeveloperMode} onOpenChange={setConfirmDeveloperMode}
+            description="开发者工具可以查看和修改应用运行状态，可能暴露敏感数据。请仅在开发或排查问题时开启。"
+            confirmLabel="开启" onConfirm={() => void setDeveloperMode(true)} />
         <SettingRow kind="select" label="日志级别">
             <JuSelect ariaLabel="日志级别" value={level} options={[
                 { value: "info", label: "标准日志" }, { value: "debug", label: "调试日志" },

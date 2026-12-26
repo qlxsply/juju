@@ -2,8 +2,8 @@ import compareStyles from "./compare.module.css";
 import { useMemo, useRef, useState } from "react";
 import { useOperation } from "../../sdk/operation";
 import { record, step } from "../../sdk/diagnostics";
-import { ArrowLeftRight, ChevronDown, Play, Square } from "lucide-react";
-import { JuButton, JuEmptyState, JuIconButton, JuInput } from "../../components/ju";
+import { ChevronDown, Play, Square } from "lucide-react";
+import { JuActionIcon, JuButton, JuEmptyState, JuIconButton, JuInput } from "../../components/ju";
 import { statuses, type Comparison } from "./compare";
 import { changeSet, selectedGroups, validateChanges } from "./changes";
 import { generateDdl } from "./generate-ddl";
@@ -137,7 +137,7 @@ export function ComparePane(context: Sources & { work: MysqlWork }) {
             }}>
                 {breadcrumb(a, b)}
                 <JuIconButton label="交换 A / B" title="交换 A / B" disabled={work.busy || pending}
-                    onClick={() => { setMenu(undefined); a.replace(b.source); b.replace(a.source); }}><ArrowLeftRight size={17} /></JuIconButton>
+                    onClick={() => { setMenu(undefined); a.replace(b.source); b.replace(a.source); }}><JuActionIcon name="swap" /></JuIconButton>
                 {breadcrumb(b, a)}
                 <button type="button" className={compareStyles.sourceToggle} ref={toggle} aria-label="设置对比来源"
                     aria-expanded={open} onClick={() => open ? collapse() : setOpen(true)}><ChevronDown size={16} /></button>

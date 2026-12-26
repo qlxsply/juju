@@ -1,0 +1,44 @@
+{
+  "design": {
+    "left": 2,
+    "top": 2,
+    "width": 1020,
+    "height": 1020,
+    "coverage": 0.4691619873046875
+  },
+  "json": {
+    "left": 0,
+    "top": 0,
+    "width": 1024,
+    "height": 1024,
+    "coverage": 0.40447998046875
+  },
+  "juju-dev": {
+    "left": 1,
+    "top": 0,
+    "width": 1022,
+    "height": 1023,
+    "coverage": 0.5552759170532227
+  },
+  "juju": {
+    "left": 1,
+    "top": 0,
+    "width": 1022,
+    "height": 1023,
+    "coverage": 0.4772787094116211
+  },
+  "mysql": {
+    "left": 0,
+    "top": 0,
+    "width": 1024,
+    "height": 1024,
+    "coverage": 0.39801979064941406
+  },
+  "toto": {
+    "left": 3,
+    "top": 3,
+    "width": 1017,
+    "height": 1019,
+    "coverage": 0.44951343536376953
+  }
+}

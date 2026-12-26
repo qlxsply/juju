@@ -643,8 +643,8 @@ export function SettingsPage({
                                             }
                                             onClick={() => setPage(tool.id)}
                                         >
-                                            {tool.image ? <img src={tool.image} width={17} height={17} alt="" /> : <Icon
-                                                size={17}
+                                            {tool.image ? <img src={tool.image} width={16} height={16} alt="" /> : <Icon
+                                                size={16}
                                                 strokeWidth={1.8}
                                                 style={{ color: tool.color }}
                                                 aria-hidden="true"

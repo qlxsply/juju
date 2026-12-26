@@ -26,7 +26,7 @@ pub use system::holidays;
 use windows::{management, tool_close, tool_windows, window_operations, window_ready};
 
 #[cfg(windows)]
-use management::disable_form_history;
+use management::configure_webview2;
 use management::{
     LauncherPositionStore, WindowPosition, WindowPositionStore, request_tool_window, show_main,
     show_main_from,
@@ -303,10 +303,10 @@ pub fn run() {
             show_main(app);
         }))
         .plugin(
-            tauri::plugin::Builder::<tauri::Wry>::new("form-history")
+            tauri::plugin::Builder::<tauri::Wry>::new("webview-settings")
                 .on_webview_ready(|_webview| {
                     #[cfg(windows)]
-                    disable_form_history(_webview);
+                    configure_webview2(_webview);
                 })
                 .build(),
         )
@@ -470,6 +470,10 @@ pub fn run() {
             logging::initialize(app.handle());
             app.manage(WindowPositionStore::default());
             let settings = AppSettings::startup_check(app.handle()).map_err(startup_error)?;
+            #[cfg(windows)]
+            app.manage(windows::developer_mode::DeveloperMode::new(
+                settings.developer_mode,
+            ));
             build_tray(app)?;
             logging::configure(&settings);
             holidays::start_background(app.handle());

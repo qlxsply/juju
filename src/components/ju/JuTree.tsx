@@ -1,5 +1,6 @@
+import { JuActionIcon } from "./JuActionIcon";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { JuContextMenu, type JuMenuAction } from "./JuContextMenu";
 import { JuIconButton } from "./JuIconButton";
 import "./JuExplorer.css";
@@ -113,7 +114,7 @@ export function JuTree({ label, nodes, selected, disabled, selectOnNavigate }: {
                         {quick.icon && <JuIconButton size="compact" tabIndex={-1} label={quick.label} title={quick.label}
                             disabled={disabled || quick.disabled} onClick={quick.onClick}>{quick.icon}</JuIconButton>}
                         <JuContextMenu actions={actions} trigger="click" disabled={disabled}>
-                            <JuIconButton size="compact" tabIndex={-1} label={`更多操作：${node.label}`} title="更多操作"><Ellipsis /></JuIconButton>
+                            <JuIconButton size="compact" tabIndex={-1} label={`更多操作：${node.label}`} title="更多操作"><JuActionIcon name="more" /></JuIconButton>
                         </JuContextMenu>
                     </span>}
                 </div>

@@ -1,3 +1,5 @@
+#[cfg(windows)]
+pub(crate) mod developer_mode;
 pub(crate) mod launcher_destroy;
 pub(crate) mod launcher_position;
 pub(crate) mod management;

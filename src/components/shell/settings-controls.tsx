@@ -1,8 +1,7 @@
 import { clsx } from "clsx";
 import settings from "./settings.module.css";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Folder, Pencil } from "lucide-react";
-import { JuButton, JuDialog, JuDialogClose, JuIconButton, JuInput, JuSwitch, JuMessageIcon } from "../ju";
+import { JuActionIcon, JuButton, JuDialog, JuDialogClose, JuIconButton, JuInput, JuSwitch, JuMessageIcon } from "../ju";
 import { chooseDataRoot, isTauri, openDataDirectory } from "../../services/desktop";
 import { invoke } from "../../services/tauri/invoke";
 import { listen } from "@tauri-apps/api/event";
@@ -109,7 +108,7 @@ export function PathRow({
                         void (onOpen ? onOpen() : openDataDirectory(path)).catch((reason: unknown) => setError(String(reason)));
                     }}
                 >
-                    <Folder size={20} strokeWidth={1.8} aria-hidden="true" />
+                    <JuActionIcon name="folder" />
                 </JuIconButton>
                 {editable && (
                     <JuIconButton
@@ -120,7 +119,7 @@ export function PathRow({
                             )
                         }
                     >
-                        <Pencil size={20} />
+                        <JuActionIcon name="edit" />
                     </JuIconButton>
                 )}
             </div>
@@ -285,7 +284,7 @@ export function ShortcutRow({
                                 setOpen(true);
                             }}
                         >
-                            <Pencil size={20} />
+                            <JuActionIcon name="edit" />
                         </JuIconButton>
                     }
                     open={open}

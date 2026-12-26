@@ -128,7 +128,7 @@ src/tools/text-stats/
 | --- | --- |
 | `id`、`aliases` | ID 等于目录名；ID、别名、窗口名匹配 `^[a-z][a-z0-9-]{0,39}$`。各工具 ID 和别名全局不可重复。别名用于身份兼容，不会自动迁移文件或用户配置。 |
 | `title`、`defaultKey`、`order` | 非空标题；单个大写字母或数字；安全整数。默认键和顺序分别全局唯一。新增顺序取当前最大值之后，保留用户已有排序和启用状态。 |
-| `icon` | 相对工具目录，解析后必须是 `src/assets/icons/` 或 `src/tools/` 内真实存在的 `.png`、`.svg` 或 `.ico`。当前生成脚本仅将 PNG 字节嵌入原生注册表，建议使用 PNG。若接入统一图标生成流程，同时维护原始资源和生成脚本。 |
+| `icon` | 相对工具目录，解析后必须是 `src/assets/icons/` 或 `src/tools/` 内真实存在的 `.png`、`.svg` 或 `.ico`。当前仅将 PNG 字节嵌入原生注册表。按[应用与工具图标设计规范](icon-design.md)交付原稿并生成 64×64 PNG。 |
 | `windows` | 必须有 `main`。每个窗口有非空 `title`、正数 `width`、`height`；最小尺寸不能超过初始尺寸。`decorations` 如填写只能为 `false`。其他字段见第 5 节。 |
 | `settings`、`shortcutSettings` | 前者启用自定义设置入口；只需要通用快捷键设置时可用后者。配置派生规则见第 6 节。 |
 | `background` | 可选，工具根目录下的 `.ts` 文件名，仅允许字母、数字、下划线、连字符和 `.ts` 后缀。省略时不启动工具后台。 |

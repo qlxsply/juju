@@ -26,6 +26,8 @@ pub struct AppSettings {
     pub show_tool_notifications: bool,
     pub auto_check_updates: bool,
     pub debug_logging: bool,
+    pub developer_mode: bool,
+    pub developer_mode_acknowledged: bool,
     pub log_level: String,
     pub log_modules: Vec<String>,
     pub return_to_launcher_on_tool_close: bool,
@@ -85,6 +87,13 @@ mod tool_order_tests {
             .filter(|entry| entry["editable"] == true)
         {
             let id = entry["id"].as_str().unwrap();
+            if id == "developerMode" {
+                assert_eq!(
+                    defaults[id],
+                    !crate::runtime::app_environment::ENV.production()
+                );
+                continue;
+            }
             assert_eq!(
                 defaults.get(id),
                 Some(&entry["default"]),
@@ -142,6 +151,30 @@ mod tool_order_tests {
         assert_eq!(backups.len(), 1);
         assert_eq!(fs::read(&backups[0]).unwrap(), damaged);
         assert_eq!(fs::read(business).unwrap(), b"{\"value\":42}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn developer_mode_preserves_explicit_choice_after_restart() {
+        let root = std::env::temp_dir().join(format!("juju-dev-mode-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let service = UnifiedConfig::new(&root).unwrap();
+        service.initialize().unwrap();
+        let initial = AppSettings::read(&service).unwrap();
+        assert_eq!(
+            initial.developer_mode,
+            !crate::runtime::app_environment::ENV.production()
+        );
+        assert!(!initial.developer_mode_acknowledged);
+        let mut next = initial.clone();
+        next.developer_mode = !initial.developer_mode;
+        next.developer_mode_acknowledged = true;
+        AppSettings::save_to_service(&service, &initial, &next).unwrap();
+        let reopened = UnifiedConfig::new(&root).unwrap();
+        reopened.initialize().unwrap();
+        let saved = AppSettings::read(&reopened).unwrap();
+        assert_eq!(saved.developer_mode, next.developer_mode);
+        assert!(saved.developer_mode_acknowledged);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -267,6 +300,8 @@ impl Default for AppSettings {
             show_tool_notifications: app_default("config", "showToolNotifications"),
             auto_check_updates: app_default("config", "autoCheckUpdates"),
             debug_logging: app_default("config", "debugLogging"),
+            developer_mode: app_default("config", "developerMode"),
+            developer_mode_acknowledged: app_default("config", "developerModeAcknowledged"),
             log_level: app_default("config", "logLevel"),
             log_modules: app_default("config", "logModules"),
             return_to_launcher_on_tool_close: app_default("config", "returnToLauncherOnToolClose"),

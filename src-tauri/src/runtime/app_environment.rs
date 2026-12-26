@@ -43,17 +43,32 @@ pub fn window<'a>(
     url: WebviewUrl,
     title: &str,
 ) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
-    WebviewWindowBuilder::new(app, label, url)
+    #[cfg(windows)]
+    let devtools = app
+        .state::<crate::windows::developer_mode::DeveloperMode>()
+        .enabled();
+    #[cfg(not(windows))]
+    let devtools = !ENV.production();
+    let builder = WebviewWindowBuilder::new(app, label, url)
         .title(ENV.title(title))
         .data_directory(app.state::<AppPaths>().webview_dir())
-        .devtools(!ENV.production())
+        .devtools(devtools)
         .initialization_script(format!(
             "window.__JUJU_ENV__ = Object.freeze({{ development: {}, globalShortcuts: {} }});window.__JUJU_LOG__={};window.__JUJU_START__={};",
             !ENV.production(),
             ENV.global_shortcuts(),
             crate::logging::policy(),
             serde_json::to_string(&crate::logging::Trace::current()).unwrap_or_default()
-        ))
+        ));
+    #[cfg(all(windows, any(debug_assertions, feature = "development-tools")))]
+    let builder = builder.initialization_script(
+        r#"window.addEventListener("keydown", function blockTauriDevtoolsShortcut(event) {
+            if (event.ctrlKey && event.shiftKey && event.code === "KeyI") {
+                event.stopPropagation();
+            }
+        }, true);"#,
+    );
+    builder
 }
 
 #[cfg(test)]

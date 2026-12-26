@@ -12,7 +12,7 @@ export interface ToolDefinition {
 
 export const toolCatalog: readonly ToolDefinition[] = builtins.map(tool => ({
     id: tool.id, title: tool.title, defaultKey: tool.defaultKey,
-    icon: <img src={tool.icon} width={23} height={23} alt="" />, iconClass: tool.iconClass ?? `tool-${tool.id}`,
+    icon: <img src={tool.icon} width={24} height={24} alt="" />, iconClass: tool.iconClass ?? `tool-${tool.id}`,
 }));
 
 export function orderedTools(order: readonly string[]): ToolDefinition[] {

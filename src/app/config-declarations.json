@@ -7,6 +7,8 @@
   { "id": "showToolNotifications", "name": "显示工具状态提示", "kind": "config", "valueType": "boolean", "editable": true, "default": true },
   { "id": "autoCheckUpdates", "name": "自动检测新版本", "kind": "config", "valueType": "boolean", "editable": true, "default": true },
   { "id": "debugLogging", "name": "开启调试日志", "kind": "config", "valueType": "boolean", "editable": true, "default": false },
+  { "id": "developerMode", "name": "开发模式", "kind": "config", "valueType": "boolean", "editable": true, "default": false },
+  { "id": "developerModeAcknowledged", "name": "已确认开发模式风险", "kind": "config", "valueType": "boolean", "editable": true, "default": false },
   { "id": "logLevel", "name": "日志级别", "kind": "config", "valueType": "string", "choices": ["auto", "info", "debug", "trace"], "editable": true, "default": "auto" },
   { "id": "logModules", "name": "调试日志范围", "kind": "config", "valueType": "stringArray", "editable": true, "default": [] },
   { "id": "returnToLauncherOnToolClose", "name": "工具关闭后重新显示入口", "kind": "config", "valueType": "boolean", "editable": true, "default": false },

@@ -1,12 +1,12 @@
 import showcase from "./showcase.module.css";
 import { useState } from "react";
-import { Ellipsis, FileText, Folder, FolderOpen, Pencil, Star, Trash2 } from "lucide-react";
-import { JuButton, JuContextMenu, JuDescriptions, JuSplitter, JuTree, type JuMenuAction } from "../../components/ju";
+import { Ellipsis, FileText, Folder, FolderOpen, Pencil, Trash2 } from "lucide-react";
+import { JuActionIcon, JuButton, JuContextMenu, JuDescriptions, JuSplitter, JuTree, type JuMenuAction } from "../../components/ju";
 import { ShowcaseExample } from "./ShowcaseExample";
 
 function demoActions(report: (label: string) => void): JuMenuAction[] {
     return [
-        { label: "收藏", icon: <Star />, onClick: () => report("收藏") },
+        { label: "收藏", icon: <JuActionIcon name="favorite" />, onClick: () => report("收藏") },
         { label: "重命名", icon: <Pencil />, onClick: () => report("重命名") },
         { label: "删除", icon: <Trash2 />, danger: true, separator: true, onClick: () => report("删除") },
     ];

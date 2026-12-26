@@ -238,6 +238,28 @@
 
 .focusActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 
+.actionIcons {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+    gap: 8px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.actionIcons li {
+    display: grid;
+    grid-template-columns: var(--icon-size) 1fr;
+    align-items: center;
+    column-gap: 12px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    line-height: var(--line-height-label);
+}
+.actionIcons svg { grid-row: span 2; }
+.actionIcons code { color: var(--muted-foreground); font-size: var(--font-size-sm); }
+
 .listDemo { display: grid; gap: 12px; min-width: 0; }
 .listControls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .listControls > :global(.ju-field) { flex: 1 1 170px; max-width: 250px; }

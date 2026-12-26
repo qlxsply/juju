@@ -3,8 +3,7 @@ import holiday from "./holiday-settings.module.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Temporal } from "@js-temporal/polyfill";
 import { useOperation } from "../../sdk/operation";
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
-import { JuButton, JuDialog, JuIconButton, JuInput, JuScrollArea } from "../ju";
+import { JuActionIcon, JuButton, JuDialog, JuIconButton, JuInput, JuScrollArea } from "../ju";
 import { fetchHolidayAnnouncement, getHolidayRange, setHolidayOverrides, toggleHolidayOverrides, type DayInfo, type HolidaySnapshot } from "../../services/holidays";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -130,11 +129,11 @@ export function HolidaySettingsPage({ onMessage }: { onMessage: (message: string
         </JuScrollArea>
         <div className={holiday.toolbar}>
             <div className={holiday.controls}>
-                <JuIconButton label="上一年" size="compact" disabled={year <= 2} onClick={() => move(-12)}><ChevronsLeft size={16} /></JuIconButton>
-                <JuIconButton label="上个月" size="compact" disabled={year === 2 && month === 1} onClick={() => move(-1)}><ChevronLeft size={16} /></JuIconButton>
+                <JuIconButton label="上一年" size="compact" disabled={year <= 2} onClick={() => move(-12)}><JuActionIcon name="previousYear" /></JuIconButton>
+                <JuIconButton label="上个月" size="compact" disabled={year === 2 && month === 1} onClick={() => move(-1)}><JuActionIcon name="previous" /></JuIconButton>
                 <strong className={holiday.month} aria-live="polite">{year} 年 {month} 月</strong>
-                <JuIconButton label="下个月" size="compact" disabled={year === 9998 && month === 12} onClick={() => move(1)}><ChevronRight size={16} /></JuIconButton>
-                <JuIconButton label="下一年" size="compact" disabled={year >= 9998} onClick={() => move(12)}><ChevronsRight size={16} /></JuIconButton>
+                <JuIconButton label="下个月" size="compact" disabled={year === 9998 && month === 12} onClick={() => move(1)}><JuActionIcon name="next" /></JuIconButton>
+                <JuIconButton label="下一年" size="compact" disabled={year >= 9998} onClick={() => move(12)}><JuActionIcon name="nextYear" /></JuIconButton>
             </div>
             <div className={holiday.actions}>
                 <JuButton variant="secondary" disabled={!!busy || !yearSnapshot} data-holiday-pending={!yearSnapshot && !!annual && !annualError || undefined} aria-busy={!!busy || !yearSnapshot} onClick={() => void update()}><span className={holiday.buttonLabel}>{(yearSnapshot ?? annual?.data)?.hasAnnouncement ? "更新" : "拉取"}</span></JuButton>

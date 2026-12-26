@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import {
-    BadgeExamples, ButtonExamples, CheckboxExamples, ConfirmDialogExamples,
+    ActionIconExamples, BadgeExamples, ButtonExamples, CheckboxExamples, ConfirmDialogExamples,
     DialogExamples, EmptyStateExamples, IconButtonExamples, InputExamples,
     LoadingExamples, OverflowTextExamples, PaginationExamples, RadioGroupExamples,
     AccordionExamples, SelectExamples, SeparatorExamples, SliderExamples, StatusBarExamples, SwitchExamples,
@@ -73,11 +73,22 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                 },
             },
             {
+                id: "action-icon", title: "操作图标", content: <ActionIconExamples />,
+                componentGuide: {
+                    name: "JuActionIcon", source: "src/components/ju/JuActionIcon.tsx",
+                    capabilities: [
+                        "按名称绘制 SVG，含描边的图案外接矩形为 16 × 16 px，默认继承文字颜色。",
+                        "图标本身不响应操作。放入 JuIconButton 或 JuContextMenu 时，由按钮或菜单项提供可访问名称和交互。",
+                    ],
+                },
+            },
+            {
                 id: "icon-button", title: "图标按钮", content: <IconButtonExamples />,
                 componentGuide: {
                     name: "JuIconButton", source: "src/components/ju/JuIconButton.tsx",
                     capabilities: [
                         "用于仅显示图标的操作，必填的 label 为按钮提供可访问名称。",
+                        "使用 JuActionIcon，含描边的图案外接矩形为 16 × 16 px。标准和紧凑按钮只改变点击区域。",
                         "支持标准、紧凑尺寸和禁用状态，可用作菜单等弹层的触发器。",
                     ],
                 },
