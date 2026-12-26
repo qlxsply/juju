@@ -1,10 +1,12 @@
 import showcase from "./showcase.module.css";
 import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { LayerPortal } from "../../components/ui/layer-portal";
+import { useTimeContext } from "../../components/date-time/time-context";
 import { Plus, Save } from "lucide-react";
 import {
     JuAccordion, JuBadge, JuActionIcon, JuButton, JuSplitButton, JuCheckbox, JuConfirmDialog,
-    JuDialog, JuDialogClose, JuEmptyState, JuIconButton, JuInput, JuList, JuLoading,
+    JuContextMenu, JuDatePicker, JuDateRangePicker, JuDialog, JuDialogClose, JuEmptyState, JuIconButton, JuInput, JuList, JuLoading,
     JuOverflowText, JuPagination, JuRadioGroup, JuRevealText, JuSelect,
     JuSeparator, JuSlider, JuStatusBar, JuSwitch, JuTabs, JuText, JuTextarea, JuToast,
     JuToolbar, JuTooltip, JuMessageIcon, JuScrollArea, JuWindowControls, type ValidationLevel,
@@ -101,14 +103,14 @@ export function ButtonExamples() {
         </ShowcaseExample>
         <ShowcaseExample title="尺寸与图标" description="按布局选择尺寸，图标可补充文字含义。">
             <div className={showcase.focusActions}>
-                <JuButton size="compact" variant="outline"><Save size={16} aria-hidden="true" />保存</JuButton>
-                <JuButton><Plus size={16} aria-hidden="true" />新增</JuButton>
+                <JuButton size="compact" variant="outline"><Save className="ju-icon" aria-hidden="true" />保存</JuButton>
+                <JuButton><Plus className="ju-icon" aria-hidden="true" />新增</JuButton>
                 <JuButton size="large">大尺寸</JuButton>
             </div>
         </ShowcaseExample>
         <ShowcaseExample title="分裂按钮" description="左侧执行默认操作，右侧展开同组操作。">
             <div className={showcase.focusActions}>
-                <JuSplitButton label="保存" icon={<Save size={16} />}
+                <JuSplitButton label="保存" icon={<Save className="ju-icon" />}
                     primary={{ label: "保存", onClick: () => setResult("已保存") }}
                     alternatives={[{ label: "另存为", onClick: () => setResult("已选择另存为") }]} />
                 <span role="status">{result}</span>
@@ -153,7 +155,7 @@ export function IconButtonExamples() {
                     <DropdownMenu.Trigger asChild>
                         <JuIconButton label="更多操作" size="compact"><JuActionIcon name="more" /></JuIconButton>
                     </DropdownMenu.Trigger>
-                    <DropdownMenu.Portal>
+                    <LayerPortal portal={DropdownMenu.Portal}>
                         <DropdownMenu.Content data-juju-layer="popup" className={showcase.actionMenu} sideOffset={4} align="start">
                             {["编辑", "复制", "删除"].map((item) => (
                                 <DropdownMenu.Item className={showcase.actionMenuItem} key={item} onSelect={() => setAction(item)}>
@@ -161,7 +163,7 @@ export function IconButtonExamples() {
                                 </DropdownMenu.Item>
                             ))}
                         </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
+                    </LayerPortal>
                 </DropdownMenu.Root>
                 <span className={showcase.menuResult} role="status">{action ? `示例操作：${action}` : ""}</span>
             </div>
@@ -358,6 +360,37 @@ export function EmptyStateExamples() {
     </>;
 }
 
+function NestedDialogFields() {
+    const time = useTimeContext();
+    const [notice, setNotice] = useState("");
+    useEffect(() => {
+        if (!notice) return;
+        const timer = setTimeout(() => setNotice(""), 3000);
+        return () => clearTimeout(timer);
+    }, [notice]);
+
+    return <div className={showcase.dialogFields}>
+        <JuSelect label="提醒方式" defaultValue="once" options={[
+            { value: "once", label: "仅一次" }, { value: "daily", label: "每天" },
+        ]} />
+        <JuDatePicker {...time} label="提醒日期" defaultValue={null} />
+        <JuDateRangePicker {...time} label="有效日期" />
+        <div className={showcase.focusActions}>
+            <JuContextMenu trigger="click" actions={[{ label: "预览提醒", onClick: () => setNotice("提醒预览") }]}>
+                <JuButton variant="outline">提醒操作</JuButton>
+            </JuContextMenu>
+            <JuTooltip content="仅作演示，不会发送提醒">
+                <JuButton variant="outline" onClick={() => setNotice("已显示窗口通知")}>显示通知</JuButton>
+            </JuTooltip>
+            <JuDialog title="确认提醒" trigger={<JuButton>打开子对话框</JuButton>}
+                footer={<JuDialogClose><JuButton>返回</JuButton></JuDialogClose>}>
+                <JuSelect label="确认选项" options={[{ value: "save", label: "保存提醒" }, { value: "skip", label: "暂不保存" }]} />
+            </JuDialog>
+        </div>
+        {notice && <JuToast>{notice}</JuToast>}
+    </div>;
+}
+
 export function DialogExamples() {
     return <>
         <ShowcaseExample title="对话框与焦点" description="打开后试用键盘或关闭按钮；焦点会回到触发控件。">
@@ -365,6 +398,12 @@ export function DialogExamples() {
                 trigger={<JuButton variant="outline">打开弹窗</JuButton>}
                 footer={<JuDialogClose><JuButton>完成</JuButton></JuDialogClose>}>
                 <p className={showcase.dialogCopy}>这是 JuDialog 的真实工作示例。</p>
+            </JuDialog>
+        </ShowcaseExample>
+        <ShowcaseExample title="嵌套浮层" description="试用日期、菜单和通知。打开子对话框后展开选项，连续按 Esc，观察每次关闭一层及焦点返回的位置。">
+            <JuDialog title="提醒设置" trigger={<JuButton variant="outline">打开嵌套示例</JuButton>}
+                footer={<JuDialogClose><JuButton>完成</JuButton></JuDialogClose>}>
+                <NestedDialogFields />
             </JuDialog>
         </ShowcaseExample>
         <ShowcaseExample title="长内容弹窗" description="缩小窗口或用 Tab 切换字段，观察标题和底部按钮的位置。">

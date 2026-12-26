@@ -33,7 +33,7 @@ export function ObjectsPicker({ model, other, busy }: { model: CompareSource; ot
                 columns={[
                     { key: "object", title: "对象名称", minWidth: 135, grow: 45, render: object =>
                         <span className={compareStyles.objectChoice}>
-                            {object.kind === "table" ? <Table2 size={16} /> : <Eye size={16} />}
+                            {object.kind === "table" ? <Table2 className="ju-icon" /> : <Eye className="ju-icon" />}
                             <JuOverflowText text={object.name} tabIndex={-1} />
                         </span> },
                     { key: "comment", title: "注释", minWidth: 165, grow: 55, render: object =>

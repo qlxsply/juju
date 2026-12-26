@@ -3,7 +3,7 @@
     min-height: var(--control-height-sm);
     line-height: var(--line-height-control);
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
 }
 
 .ju-choice-label {
@@ -19,14 +19,14 @@
     flex: 0 0 auto;
     place-items: center;
     padding: 0;
-    border: 1px solid var(--border);
+    border: var(--border-default);
     background: var(--background);
     color: var(--primary-foreground);
     cursor: pointer;
 }
 
 .ju-checkbox {
-    border-radius: 3px;
+    border-radius: var(--radius-sm);
 }
 .ju-checkbox[aria-invalid="true"],
 .ju-switch[aria-invalid="true"] {
@@ -47,8 +47,8 @@
     cursor: not-allowed;
 }
 .ju-checkbox-indicator {
-    font-size: 11px;
-    font-weight: 700;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-bold);
 }
 .ju-radio-indicator {
     width: 6px;
@@ -61,9 +61,9 @@
     position: relative;
     width: 36px;
     height: 20px;
-    padding: 2px;
+    padding: var(--space-0-5);
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--border);
     cursor: pointer;
 }
@@ -82,7 +82,7 @@
     transform: translateX(0);
     border-radius: 50%;
     background: var(--background);
-    transition: transform 100ms ease;
+    transition: transform var(--duration-fast) var(--ease-standard);
 }
 .ju-switch-thumb[data-state="checked"] {
     transform: translateX(16px);
@@ -95,11 +95,11 @@
     border: 0;
 }
 .ju-radio-fieldset legend {
-    margin-bottom: 6px;
+    margin-bottom: var(--space-1-5);
 }
 .ju-radio-group {
     display: grid;
-    gap: 3px;
+    gap: var(--space-1);
 }
 
 .ju-checkbox[data-state="checked"] .ju-checkbox-minus,

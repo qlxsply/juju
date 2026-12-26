@@ -68,7 +68,7 @@ export function JuTree({ label, nodes, selected, disabled, selectOnNavigate }: {
             return <JuContextMenu key={id} actions={actions} disabled={disabled}>
                 <div role="treeitem" aria-level={level} aria-selected={id === selected} aria-expanded={expanded}
                     aria-label={node.label} tabIndex={stop.node === node ? 0 : -1}
-                    className="ju-tree-row" style={{ paddingInlineStart: 4 + (level - 1) * 16 }}
+                    className="ju-tree-row" style={{ paddingInlineStart: `calc(var(--space-1) + ${level - 1} * var(--space-4))` }}
                     onFocus={() => setFocused(id)}
                     onContextMenu={event => {
                         event.stopPropagation();

@@ -3,6 +3,7 @@ import { zhCN } from "date-fns/locale";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { DayPicker } from "react-day-picker";
+import { LayerPortal } from "./layer-portal";
 import {
     SelectContent,
     SelectItem,
@@ -31,7 +32,7 @@ function PeriodSelect({
                 <SelectValue />
                 <ChevronDown aria-hidden="true" className="ju-calendar-period-chevron" size={12} />
             </SelectTrigger>
-            <SelectPortal>
+            <LayerPortal portal={SelectPortal}>
                 <SelectContent data-juju-layer="popup" className="ju-select-content ju-calendar-period-list" position="popper" sideOffset={4}>
                     <SelectViewport>
                         {options.map((option) => (
@@ -41,7 +42,7 @@ function PeriodSelect({
                         ))}
                     </SelectViewport>
                 </SelectContent>
-            </SelectPortal>
+            </LayerPortal>
         </SelectRoot>
     );
 }
@@ -95,18 +96,18 @@ export function Calendar({
         <div className="ju-calendar-shell">
             <div className="ju-calendar-toolbar">
                 <MonthButton label="上一年" onClick={() => onMonthChange(new Date(currentYear - 1, currentMonth, 1))}>
-                    <ChevronsLeft aria-hidden="true" size={14} />
+                    <ChevronsLeft aria-hidden="true" className="ju-icon-sm" />
                 </MonthButton>
                 <MonthButton label="上个月" onClick={() => onMonthChange(addMonths(month, -1))}>
-                    <ChevronLeft aria-hidden="true" size={16} />
+                    <ChevronLeft aria-hidden="true" className="ju-icon" />
                 </MonthButton>
                 <PeriodSelect label="选择年份" onValueChange={changeYear} options={years} value={String(currentYear)} />
                 <PeriodSelect label="选择月份" onValueChange={changeMonth} options={months} value={String(currentMonth)} />
                 <MonthButton label="下个月" onClick={() => onMonthChange(addMonths(month, 1))}>
-                    <ChevronRight aria-hidden="true" size={16} />
+                    <ChevronRight aria-hidden="true" className="ju-icon" />
                 </MonthButton>
                 <MonthButton label="下一年" onClick={() => onMonthChange(new Date(currentYear + 1, currentMonth, 1))}>
-                    <ChevronsRight aria-hidden="true" size={14} />
+                    <ChevronsRight aria-hidden="true" className="ju-icon-sm" />
                 </MonthButton>
             </div>
             <DayPicker

@@ -14,7 +14,7 @@
 
 .window {
     overflow: hidden;
-    border: var(--border-width) var(--border-style) var(--border);
+    border: var(--border-default);
     border-radius: var(--radius-lg);
     background: var(--background);
     box-shadow: none;
@@ -37,14 +37,14 @@
     user-select: none;
 }
 
-.mainWindow :global(.titlebar) > :global(.ju-icon-button) { margin-inline: auto 14px; }
+.mainWindow :global(.titlebar) > :global(.ju-icon-button) { margin-inline: auto var(--space-3-5); }
 
 .toolList {
     flex: 1;
     min-height: 0;
 }
 .toolList > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) {
-    padding: 4px 16px 12px;
+    padding: var(--space-1) var(--space-4) var(--space-3);
 }
 
 .toolList.compact :global(.ju-button-launcher) {
@@ -62,8 +62,8 @@
 .launcherToolName {
     flex: 1;
     color: var(--foreground);
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
 }
 
 .mainWindow .key {
@@ -72,12 +72,12 @@
     height: 28px;
     align-items: center;
     justify-content: center;
-    padding: 0 7px;
-    border: var(--border-width) var(--border-style) var(--border);
+    padding: 0 calc(var(--space-2) - var(--border-width));
+    border: var(--border-default);
     border-radius: var(--radius-control);
     background: var(--surface);
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: var(--font-size-sm);
 }
 
 :root[data-theme="dark"] .window {
@@ -87,6 +87,6 @@
 
 @media (max-width: 650px) {
     .launcherStage {
-        padding: 10px;
+        padding: var(--space-2-5);
     }
 }

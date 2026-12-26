@@ -524,7 +524,7 @@ export function SettingsPage({
                                     <strong>JuJu</strong>
                                     <span><span className="sr-only">当前版本 </span>{appVersion ? `v${appVersion}` : "—"}</span>
                                     <JuBadge variant={environment.development ? "warning" : "success"}>
-                                        {environment.development && <CodeXml size={14} aria-hidden="true" />}
+                                        {environment.development && <CodeXml className="ju-icon-sm" aria-hidden="true" />}
                                         {environment.development ? "开发版" : "正式版"}
                                     </JuBadge>
                                 </div>
@@ -546,7 +546,7 @@ export function SettingsPage({
                                             setUpdateMessage(`检查失败：${String(reason)}`);
                                         }).finally(() => setCheckingUpdate(false));
                                     }}>
-                                    {!checkingUpdate && <RefreshCw size={14} aria-hidden="true" />}检查更新
+                                    {!checkingUpdate && <RefreshCw className="ju-icon-sm" aria-hidden="true" />}检查更新
                                 </JuButton>
                                 {updateVersion && <JuButton size="compact" loading={installingUpdate} disabled={checkingUpdate}
                                     onClick={() => {
@@ -557,7 +557,7 @@ export function SettingsPage({
                                             setUpdateMessage(`更新未完成：${String(reason)}`);
                                         }).finally(() => setInstallingUpdate(false));
                                     }}>
-                                    {!installingUpdate && <Download size={14} aria-hidden="true" />}下载并安装
+                                    {!installingUpdate && <Download className="ju-icon-sm" aria-hidden="true" />}下载并安装
                                 </JuButton>}
                             </div>}
                         </div>
@@ -594,12 +594,11 @@ export function SettingsPage({
                                 onClick={() => setAppGroupOpen(!appGroupOpen)}
                             >
                                 <span className={styles.navHeadInner}>
-                                    <SettingsIcon size={17} />
+                                    <SettingsIcon className="ju-icon" />
                                     应用设置
                                 </span>
                                 <ChevronDown
-                                    className={styles.navChevron}
-                                    size={15}
+                                    className={clsx(styles.navChevron, "ju-icon-sm")}
                                 />
                             </JuButton>
                             {appGroupOpen && (
@@ -615,7 +614,7 @@ export function SettingsPage({
                                                 }
                                                 onClick={() => setPage(id)}
                                             >
-                                                <Icon size={17} />
+                                                <Icon className="ju-icon" />
                                                 {label}
                                             </JuButton>
                                         ),
@@ -629,12 +628,11 @@ export function SettingsPage({
                                 onClick={() => setToolGroupOpen(!toolGroupOpen)}
                             >
                                 <span className={styles.navHeadInner}>
-                                    <BriefcaseBusiness size={17} />
+                                    <BriefcaseBusiness className="ju-icon" />
                                     工具设置
                                 </span>
                                 <ChevronDown
-                                    className={styles.navChevron}
-                                    size={15}
+                                    className={clsx(styles.navChevron, "ju-icon-sm")}
                                 />
                             </JuButton>
                             {toolGroupOpen && (
@@ -650,8 +648,8 @@ export function SettingsPage({
                                             }
                                             onClick={() => setPage(tool.id)}
                                         >
-                                            {tool.image ? <img src={tool.image} width={16} height={16} alt="" /> : <Icon
-                                                size={16}
+                                            {tool.image ? <img src={tool.image} className="ju-icon" alt="" /> : <Icon
+                                                className="ju-icon"
                                                 strokeWidth={1.8}
                                                 style={{ color: tool.color }}
                                                 aria-hidden="true"

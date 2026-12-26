@@ -1,36 +1,38 @@
+.ju-dialog-layer {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-dialog);
+    display: grid;
+    grid-template-columns: round(down, 100%, 2px);
+    grid-template-rows: round(down, 100%, 2px);
+    place-items: center;
+    pointer-events: none;
+}
+
+.ju-dialog-portals { display: contents; }
+
 .ju-dialog-overlay {
     position: fixed;
-    z-index: 20;
+    z-index: var(--z-overlay);
     inset: 0;
     background: var(--overlay);
-    animation: ju-fade-in 120ms ease-out;
+    animation: ju-fade-in var(--duration-normal) var(--ease-standard);
 }
 
 .ju-dialog-content {
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
-    max-width: calc(100vw - 32px);
-    max-height: calc(100dvh - 32px);
+    max-width: calc(100vw - 2 * var(--space-4));
+    max-height: calc(100dvh - 2 * var(--space-4));
     overflow-wrap: anywhere;
-    position: fixed;
-    z-index: 21;
-    top: 50%;
-    left: 50%;
+    position: relative;
+    z-index: var(--z-dialog);
     width: 440px;
-    transform: translate(-50%, -50%);
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border: var(--border-default);
+    border-radius: var(--radius-md);
     background: var(--background);
     box-shadow: var(--shadow-dialog);
-}
-
-@supports (transform: translateY(round(up, -50%, 1px))) {
-    .ju-dialog-content {
-        top: round(down, 50%, 1px);
-        left: round(down, 50%, 1px);
-        transform: translate(round(up, -50%, 1px), round(up, -50%, 1px));
-    }
 }
 
 .ju-dialog-heading {
@@ -46,11 +48,11 @@
 }
 .ju-dialog-title-row,
 .ju-dialog-title {
-    font-size: 15px;
+    font-size: var(--font-size-dialog-title);
     line-height: var(--line-height-title);
 }
 .ju-dialog-title {
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
 }
 .ju-dialog-description {
     margin: 0;
@@ -58,7 +60,7 @@
     color: var(--muted-foreground);
     line-height: var(--line-height-control);
 }
-.ju-dialog-description:last-child { padding-bottom: 16px; }
+.ju-dialog-description:last-child { padding-bottom: var(--space-4); }
 .ju-dialog-body {
     padding: var(--space-4) var(--space-5);
 }
@@ -68,7 +70,7 @@
     flex: none;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--space-2);
     padding: 0 var(--space-5) var(--space-5);
 }
 

@@ -1,4 +1,5 @@
 import "./JuTooltip.css";
+import { LayerPortal } from "../ui/layer-portal";
 import type { ReactElement, ReactNode } from "react";
 import {
     TooltipContent,
@@ -25,11 +26,11 @@ export function JuTooltip({
         <TooltipProvider delayDuration={delayDuration}>
             <TooltipRoot>
                 <TooltipTrigger asChild>{children}</TooltipTrigger>
-                <TooltipPortal>
+                <LayerPortal portal={TooltipPortal}>
                     <TooltipContent data-juju-layer="popup" className="ju-tooltip" side={side} sideOffset={sideOffset}>
                         {content}
                     </TooltipContent>
-                </TooltipPortal>
+                </LayerPortal>
             </TooltipRoot>
         </TooltipProvider>
     );

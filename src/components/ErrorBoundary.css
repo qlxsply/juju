@@ -3,14 +3,14 @@
     min-height: 100vh;
     align-items: center;
     justify-content: center;
-    padding: 32px;
+    padding: var(--space-8);
 }
 
 .welcome-panel {
     width: min(100%, 520px);
-    padding: 40px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    padding: var(--space-10);
+    border: var(--border-default);
+    border-radius: var(--radius-lg);
     background: var(--surface);
     text-align: center;
 }
@@ -21,11 +21,11 @@
     height: 48px;
     line-height: var(--line-height-title);
     place-items: center;
-    border-radius: 6px;
-    margin: 0 auto 20px;
+    border-radius: var(--radius-md);
+    margin: 0 auto var(--space-5);
     color: var(--primary-foreground);
     font-size: 24px;
-    font-weight: 700;
+    font-weight: var(--font-weight-bold);
 }
 
 .app-mark-error {
@@ -33,19 +33,19 @@
 }
 
 .eyebrow {
-    margin-bottom: 8px;
+    margin-bottom: var(--space-2);
     color: var(--muted-foreground);
-    font-size: 10px;
-    font-weight: 600;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
     letter-spacing: 0.11em;
 }
 
 .app-shell h1 {
-    font-size: 23px;
+    font-size: var(--font-size-2xl);
 }
 
 .welcome-copy {
-    margin: 12px auto 24px;
+    margin: var(--space-3) auto var(--space-6);
     color: var(--muted-foreground);
-    line-height: 1.6;
+    line-height: var(--line-height-relaxed);
 }

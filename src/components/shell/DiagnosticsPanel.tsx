@@ -72,7 +72,7 @@ export function DiagnosticsPanel({ settings, commit, logDirectory }: {
             <summary>
                 <span>调试范围</span>
                 <span>{selected.length ? `已选 ${selected.length} 项` : "全部模块"}</span>
-                <ChevronDown size={16} aria-hidden="true" />
+                <ChevronDown className="ju-icon" aria-hidden="true" />
             </summary>
             <p>未选择时记录全部模块，警告和错误始终记录。</p>
             <div className={updates.diagnosticOptions}>{modules.map(([id, label]) =>
@@ -88,15 +88,15 @@ export function DiagnosticsPanel({ settings, commit, logDirectory }: {
             </dl>
             <div className={updates.diagnosticActions}>
                 <JuButton size="compact" variant="outline" disabled={busy} onClick={() => void run("recent")}>
-                    {rows ? <RefreshCw size={14} /> : <History size={14} />}{rows ? "刷新记录" : "最近记录"}
+                    {rows ? <RefreshCw className="ju-icon-sm" /> : <History className="ju-icon-sm" />}{rows ? "刷新记录" : "最近记录"}
                 </JuButton>
                 <JuButton size="compact" variant="outline" disabled={busy} onClick={() => void run("export")}>
-                    <Download size={14} />导出诊断日志
+                    <Download className="ju-icon-sm" />导出诊断日志
                 </JuButton>
                 <JuConfirmDialog title="清理日志" description="清理全部应用日志（包括旧版日志）？此操作不可撤销。"
                     destructive confirmLabel="确认清理" onConfirm={() => void run("clear")}
                     trigger={<JuButton size="compact" variant="ghost" disabled={busy}>
-                        <Trash2 size={14} />清理日志
+                        <Trash2 className="ju-icon-sm" />清理日志
                     </JuButton>} />
             </div>
         </div>}

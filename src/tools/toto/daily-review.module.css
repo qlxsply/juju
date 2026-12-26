@@ -6,8 +6,8 @@ html:has(.reviewWindow), body:has(.reviewWindow), :global(#root):has(.reviewWind
 
 .reviewWindow { height: 100%; background: var(--background); }
 .reviewWindow :global(.ju-scroll-viewport)[tabindex="-1"]:focus-visible { outline: none; }
-.reviewWindow > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) { padding: 16px; }
-.reviewSection + .reviewSection { margin-top: 20px; }
-.reviewSection h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.reviewWindow > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) { padding: var(--space-4); }
+.reviewSection + .reviewSection { margin-top: var(--space-5); }
+.reviewSection h3 { margin: 0 0 var(--space-2); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
 .reviewSection h3.reviewTitleSuccess { color: var(--success); }
 .reviewSection h3.reviewTitleDestructive { color: var(--destructive); }

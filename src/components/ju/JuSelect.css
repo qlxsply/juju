@@ -2,17 +2,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: var(--space-2-5);
     cursor: pointer;
 }
 
 .ju-select-chevron {
     display: block;
-    width: 15px;
-    height: 15px;
     flex: none;
     color: var(--muted-foreground);
-    transition: transform 140ms ease;
+    transition: transform var(--duration-normal) var(--ease-standard);
 }
 
 .ju-select-trigger[data-state="open"] .ju-select-chevron {
@@ -22,26 +20,26 @@
 .ju-select-placeholder { color: var(--muted-foreground); }
 
 .ju-select-content {
-    z-index: 22;
+    z-index: var(--z-dropdown);
     width: var(--radix-popover-trigger-width);
     max-height: min(240px, var(--radix-popover-content-available-height));
     display: flex;
     flex-direction: column;
-    padding: 4px;
-    border: 1px solid var(--border);
-    border-radius: 5px;
+    padding: var(--space-1);
+    border: var(--border-default);
+    border-radius: var(--radius-md);
     background: var(--background);
     box-shadow: var(--shadow-menu);
 }
 
-.ju-select-group-label { padding: 6px 8px; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.ju-select-group-label { padding: var(--space-1-5) var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 
 .ju-select-item {
     display: flex;
-    min-height: 30px;
+    min-height: var(--control-height-compact);
     align-items: center;
-    padding: 0 8px;
-    border-radius: 3px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
     outline: none;
     cursor: pointer;
 }

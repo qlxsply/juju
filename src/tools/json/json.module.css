@@ -21,7 +21,7 @@
 .toolbarActions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     margin-inline-start: auto;
     min-width: 0;
     flex-wrap: nowrap;
@@ -41,7 +41,7 @@
 }
 
 .toolDivider { width: 1px; height: 20px; background: var(--border); }
-.headingActions { display: flex; gap: 4px; align-items: center; }
+.headingActions { display: flex; gap: var(--space-1); align-items: center; }
 .statusBar > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .statusBar [role="status"] { color: var(--foreground); }
 
@@ -59,7 +59,7 @@
     min-width: 190px;
     flex: none;
     flex-direction: column;
-    border-right: 1px solid var(--border);
+    border-right: var(--border-thin);
     background: var(--surface);
 }
 
@@ -71,23 +71,23 @@
 .fileHeading {
     height: 48px;
     justify-content: space-between;
-    padding: 0 14px;
+    padding: 0 var(--space-3-5);
     color: var(--foreground);
-    font-size: 12px;
+    font-size: var(--font-size-md);
 }
 
 .fileHeading span {
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: var(--font-size-sm);
 }
 
-.fileHeadingTitle { display: flex; align-items: center; gap: 8px; }
+.fileHeadingTitle { display: flex; align-items: center; gap: var(--space-2); }
 .fileHeading .compareModeLabel {
-    padding: 2px 6px;
+    padding: var(--space-0-5) var(--space-1-5);
     border-radius: var(--radius-control);
     background: var(--json-compare-soft);
     color: var(--json-compare-accent);
-    font-size: 10px;
+    font-size: var(--font-size-xs);
 }
 
 .filter {
@@ -95,16 +95,17 @@
     height: var(--control-height);
     flex: none;
     align-items: center;
-    gap: 7px;
-    margin: 0 12px 8px;
-    padding: 0 9px;
-    border: var(--border-width) var(--border-style) var(--border);
+    gap: var(--space-2);
+    margin: 0 var(--space-3) var(--space-2);
+    padding: 0 var(--control-padding-inline);
+    border: var(--border-default);
     border-radius: var(--radius-control);
     background: var(--background);
     color: var(--muted-foreground);
 }
 
 .filter input {
+    min-width: 0;
     width: 100%;
     border: 0;
     outline: 0;
@@ -120,7 +121,7 @@
 
 .documentsScroll { flex: 1; }
 .documentList {
-    padding: 0 6px;
+    padding: 0 var(--space-1-5);
     outline: none;
 }
 
@@ -129,10 +130,10 @@
     min-height: 40px;
     line-height: var(--line-height-control);
     align-items: center;
-    margin: 2px;
-    padding: 0 6px 0 9px;
-    border: 1px solid transparent;
-    border-radius: 6px;
+    margin: var(--space-0-5);
+    padding: 0 var(--space-1-5) 0 var(--control-padding-inline);
+    border: var(--border-width) var(--border-style) transparent;
+    border-radius: var(--radius-md);
     color: var(--foreground);
     user-select: none;
 }
@@ -175,10 +176,10 @@
 .documentSelect {
     display: flex;
     min-width: 0;
-    height: 36px;
+    height: var(--control-height);
     flex: 1;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     overflow: hidden;
     border: 0;
     background: transparent;
@@ -201,17 +202,17 @@
 
 .documentRow input {
     width: 100%;
-    height: 28px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 0 6px;
+    height: var(--control-height-sm);
+    border: var(--border-default);
+    border-radius: var(--radius-sm);
+    padding: 0 var(--space-1-5);
     background: var(--background);
     color: var(--foreground);
 }
 
-.rename { min-width: 0; flex: 1; padding: 4px 0; }
+.rename { min-width: 0; flex: 1; padding: var(--space-1) 0; }
 .rename input[aria-invalid="true"] { border-color: var(--destructive); }
-.rename span { display: block; margin-top: 4px; color: var(--destructive); font-size: 11px; overflow-wrap: anywhere; }
+.rename span { display: block; margin-top: var(--space-1); color: var(--destructive); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 
 .documentSelect .compareBadge {
     display: inline-flex;
@@ -221,12 +222,12 @@
     align-items: center;
     justify-content: center;
     margin-left: auto;
-    border: var(--border-width) var(--border-style) var(--border);
+    border: var(--border-default);
     border-radius: var(--radius-control);
     border-color: var(--json-compare-accent);
     background: var(--json-compare-soft);
     color: var(--json-compare-accent);
-    font-size: 10px;
+    font-size: var(--font-size-xs);
 }
 
 .documentRow.compareUnavailable,
@@ -236,9 +237,9 @@
 .sidebarActions {
     height: 40px;
     justify-content: flex-end;
-    gap: 2px;
-    padding: 0 9px;
-    box-shadow: inset 0 1px var(--border);
+    gap: var(--space-0-5);
+    padding: 0 var(--control-padding-inline);
+    box-shadow: inset 0 var(--border-width-thin) var(--border);
 }
 
 .sidebarActions :global(.ju-icon-button) {
@@ -249,9 +250,9 @@
 .statusBar {
     min-height: 30px;
     justify-content: space-between;
-    padding: 0 16px;
-    border-top: 1px solid var(--border);
+    padding: 0 var(--space-4);
+    border-top: var(--border-thin);
     background: var(--surface);
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: var(--font-size-sm);
 }

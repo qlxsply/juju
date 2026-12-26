@@ -23,6 +23,7 @@ import { parsePickerInput } from "./direct-input";
 import { localeText } from "./locale";
 import { resolvePickerFormat } from "./picker-format";
 import { createPopupPositionController } from "./popup-animation";
+import { useLayerContainer } from "../ui/layer-container";
 import { JuMessageIcon } from "../ju/JuMessageIcon";
 import { validationMessages } from "../ju/validation";
 import type {
@@ -115,7 +116,6 @@ function makePickerOptions(
     const todayCarrier = toNowCarrier(props);
     return {
         classes: pickerClass,
-        container: document.body,
         locale: formats.air,
         startDate: selected ?? todayCarrier,
         selectedDates: selected ? [selected] : false,
@@ -150,6 +150,7 @@ function makePickerOptions(
 }
 
 export function AirDateTimePicker(props: AirPickerProps) {
+    const container = useLayerContainer();
     const inputRef = useRef<HTMLInputElement>(null);
     const pickerRef = useRef<AirDatepicker<HTMLInputElement> | null>(null);
     const positionRef = useRef<ReturnType<typeof createPopupPositionController> | null>(null);
@@ -351,7 +352,6 @@ export function AirDateTimePicker(props: AirPickerProps) {
                     pickerRef.current?.$datepicker.classList.toggle("-juju-browsing-period-", view !== "days");
                 }
             },
-            container: inputRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body,
         };
     });
 
@@ -363,10 +363,10 @@ export function AirDateTimePicker(props: AirPickerProps) {
     useEffect(() => {
         const input = inputRef.current;
         const current = latestProps.current;
-        if (!input || contextState.error) return;
+        if (!input || !container || contextState.error) return;
         positionRef.current = createPopupPositionController(current.placement ?? "bottom-start");
         const initialSelection = readInitialSelection();
-        const picker = new AirDatepicker(input, buildPickerOptions(current, initialSelection.value));
+        const picker = new AirDatepicker(input, { ...buildPickerOptions(current, initialSelection.value), container });
         pickerRef.current = picker;
         timeSelectedRef.current = initialSelection.value !== null;
         picker.$datepicker.classList.toggle("-juju-time-empty-", current.mode === "time" && !timeSelectedRef.current);
@@ -384,8 +384,6 @@ export function AirDateTimePicker(props: AirPickerProps) {
             const carrier = toCarrier(reference.text, options);
             if (carrier) {
                 picker.clear({ silent: true });
-                // The first selection establishes lastSelectedDate, which Air Datepicker
-                // uses to compute minute limits for the min/max boundary hours.
                 void picker.selectDate(carrier, { silent: true, updateTime: true });
                 const finalCarrier = toCarrier(reference.text, options);
                 if (!finalCarrier) return;
@@ -449,8 +447,6 @@ export function AirDateTimePicker(props: AirPickerProps) {
                 fields.second = 0;
                 const result = fieldsToValue(fields, "time");
                 if (!isInBounds(result, latestProps.current, getBounds(latestProps.current))) return;
-                // Time bounds use the fixed date from timeToCarrier; the actual
-                // current date would make Air Datepicker drop those bounds.
                 const carrier = toCarrier(result, latestProps.current);
                 if (carrier) void picker.selectDate(carrier, { updateTime: true });
             }, 0);
@@ -474,7 +470,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
             pickerRef.current = null;
             seedTimeRef.current = null;
         };
-    }, [props.mode, props.placement, contextState.error]);
+    }, [container, props.mode, props.placement, contextState.error]);
 
     useEffect(() => {
         const picker = pickerRef.current;
@@ -602,7 +598,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
                     type="text"
                 />
                 <span aria-hidden="true" className="ju-air-picker-icon">
-                    {props.mode === "time" ? <Clock3 size={16} /> : <CalendarDays size={16} />}
+                    {props.mode === "time" ? <Clock3 className="ju-icon" /> : <CalendarDays className="ju-icon" />}
                 </span>
                 {actualValue && !props.disabled && !props.readOnly && !props.required && props.clearable !== false && (
                     <button type="button" className="ju-air-picker-clear" aria-label={props.locale.startsWith("zh") ? "清空" + (props.label ?? "日期时间") : `Clear ${props.label ?? "date and time"}`}
@@ -620,7 +616,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
                             baseline.current = null;
                             if (props.mode === "time") seedTimeRef.current?.();
                             latestProps.current.onBlur?.(null);
-                        }}><X size={14} aria-hidden="true" /></button>
+                        }}><X className="ju-icon-sm" aria-hidden="true" /></button>
                 )}
             </span>
             {!currentError && props.required && !actualValue && <span className="ju-air-picker-required sr-only">{localeText(props.locale).required}</span>}

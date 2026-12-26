@@ -10,7 +10,7 @@ export function JuAccordion({ heading, open, onOpenChange, children, action }: {
         <div className="ju-accordion-heading">
             <button type="button" aria-expanded={open} aria-controls={id} className="ju-accordion-trigger"
                 onClick={() => onOpenChange(!open)}>
-                {heading}<ChevronDown aria-hidden size={16} />
+                {heading}<ChevronDown aria-hidden className="ju-icon" />
             </button>
             {action}
         </div>

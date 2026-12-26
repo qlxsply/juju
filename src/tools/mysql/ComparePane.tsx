@@ -140,7 +140,7 @@ export function ComparePane(context: Sources & { work: MysqlWork }) {
                     onClick={() => { setMenu(undefined); a.replace(b.source); b.replace(a.source); }}><JuActionIcon name="swap" /></JuIconButton>
                 {breadcrumb(b, a)}
                 <button type="button" className={compareStyles.sourceToggle} ref={toggle} aria-label="设置对比来源"
-                    aria-expanded={open} onClick={() => open ? collapse() : setOpen(true)}><ChevronDown size={16} /></button>
+                    aria-expanded={open} onClick={() => open ? collapse() : setOpen(true)}><ChevronDown className="ju-icon" /></button>
             </div>
             <div className={compareStyles.sources} hidden={!open}>
                 <ObjectsPicker model={a} other={b} busy={work.busy} />
@@ -157,9 +157,9 @@ export function ComparePane(context: Sources & { work: MysqlWork }) {
                     : work.error && <MysqlNotice level="error" text={work.error} />}
                 <JuButton variant="outline" onClick={cancelSelection}>取消</JuButton>
                 <JuButton disabled={invalid || !!issues.size || !selected.size || work.busy || pending} onClick={generate}>确认</JuButton>
-            </> : work.busy ? <><JuButton variant="outline" onClick={work.cancel}><Square size={13} />取消任务</JuButton>
+            </> : work.busy ? <><JuButton variant="outline" onClick={work.cancel}><Square className="ju-icon-sm" />取消任务</JuButton>
                 <span role="status">{work.status}</span></> : <>
-                {!output && <JuButton disabled={!ready || pending} onClick={run}><Play size={14} />开始对比</JuButton>}
+                {!output && <JuButton disabled={!ready || pending} onClick={run}><Play className="ju-icon-sm" />开始对比</JuButton>}
                 {work.error && <MysqlNotice text={work.error} level="error" />}
                 {!output ? <span data-warning={ready && !second && first > 0}>{hint}</span> : <>
                     {Object.entries(statuses).map(([value, label]) =>

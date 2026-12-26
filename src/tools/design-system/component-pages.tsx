@@ -396,6 +396,7 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                     name: "JuDialog", source: "src/components/ju/JuDialog.tsx",
                     capabilities: [
                         "统一呈现弹窗标题、说明、内容、页脚和遮罩，并管理焦点。",
+                        "内部选项、菜单和日期面板挂在当前对话框内。子对话框覆盖父层，窗口通知始终显示在上方。",
                         "与窗口边缘至少保留 16px，内容超高时通过 JuScrollArea 滚动，标题和页脚保持可见。",
                         "可由触发控件打开，也可通过 open 和 onOpenChange 控制显示状态。",
                     ],

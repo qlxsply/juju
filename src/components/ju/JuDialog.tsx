@@ -1,5 +1,6 @@
 import "./JuDialog.css";
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { LayerContainer } from "../ui/layer-container";
 import { JuScrollArea } from "./JuScrollArea";
 import {
     DialogClose,
@@ -24,6 +25,27 @@ interface JuDialogProps {
     className?: string;
 }
 
+function DialogLayer({ children, trigger, className, description }: Pick<JuDialogProps, "children" | "trigger" | "className" | "description">) {
+    const opener = useRef<HTMLElement | null>(null);
+    const [container, setContainer] = useState<HTMLDivElement | null>(null);
+    return (
+        <div className="ju-dialog-layer">
+            <DialogOverlay className="ju-dialog-overlay" />
+            <DialogContent data-juju-layer="dialog" className={`ju-dialog-content${className ? ` ${className}` : ""}`}
+                onOpenAutoFocus={() => {
+                    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                }}
+                onCloseAutoFocus={() => {
+                    if (!trigger && opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+                }}
+                {...(!description ? { "aria-describedby": undefined } : {})}>
+                <LayerContainer.Provider value={container}>{children}</LayerContainer.Provider>
+                <div className="ju-dialog-portals" ref={setContainer} />
+            </DialogContent>
+        </div>
+    );
+}
+
 export function JuDialog({
     title,
     titleAccessory,
@@ -35,20 +57,11 @@ export function JuDialog({
     onOpenChange,
     className,
 }: JuDialogProps) {
-    const opener = useRef<HTMLElement | null>(null);
     return (
         <DialogRoot open={open} onOpenChange={onOpenChange}>
             {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
             <DialogPortal>
-                <DialogOverlay className="ju-dialog-overlay" />
-                <DialogContent data-juju-layer="dialog" className={`ju-dialog-content${className ? ` ${className}` : ""}`}
-                    onOpenAutoFocus={() => {
-                        opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                    }}
-                    onCloseAutoFocus={() => {
-                        if (!trigger && opener.current?.isConnected) opener.current.focus({ preventScroll: true });
-                    }}
-                    {...(!description ? { "aria-describedby": undefined } : {})}>
+                <DialogLayer trigger={trigger} description={description} className={className}>
                     <div className="ju-dialog-heading">
                         <div className="ju-dialog-title-row">
                             <DialogTitle className="ju-dialog-title">
@@ -64,7 +77,7 @@ export function JuDialog({
                         </JuScrollArea>
                     )}
                     {footer && <div className="ju-dialog-footer">{footer}</div>}
-                </DialogContent>
+                </DialogLayer>
             </DialogPortal>
         </DialogRoot>
     );

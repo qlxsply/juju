@@ -16,7 +16,7 @@ export interface DesignToken {
     sample: string;
 }
 
-export type ColorExample = "button" | "primary-text" | "danger-text" | "background" | "text" | "border" | "focus" | "overlay";
+export type ColorExample = "button" | "primary-text" | "danger-text" | "close-text" | "background" | "text" | "border" | "focus" | "overlay";
 
 export const colorTokenDetails: Record<string, { usage: string; example: ColorExample; label: string }> = {
     "--primary": { usage: "主要操作按钮、选中状态", example: "button", label: "主要操作" },
@@ -40,9 +40,56 @@ export const colorTokenDetails: Record<string, { usage: string; example: ColorEx
     "--disabled-background": { usage: "禁用控件的背景", example: "background", label: "禁用控件" },
     "--disabled-foreground": { usage: "禁用控件的文字和图标", example: "text", label: "不可用的操作" },
     "--overlay": { usage: "对话框打开时的半透明遮罩", example: "overlay", label: "对话框遮罩" },
+    "--window-close-hover": { usage: "窗口关闭按钮的悬停背景", example: "button", label: "关闭" },
+    "--window-close-active": { usage: "窗口关闭按钮的按下背景", example: "button", label: "按下" },
+    "--window-close-foreground": { usage: "悬停和按下时的关闭图标", example: "close-text", label: "关闭" },
+    "--action-hover": { usage: "列表行、树节点等内嵌操作的悬停背景", example: "background", label: "行操作" },
 };
 
+const localLayers = [
+    { variable: "--z-base", label: "基础内容", usage: "组件内部的普通内容与滚动视口" },
+    { variable: "--z-raised", label: "局部突出", usage: "聚焦按钮、滑块和字段提示入口" },
+    { variable: "--z-sticky-column", label: "固定列", usage: "横向滚动时固定在列表边缘的单元格" },
+    { variable: "--z-sticky-header", label: "固定表头", usage: "纵向滚动时保持在固定列上方的表头" },
+    { variable: "--z-sticky-corner", label: "表头交叉区", usage: "固定列与固定表头的交叉单元格" },
+    { variable: "--z-scrollbar", label: "滚动条", usage: "覆盖滚动视口，在组件内独立堆叠" },
+];
+
+const windowLayers = [
+    { variable: "--z-window-edge", label: "窗口边缘", usage: "窗口边缘的拖动缩放区域" },
+    { variable: "--z-dropdown", label: "下拉列表", usage: "选择控件展开的选项列表" },
+    { variable: "--z-popover", label: "浮层", usage: "日期面板、字段消息和溢出文本" },
+    { variable: "--z-menu", label: "操作菜单", usage: "右键菜单和更多操作菜单" },
+    { variable: "--z-tooltip", label: "工具提示", usage: "悬停或键盘聚焦时显示的说明" },
+    { variable: "--z-overlay", label: "模态遮罩", usage: "覆盖上一层，阻止与背景交互" },
+    { variable: "--z-dialog", label: "对话框", usage: "每个对话框独立承载自己的遮罩、内容和浮层" },
+    { variable: "--z-toast", label: "通知", usage: "窗口级状态通知，显示在所有对话框上方" },
+];
+
+export const layerGroups = [
+    { name: "组件内部", layers: localLayers },
+    { name: "窗口与浮层", layers: windowLayers },
+];
+const layerTokens = layerGroups.flatMap(group => group.layers);
+
 export const layoutTokenDetails: Record<string, { usage: string; example: string; label: string }> = {
+    "--border-default": { usage: "控件和面板的完整边框", example: "border", label: "标准边框" },
+    "--border-thin": { usage: "分隔内容的细线", example: "border", label: "分隔线" },
+    "--border-style": { usage: "通用边框的默认样式", example: "border-style", label: "默认样式" },
+    "--focus-outline-offset": { usage: "按焦点线宽度向内偏移", example: "outline-offset", label: "焦点线偏移" },
+    "--control-height-compact": { usage: "列表工具栏、菜单项和次级导航", example: "control", label: "紧凑工具栏" },
+    "--control-padding-inline": { usage: "菜单项和紧凑控件的水平内边距，预留标准描边", example: "padding", label: "控件内边距" },
+    "--message-icon-size": { usage: "字段消息与校验提示图标", example: "icon", label: "消息图标" },
+    "--font-size-emphasis": { usage: "列表正文和窗口标题", example: "font-size", label: "强调正文 Aa 123" },
+    "--font-size-dialog-title": { usage: "对话框标题", example: "font-size", label: "对话框标题 Aa 123" },
+    "--font-weight-medium": { usage: "表单标签与按钮文字", example: "font-weight", label: "中等字重 Aa 123" },
+    "--font-weight-bold": { usage: "需要突出显示的符号", example: "font-weight", label: "粗体 Aa 123" },
+    "--space-0-5": { usage: "控件内部的细小间隔", example: "spacing", label: "2px 间距示例" },
+    "--space-1-5": { usage: "字段标题与输入区之间的间距", example: "spacing", label: "6px 间距示例" },
+    "--space-2-5": { usage: "紧凑操作区内边距", example: "spacing", label: "10px 间距示例" },
+    "--space-3-5": { usage: "表格单元格的水平内边距", example: "spacing", label: "14px 间距示例" },
+    "--space-7": { usage: "次级导航缩进", example: "spacing", label: "28px 间距示例" },
+    "--space-10": { usage: "大面板留白", example: "spacing", label: "40px 间距示例" },
     "--radius-none": { usage: "需要直角的形状或区域", example: "radius", label: "直角表面" },
     "--radius-sm": { usage: "小型元素与控件基础圆角", example: "radius", label: "小圆角" },
     "--radius-control": { usage: "按钮、输入框等常规控件", example: "radius", label: "控件圆角" },
@@ -95,10 +142,7 @@ export const layoutTokenDetails: Record<string, { usage: string; example: string
     "--duration-fast": { usage: "较快的状态切换，如按钮反馈", example: "motion", label: "快速过渡" },
     "--duration-normal": { usage: "常规界面状态变化，如弹出层过渡", example: "motion", label: "标准过渡" },
     "--ease-standard": { usage: "界面状态变化的标准缓动曲线", example: "motion", label: "标准缓动" },
-    "--z-dropdown": { usage: "下拉菜单的堆叠层级", example: "layer", label: "下拉菜单" },
-    "--z-popover": { usage: "浮层的堆叠层级，高于下拉菜单", example: "layer", label: "浮层" },
-    "--z-dialog": { usage: "对话框的堆叠层级，高于浮层", example: "layer", label: "对话框" },
-    "--z-toast": { usage: "通知的堆叠层级，高于对话框", example: "layer", label: "通知" },
+    ...Object.fromEntries(layerTokens.map(({ variable, label, usage }) => [variable, { label, usage, example: "layer" }])),
 };
 
 export const designTokens: DesignToken[] = [
@@ -123,6 +167,10 @@ export const designTokens: DesignToken[] = [
     { category: "颜色", name: "禁用背景", variable: "--disabled-background", sample: "color" },
     { category: "颜色", name: "禁用文字", variable: "--disabled-foreground", sample: "color" },
     { category: "颜色", name: "遮罩", variable: "--overlay", sample: "color" },
+    { category: "颜色", name: "窗口关闭悬停", variable: "--window-close-hover", sample: "color" },
+    { category: "颜色", name: "窗口关闭按下", variable: "--window-close-active", sample: "color" },
+    { category: "颜色", name: "窗口关闭前景", variable: "--window-close-foreground", sample: "color" },
+    { category: "颜色", name: "行操作悬停", variable: "--action-hover", sample: "color" },
 
     { category: "圆角", name: "无圆角", variable: "--radius-none", sample: "shape" },
     { category: "圆角", name: "小圆角", variable: "--radius-sm", sample: "shape" },
@@ -137,8 +185,13 @@ export const designTokens: DesignToken[] = [
     { category: "边框", name: "实线", variable: "--border-style-solid", sample: "border-style" },
     { category: "边框", name: "虚线", variable: "--border-style-dashed", sample: "border-style" },
     { category: "边框", name: "焦点线", variable: "--focus-outline", sample: "outline" },
+    { category: "边框", name: "焦点线偏移", variable: "--focus-outline-offset", sample: "outline-offset" },
+    { category: "边框", name: "默认样式", variable: "--border-style", sample: "border-style" },
+    { category: "边框", name: "标准边框", variable: "--border-default", sample: "border" },
+    { category: "边框", name: "分隔线", variable: "--border-thin", sample: "border" },
 
     { category: "尺寸", name: "紧凑控件", variable: "--control-height-sm", sample: "size" },
+    { category: "尺寸", name: "工具栏控件", variable: "--control-height-compact", sample: "size" },
     { category: "尺寸", name: "标准控件", variable: "--control-height", sample: "size" },
     { category: "尺寸", name: "大型控件", variable: "--control-height-lg", sample: "size" },
     { category: "尺寸", name: "紧凑按钮", variable: "--button-height-sm", sample: "size" },
@@ -148,26 +201,38 @@ export const designTokens: DesignToken[] = [
     { category: "尺寸", name: "紧凑图标按钮", variable: "--icon-button-size-sm", sample: "size" },
     { category: "尺寸", name: "小图标", variable: "--icon-size-sm", sample: "size" },
     { category: "尺寸", name: "标准图标", variable: "--icon-size", sample: "size" },
+    { category: "尺寸", name: "消息图标", variable: "--message-icon-size", sample: "size" },
     { category: "尺寸", name: "按钮内边距", variable: "--button-padding-inline", sample: "space" },
+    { category: "尺寸", name: "控件内边距", variable: "--control-padding-inline", sample: "space" },
     { category: "尺寸", name: "按钮图文间距", variable: "--button-icon-gap", sample: "space" },
 
+    { category: "间距", name: "间距 0.5", variable: "--space-0-5", sample: "space" },
     { category: "间距", name: "间距 1", variable: "--space-1", sample: "space" },
+    { category: "间距", name: "间距 1.5", variable: "--space-1-5", sample: "space" },
     { category: "间距", name: "间距 2", variable: "--space-2", sample: "space" },
+    { category: "间距", name: "间距 2.5", variable: "--space-2-5", sample: "space" },
     { category: "间距", name: "间距 3", variable: "--space-3", sample: "space" },
+    { category: "间距", name: "间距 3.5", variable: "--space-3-5", sample: "space" },
     { category: "间距", name: "间距 4", variable: "--space-4", sample: "space" },
     { category: "间距", name: "间距 5", variable: "--space-5", sample: "space" },
     { category: "间距", name: "间距 6", variable: "--space-6", sample: "space" },
+    { category: "间距", name: "间距 7", variable: "--space-7", sample: "space" },
     { category: "间距", name: "间距 8", variable: "--space-8", sample: "space" },
+    { category: "间距", name: "间距 10", variable: "--space-10", sample: "space" },
 
     { category: "字体", name: "辅助文字", variable: "--font-size-xs", sample: "type" },
     { category: "字体", name: "小号正文", variable: "--font-size-sm", sample: "type" },
     { category: "字体", name: "正文", variable: "--font-size-md", sample: "type" },
+    { category: "字体", name: "强调正文", variable: "--font-size-emphasis", sample: "type" },
     { category: "字体", name: "大号正文", variable: "--font-size-lg", sample: "type" },
+    { category: "字体", name: "对话框标题", variable: "--font-size-dialog-title", sample: "type" },
     { category: "字体", name: "小标题", variable: "--font-size-xl", sample: "type" },
     { category: "字体", name: "页面标题", variable: "--font-size-2xl", sample: "type" },
     { category: "字体", name: "字体族", variable: "--font-family", sample: "family" },
     { category: "字体", name: "常规字重", variable: "--font-weight-normal", sample: "weight" },
+    { category: "字体", name: "中等字重", variable: "--font-weight-medium", sample: "weight" },
     { category: "字体", name: "强调字重", variable: "--font-weight-semibold", sample: "weight" },
+    { category: "字体", name: "粗体", variable: "--font-weight-bold", sample: "weight" },
     { category: "字体", name: "紧凑行高", variable: "--line-height-tight", sample: "line-height" },
     { category: "字体", name: "标准行高", variable: "--line-height-normal", sample: "line-height" },
     { category: "字体", name: "宽松行高", variable: "--line-height-relaxed", sample: "line-height" },
@@ -183,10 +248,7 @@ export const designTokens: DesignToken[] = [
     { category: "动效", name: "标准过渡", variable: "--duration-normal", sample: "motion-duration" },
     { category: "动效", name: "标准缓动", variable: "--ease-standard", sample: "motion-ease" },
 
-    { category: "层级", name: "下拉菜单", variable: "--z-dropdown", sample: "layer" },
-    { category: "层级", name: "浮层", variable: "--z-popover", sample: "layer" },
-    { category: "层级", name: "对话框", variable: "--z-dialog", sample: "layer" },
-    { category: "层级", name: "通知", variable: "--z-toast", sample: "layer" },
+    ...layerTokens.map(({ variable, label }): DesignToken => ({ category: "层级", name: label, variable, sample: "layer" })),
 ];
 
 export const tokenCategories: TokenCategory[] = [

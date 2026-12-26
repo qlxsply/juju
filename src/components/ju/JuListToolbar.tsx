@@ -3,6 +3,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ChevronDown } from "lucide-react";
 import { JuButton } from "./JuButton";
 import "./JuList.css";
+import { LayerPortal } from "../ui/layer-portal";
 
 export interface JuListToolbarAction {
     key: string;
@@ -52,7 +53,7 @@ function ToolbarActions({ actions }: { actions: readonly JuListToolbarAction[] }
     }, [actions]);
 
     const overflow = actions.slice(visibleCount);
-    const moreLabel = <>更多 <ChevronDown size={14} aria-hidden="true" /></>;
+    const moreLabel = <>更多 <ChevronDown className="ju-icon-sm" aria-hidden="true" /></>;
 
     return <div className="ju-list-action-area" ref={areaRef}>
         <div className="ju-list-buttons">
@@ -63,13 +64,13 @@ function ToolbarActions({ actions }: { actions: readonly JuListToolbarAction[] }
                 <DropdownMenu.Trigger asChild>
                     <JuButton variant="outline" aria-label="更多操作">{moreLabel}</JuButton>
                 </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
+                <LayerPortal portal={DropdownMenu.Portal}>
                     <DropdownMenu.Content data-juju-layer="popup" className="ju-list-menu ju-list-toolbar-menu" align="start" sideOffset={4}>
                         {overflow.map(action => <DropdownMenu.Item className="ju-list-menu-item" key={action.key}
                             data-tone={action.variant === "destructive" ? "danger" : undefined} disabled={action.disabled}
                             onSelect={action.onClick}>{action.icon}{action.label}</DropdownMenu.Item>)}
                     </DropdownMenu.Content>
-                </DropdownMenu.Portal>
+                </LayerPortal>
             </DropdownMenu.Root>}
         </div>
         <div className="ju-list-action-measure" inert aria-hidden="true">

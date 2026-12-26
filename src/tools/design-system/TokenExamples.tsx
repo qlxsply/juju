@@ -2,11 +2,15 @@ import { clsx } from "clsx";
 import tokens from "./tokens.module.css";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Plus } from "lucide-react";
-import { colorTokenDetails, designTokens, layoutTokenDetails, type TokenCategory } from "../../design-system/tokens";
+import { colorTokenDetails, designTokens, layerGroups, layoutTokenDetails, type TokenCategory } from "../../design-system/tokens";
 
 export function TokenExamples({ category }: { category: TokenCategory }) {
     return (
         <div className={tokens.colorTokenGrid}>
+            {category === "层级" && <div className={tokens.colorTokenContent}>
+                <p>局部层级在组件内比较，窗口浮层在所属页面或对话框中比较。每个对话框独立管理内部浮层，后打开的对话框连同遮罩一起覆盖上一层。</p>
+                <p>交互示例：<a href="#list">固定表头与操作列</a> · <a href="#dialog">嵌套浮层与焦点恢复</a></p>
+            </div>}
             {designTokens.filter((token) => token.category === category).map((token) => (
                 category === "颜色"
                     ? <ColorToken key={token.variable} {...token} />
@@ -44,6 +48,10 @@ function ColorToken({ name, variable }: { name: string; variable: string }) {
             document.documentElement.appendChild(probe);
             const resolvedColor = getComputedStyle(probe).color;
             probe.remove();
+            if (!resolvedColor.startsWith("rgb")) {
+                setColor(resolvedColor);
+                return;
+            }
             const components = resolvedColor.match(/[\d.]+/g)?.map(Number);
             if (!components || components.length < 3) return;
             const toHex = (value: number) => Math.round(value).toString(16).padStart(2, "0").toUpperCase();
@@ -64,7 +72,8 @@ function ColorToken({ name, variable }: { name: string; variable: string }) {
     return (
         <article className={tokens.colorToken} data-token={variable} style={{
             "--design-token": `var(${variable})`,
-            "--example-foreground": variable === "--destructive" ? "var(--destructive-foreground)" : "var(--primary-foreground)",
+            "--example-foreground": variable.startsWith("--window-close-") ? "var(--window-close-foreground)"
+                : variable === "--destructive" ? "var(--destructive-foreground)" : "var(--primary-foreground)",
         } as CSSProperties}>
             <span className={tokens.colorTokenSwatch} aria-hidden="true" />
             <div className={tokens.colorTokenContent}>
@@ -135,16 +144,14 @@ function MotionTokenExample({ variable, label }: { variable: string; label: stri
     );
 }
 
-const layerExamples = [
-    { variable: "--z-toast", label: "通知" },
-    { variable: "--z-dialog", label: "对话框" },
-    { variable: "--z-popover", label: "浮层" },
-    { variable: "--z-dropdown", label: "菜单" },
-];
-
 function LayerTokenExample({ variable, label }: { variable: string; label: string }) {
+    const group = layerGroups.find(group => group.layers.some(layer => layer.variable === variable));
+    if (!group) return null;
+    const index = group.layers.findIndex(layer => layer.variable === variable);
+    const start = Math.max(0, Math.min(index - 1, group.layers.length - 4));
+    const layerExamples = group.layers.slice(start, start + 4).reverse();
     return (
-        <div className={tokens.layerTokenExample} role="img" aria-label={`${label}使用示例：菜单、浮层、对话框和通知由低到高重叠`}>
+        <div className={tokens.layerTokenExample} role="img" aria-label={`${group.name}，${label}附近的层级，从高到低：${layerExamples.map(layer => layer.label).join("、")}`}>
             {layerExamples.map((layer, index) => (
                 <span
                     key={layer.variable}

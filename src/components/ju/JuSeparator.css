@@ -1,5 +1,5 @@
 .ju-separator {
     height: 1px;
-    margin: 16px 0;
+    margin: var(--space-4) 0;
     background: var(--border);
 }

@@ -1,9 +1,10 @@
 .ju-field {
+    isolation: isolate;
     display: flex;
     position: relative;
     min-width: 0;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-1-5);
 }
 .ju-field-heading {
     display: flex;
@@ -26,7 +27,7 @@
 .ju-field-readonly-label {
     align-self: center;
     flex: none;
-    padding: 2px var(--space-1);
+    padding: var(--space-0-5) var(--space-1);
     border-radius: var(--radius-sm);
     background: var(--surface-hover);
     color: var(--muted-foreground);
@@ -43,7 +44,7 @@
     color: var(--destructive);
 }
 
-.ju-field-label .ju-field-message { margin-left: 8px; font-weight: 400; }
+.ju-field-label .ju-field-message { margin-left: var(--space-2); font-weight: var(--font-weight-normal); }
 .ju-field-label .ju-field-message.is-info { visibility: hidden; }
 .ju-field:focus-within .ju-field-label .ju-field-message.is-info { visibility: visible; }
 .ju-field-message.is-warning { color: var(--warning); }

@@ -1,4 +1,5 @@
 :where(.ju-scroll-area) {
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     position: relative;
@@ -7,6 +8,8 @@
     overflow: hidden;
 }
 .ju-scroll-viewport {
+    position: relative;
+    z-index: var(--z-base);
     flex: 1 1 auto;
     min-height: 0;
     min-width: 0;
@@ -18,13 +21,15 @@
 .ju-scroll-content { display: flow-root; min-width: 100%; }
 .ju-scroll-track {
     position: absolute;
-    z-index: 6;
+    z-index: var(--z-scrollbar);
     visibility: hidden;
     opacity: 0;
     pointer-events: none;
     touch-action: none;
     user-select: none;
-    transition: opacity 150ms ease 600ms, visibility 0s 750ms;
+    --scrollbar-hide-delay: 600ms;
+    transition: opacity var(--duration-normal) var(--ease-standard) var(--scrollbar-hide-delay),
+        visibility 0s calc(var(--scrollbar-hide-delay) + var(--duration-normal));
 }
 .ju-scroll-track-x { left: 2px; right: 2px; bottom: 2px; height: 10px; }
 .ju-scroll-track-y { top: 2px; bottom: 2px; right: 2px; width: 10px; }
@@ -35,13 +40,13 @@
     visibility: visible;
     opacity: 1;
     pointer-events: auto;
-    transition: opacity 150ms ease;
+    transition: opacity var(--duration-normal) var(--ease-standard);
 }
 .ju-scroll-area[data-overflow-x="false"] > .ju-scroll-track-x,
 .ju-scroll-area[data-overflow-y="false"] > .ju-scroll-track-y { transition: none; }
 .ju-scroll-thumb {
     position: absolute;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: color-mix(in srgb, var(--foreground) 27%, transparent);
 }
 .ju-scroll-track-x .ju-scroll-thumb { left: var(--ju-thumb-offset); top: 2px; width: var(--ju-thumb-size); height: 6px; }

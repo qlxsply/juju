@@ -9,6 +9,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { dateToCarrier, carrierToWallFields, fieldsToValue, normalizeValue, validateTimeContext } from "./temporal-adapter";
 import { resolvePickerFormat } from "./picker-format";
 import { createPopupPositionController } from "./popup-animation";
+import { useLayerContainer } from "../ui/layer-container";
 import type { PickerCommonProps } from "./types";
 import { JuMessageIcon } from "../ju/JuMessageIcon";
 import { validationMessages } from "../ju/validation";
@@ -44,6 +45,7 @@ function validateDateRange(value: DateRange, props: DateRangePickerProps): strin
 }
 
 export function DateRangePicker(props: DateRangePickerProps) {
+    const container = useLayerContainer();
     const inputRef = useRef<HTMLInputElement>(null);
     const pickerRef = useRef<AirDatepicker<HTMLInputElement> | null>(null);
     const latest = useRef(props);
@@ -96,7 +98,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
 
     useEffect(() => {
         const input = inputRef.current;
-        if (!input) return;
+        if (!input || !container) return;
         const initialProps = latest.current;
         const initialRange = latestValue.current;
         const initialError = validateDateRange(initialRange, initialProps);
@@ -105,7 +107,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
         let dismiss: (() => void) | undefined;
         const picker = new AirDatepicker(input, {
             classes: `juju-air-date-picker juju-air-picker-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`,
-            container: document.body,
+            container,
             locale: formats.air,
             showEvent: "juju-picker-open",
             dateFormat: format,
@@ -211,7 +213,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
             picker.destroy();
             pickerRef.current = null;
         };
-    }, [id, formats.air, format, props.timeZone, props.now, props.min, props.max, props.placement,
+    }, [container, id, formats.air, format, props.timeZone, props.now, props.min, props.max, props.placement,
         props.presetPanelLabel, presetContainer, disabledDatesKey, syncRangeSilently]);
 
     useEffect(() => {
@@ -246,10 +248,10 @@ export function DateRangePicker(props: DateRangePickerProps) {
                 </svg>
                 <span>{displayDates[1]}</span>
             </span>}
-            <span aria-hidden="true" className="ju-air-picker-icon"><CalendarDays size={16} /></span>
+            <span aria-hidden="true" className="ju-air-picker-icon"><CalendarDays className="ju-icon" /></span>
             {value.start && value.endExclusive && !props.disabled && !props.readOnly && !props.required && props.clearable !== false && <button type="button" className="ju-air-picker-clear" aria-label={props.locale.toLowerCase().startsWith("zh") ? `清空${props.label ?? "日期范围"}` : `Clear ${props.label ?? "date range"}`}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => { pending.current = null; setDraftDate(null); pickerRef.current?.clear({ silent: true }); if (inputRef.current) inputRef.current.value = ""; setDisplayDates([]); commit({ start: null, endExclusive: null }); }}><X size={14} aria-hidden="true" /></button>}
+                onClick={() => { pending.current = null; setDraftDate(null); pickerRef.current?.clear({ silent: true }); if (inputRef.current) inputRef.current.value = ""; setDisplayDates([]); commit({ start: null, endExclusive: null }); }}><X className="ju-icon-sm" aria-hidden="true" /></button>}
         </span>
         <span className="sr-only" aria-live="polite">{draftDate ? (props.locale.toLowerCase().startsWith("zh") ? "已选择开始日期，请选择结束日期。" : "Start date selected. Choose an end date.") : ""}</span>
         {props.presetPanelLabel && createPortal(<div role="group" aria-label={props.presetPanelLabel}>

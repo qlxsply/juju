@@ -127,7 +127,7 @@ export function JuSelect({
                     aria-activedescendant={open && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
                     aria-haspopup="listbox" disabled={disabled} className="ju-select-trigger" id={id} onKeyDown={onKeyDown}>
                     <span className={selected ? undefined : "ju-select-placeholder"}>{selected?.label ?? placeholder}</span>
-                    <ChevronDown className="ju-select-chevron" size={15} aria-hidden="true" />
+                    <ChevronDown className="ju-select-chevron ju-icon" aria-hidden="true" />
                 </button>
             </PopoverTrigger>
             <PopoverPortal>

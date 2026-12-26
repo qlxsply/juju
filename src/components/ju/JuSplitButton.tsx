@@ -23,7 +23,7 @@ export function JuSplitButton({ label, icon, primary, alternatives, disabled, si
         </JuTooltip>
         <JuContextMenu trigger="click" disabled={disabled} actions={[primary, ...alternatives]}>
             <JuButton variant="outline" size={size} aria-label={`更多${label}操作`} disabled={disabled}>
-                <ChevronDown size={14} aria-hidden />
+                <ChevronDown className="ju-icon-sm" aria-hidden />
             </JuButton>
         </JuContextMenu>
     </span>;

@@ -1,10 +1,9 @@
 .ju-air-picker-field { min-width: 0; }
 .ju-air-picker-control { position: relative; display: block; min-width: 0; }
-.ju-air-picker-input { padding-right: 40px; }
+.ju-air-picker-input { padding-right: var(--space-10); }
 .ju-air-picker-input.ju-date-range-input-with-display { color: transparent; }
-/* Keep the native selection from painting a second range behind the formatted dates. */
 .ju-air-picker-input.ju-date-range-input-with-display::selection { color: transparent; background-color: transparent; }
-.ju-date-range-display { position: absolute; inset: 0 40px 0 var(--space-2); display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap; color: var(--foreground); pointer-events: none; }
+.ju-date-range-display { position: absolute; inset: 0 40px 0 var(--space-2); display: flex; align-items: center; gap: var(--space-1); overflow: hidden; white-space: nowrap; color: var(--foreground); pointer-events: none; }
 .ju-date-range-display.is-disabled { color: var(--disabled-foreground); }
 .ju-date-range-display svg { flex: none; color: var(--muted-foreground); }
 .ju-date-range-display.is-disabled svg { color: var(--disabled-foreground); }
@@ -64,10 +63,10 @@
     --adp-border-color-inner: var(--border);
     --adp-border-radius: var(--radius-lg);
     --adp-border-color-inline: var(--border);
-    --adp-nav-height: 32px;
+    --adp-nav-height: var(--control-height-compact);
     --adp-nav-arrow-color: var(--muted-foreground);
     --adp-nav-color-secondary: var(--muted-foreground);
-    --adp-nav-action-size: 32px;
+    --adp-nav-action-size: var(--control-height-compact);
     --adp-day-name-color: var(--warning);
     --adp-day-name-color-hover: var(--primary);
     --adp-day-cell-width: 1fr;
@@ -83,7 +82,7 @@
     --adp-cell-background-color-in-range: var(--primary-soft);
     --adp-cell-background-color-in-range-hover: var(--selection);
     --adp-cell-border-color-in-range: var(--primary);
-    --adp-btn-height: 32px;
+    --adp-btn-height: var(--control-height-compact);
     --adp-btn-color: var(--primary);
     --adp-btn-color-hover: var(--primary);
     --adp-btn-border-radius: var(--radius-control);
@@ -98,8 +97,8 @@
     --adp-overlay-background-color: var(--overlay);
     --adp-overlay-transition-duration: var(--duration-normal);
     --adp-overlay-transition-ease: var(--ease-standard);
-    --adp-overlay-z-index: var(--z-dialog);
-    border: var(--border-width) var(--border-style) var(--border);
+    --adp-overlay-z-index: var(--z-overlay);
+    border: var(--border-default);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-popover);
     color: var(--foreground);
@@ -109,8 +108,9 @@
     will-change: transform, opacity;
 }
 .air-datepicker.juju-air-date-picker.-custom-position- { transition: none; }
+.air-datepicker.juju-air-date-picker:not(.-juju-visible-) { pointer-events: none; }
 .air-datepicker.juju-air-date-picker .air-datepicker-nav { border-bottom-color: var(--border); }
-.air-datepicker.juju-air-date-picker .air-datepicker-nav--action { width: 32px; min-width: 32px; height: 32px; }
+.air-datepicker.juju-air-date-picker .air-datepicker-nav--action { width: var(--control-height-compact); min-width: var(--control-height-compact); height: var(--control-height-compact); }
 .air-datepicker.juju-air-date-picker .air-datepicker-nav--action:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-outline-offset); }
 .air-datepicker.juju-air-date-picker .air-datepicker-nav--title { color: var(--foreground); font-weight: var(--font-weight-semibold); }
 .air-datepicker.juju-air-date-picker .air-datepicker-nav--title i { color: var(--primary); }
@@ -122,7 +122,7 @@
 .air-datepicker.juju-air-date-picker.-juju-browsing-period- .air-datepicker--time { display: none; }
 .air-datepicker.juju-air-date-picker.-only-timepicker- .air-datepicker--time { border-top: 0; }
 .air-datepicker.juju-air-date-picker.-only-timepicker- .air-datepicker-time--current[data-juju-time-toggle][aria-disabled="false"] { cursor: pointer; }
-.air-datepicker.juju-air-date-picker.-only-timepicker- .air-datepicker-time--current[data-juju-time-toggle]:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-outline-offset); border-radius: 3px; }
+.air-datepicker.juju-air-date-picker.-only-timepicker- .air-datepicker-time--current[data-juju-time-toggle]:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-outline-offset); border-radius: var(--radius-sm); }
 .air-datepicker.juju-air-date-picker.-only-timepicker-.-juju-time-empty- .air-datepicker-time--current { position: relative; }
 .air-datepicker.juju-air-date-picker.-only-timepicker-.-juju-time-empty- .air-datepicker-time--current > * { visibility: hidden; }
 .air-datepicker.juju-air-date-picker.-only-timepicker-.-juju-time-empty- .air-datepicker-time--current::after { content: "--:--"; position: absolute; left: 0; color: var(--muted-foreground); }
@@ -141,7 +141,7 @@
 .ju-date-range-presets {
     grid-area: presets;
     background: var(--surface);
-    border-right: var(--border-width) var(--border-style) var(--border);
+    border-right: var(--border-thin);
     border-radius: var(--radius-lg) 0 0 var(--radius-lg);
     padding: var(--space-2);
 }

@@ -2,10 +2,10 @@
     display: flex;
     line-height: var(--line-height-label);
     font-variant-numeric: tabular-nums;
-    min-height: 36px;
+    min-height: var(--control-height);
     align-items: center;
     justify-content: flex-end;
-    gap: 12px;
+    gap: var(--space-3);
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: var(--font-size-sm);
 }

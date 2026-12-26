@@ -8,10 +8,10 @@
     display: grid;
     place-items: center;
     width: 46px;
-    min-height: 32px;
+    min-height: var(--control-height-compact);
     padding: 0;
     border: 0;
-    border-radius: 0;
+    border-radius: var(--radius-none);
     background: transparent;
     color: inherit;
     cursor: default;
@@ -26,6 +26,6 @@
 }
 .ju-window-controls > button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 .ju-window-controls > button:active { background: color-mix(in srgb, currentColor 14%, transparent); }
-.ju-window-controls > .ju-window-close:hover { background: #c42b1c; color: white; }
-.ju-window-controls > .ju-window-close:active { background: #ae271a; color: white; }
-.ju-window-controls > button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.ju-window-controls > .ju-window-close:hover { background: var(--window-close-hover); color: var(--window-close-foreground); }
+.ju-window-controls > .ju-window-close:active { background: var(--window-close-active); color: var(--window-close-foreground); }
+.ju-window-controls > button:focus-visible { outline: var(--border-width-strong) var(--border-style) currentColor; outline-offset: -3px; }

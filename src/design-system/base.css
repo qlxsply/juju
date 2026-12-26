@@ -46,6 +46,21 @@ h1 {
     font-weight: var(--font-weight-semibold);
 }
 
+.ju-icon,
+.ju-icon-sm {
+    flex: none;
+}
+
+.ju-icon {
+    width: var(--icon-size);
+    height: var(--icon-size);
+}
+
+.ju-icon-sm {
+    width: var(--icon-size-sm);
+    height: var(--icon-size-sm);
+}
+
 .sr-only {
     position: absolute;
     width: 1px;

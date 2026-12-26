@@ -21,7 +21,7 @@
 .ju-accordion-trigger > svg:last-child { flex: none; margin-left: auto; color: var(--muted-foreground); }
 .ju-accordion-trigger[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
 @media (prefers-reduced-motion: no-preference) {
-    .ju-accordion-trigger > svg:last-child { transition: transform 160ms; }
-    .ju-accordion-heading + div:not([hidden]) { animation: ju-accordion-open 160ms ease-out; }
+    .ju-accordion-trigger > svg:last-child { transition: transform var(--duration-normal) var(--ease-standard); }
+    .ju-accordion-heading + div:not([hidden]) { animation: ju-accordion-open var(--duration-normal) var(--ease-standard); }
     @keyframes ju-accordion-open { from { opacity: 0; } }
 }

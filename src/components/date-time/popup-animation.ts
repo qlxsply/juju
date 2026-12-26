@@ -95,7 +95,6 @@ export function createPopupPositionController(placement: PickerPlacement): Popup
 
         if (closingPopup && closingPopup.owner !== owner) closingPopup.finish();
 
-        // Air Datepicker's done() would detach the node being reopened.
         if (pendingDone) {
             pendingDone = null;
             if (closingPopup?.owner === owner) closingPopup = null;
@@ -124,6 +123,7 @@ export function createPopupPositionController(placement: PickerPlacement): Popup
             };
             updateAvailableHeight();
             popper = createPopper($target, $datepicker, {
+                strategy: "fixed",
                 placement: `${lockedSide}-${placement.endsWith("end") ? "end" : "start"}` as Placement,
                 modifiers: [
                     { name: "offset", options: { offset: [0, 10] } },

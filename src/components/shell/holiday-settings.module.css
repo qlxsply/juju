@@ -1,6 +1,6 @@
 .page { position: relative; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .toolbar, .controls, .actions, .edit { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.toolbar { justify-content: space-between; gap: 10px; }
+.toolbar { justify-content: space-between; gap: var(--space-2-5); }
 .actions > :global(.ju-button):first-child { width: 64px; flex: none; }
 .buttonLabel { display: inline-block; color: inherit; text-align: center; text-shadow: none; }
 .page :global(.ju-button)[data-holiday-pending]:disabled { background: var(--surface); color: var(--foreground); }
@@ -10,7 +10,7 @@
 .alerts p { margin: 0; font-size: var(--font-size-sm); }
 .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); user-select: none; }
 .weekday { text-align: center; color: var(--muted-foreground); font-size: var(--font-size-sm); padding-block: var(--space-1); }
-.day { position: relative; display: grid; height: 44px; min-width: 0; place-items: center; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--foreground); font: inherit; cursor: pointer; }
+.day { position: relative; display: grid; height: 44px; min-width: 0; place-items: center; border: var(--border-width) var(--border-style) transparent; border-radius: var(--radius-control); background: transparent; color: var(--foreground); font: inherit; cursor: pointer; }
 .day.isWorkDay { background: var(--surface); }
 .day.isOffDay { background: var(--success-soft); }
 .grid.isEditing .day:not(:disabled):hover { border-color: var(--primary); }
@@ -24,14 +24,14 @@
 .day.today { color: var(--primary); font-weight: var(--font-weight-semibold); }
 .day.manual::after, .manualSample { content: ""; width: 4px; height: 4px; border-radius: var(--radius-pill); background: var(--primary); }
 .day.manual::after { position: absolute; bottom: 3px; }
-.day.selected { outline: var(--border-width-strong) solid var(--primary); outline-offset: var(--focus-outline-offset); font-weight: var(--font-weight-semibold); }
+.day.selected { outline: var(--border-width-strong) var(--border-style) var(--primary); outline-offset: var(--focus-outline-offset); font-weight: var(--font-weight-semibold); }
 .dayMark { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: var(--radius-sm); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); line-height: 1; }
 .day .dayMark { position: absolute; top: 2px; right: 2px; }
 .dayMark.off { color: var(--success); background: var(--success-soft); }
 .dayMark.work { color: var(--warning); background: var(--surface-hover); }
 .legend { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; color: var(--muted-foreground); font-size: var(--font-size-xs); }
 .legend > span { display: inline-flex; align-items: center; gap: var(--space-1); }
-.legendSwatch { width: 12px; height: 12px; border: var(--border-width) solid var(--border); border-radius: var(--radius-sm); }
+.legendSwatch { width: 12px; height: 12px; border: var(--border-default); border-radius: var(--radius-sm); }
 .legendSwatch.work { background: var(--surface); }
 .legendSwatch.off { background: var(--success-soft); }
 .todaySample { color: var(--primary); }
@@ -40,14 +40,14 @@
 .selection button, .restore { color: var(--primary); cursor: pointer; background: transparent; border: 0; }
 .tags { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2); margin: var(--space-2) 0; }
 .tagsEmpty { grid-column: 1 / -1; }
-.tags button { min-width: 0; overflow-wrap: anywhere; border: var(--border-width) solid var(--border); border-radius: var(--radius-control); padding: var(--space-1) var(--space-2); }
-.editSection { border-top: var(--border-width) solid var(--border); padding-top: var(--space-4); }
+.tags button { min-width: 0; overflow-wrap: anywhere; border: var(--border-default); border-radius: var(--radius-control); padding: var(--space-1) var(--space-2); }
+.editSection { border-top: var(--border-thin); padding-top: var(--space-4); }
 .editSection h3 { margin: 0 0 var(--space-2); font-size: var(--font-size-md); }
 .description { margin: 0 0 var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .edit :global(.ju-field) { flex: 1 1 140px; }
 .annualContent { height: 220px; }
 .annualTable { width: 100%; border-collapse: collapse; text-align: left; }
-.annualTable td, .annualTable th { padding: var(--space-2); border-bottom: var(--border-width) solid var(--border); overflow-wrap: anywhere; }
+.annualTable td, .annualTable th { padding: var(--space-2); border-bottom: var(--border-thin); overflow-wrap: anywhere; }
 .annualTable th { color: var(--muted-foreground); font-weight: var(--font-weight-medium); }
 .restore:disabled { opacity: .5; cursor: not-allowed; }
 .error { color: var(--destructive); }

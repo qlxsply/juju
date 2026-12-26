@@ -1,7 +1,7 @@
 .ju-spinner {
     width: 13px;
     height: 13px;
-    border: 2px solid currentColor;
+    border: var(--border-width-strong) var(--border-style) currentColor;
     border-right-color: transparent;
     border-radius: 50%;
     animation: ju-spin 700ms linear infinite;

@@ -1,6 +1,7 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { JuButton } from "./JuButton";
 import "./JuList.css";
+import { LayerPortal } from "../ui/layer-portal";
 
 interface JuListAction {
     key: string;
@@ -25,13 +26,13 @@ export function JuListRowActions({ actions, moreLabel = "更多操作" }: {
             <DropdownMenu.Trigger asChild>
                 <JuButton variant="ghost" size="compact" aria-label={moreLabel} disabled={more.every(action => action.disabled)}>更多</JuButton>
             </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
+            <LayerPortal portal={DropdownMenu.Portal}>
                 <DropdownMenu.Content data-juju-layer="popup" className="ju-list-menu" align="end" sideOffset={4}>
                     {more.map(action => <DropdownMenu.Item className="ju-list-menu-item" key={action.key}
                         data-tone={action.tone} disabled={action.disabled}
                         onSelect={action.onClick}>{action.label}</DropdownMenu.Item>)}
                 </DropdownMenu.Content>
-            </DropdownMenu.Portal>
+            </LayerPortal>
         </DropdownMenu.Root>}
     </div>;
 }

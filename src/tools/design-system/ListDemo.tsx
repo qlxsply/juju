@@ -115,8 +115,8 @@ export function ListDemo() {
             <JuList label="订单列表" rows={orders} columns={columns} rowKey="orderNo" appearance={appearance}
                 maxWidth={width} maxHeight={height} rowTone={row => row.status.tone} />
         </ShowcaseExample>
-        <ShowcaseExample title="多选列表" description="勾选表头可全选或取消全选。仅选中部分行时，表头显示半选状态。" wide>
-            <JuList label="多选订单" rowKey="orderNo" columns={columns} maxHeight={height} maxWidth={width}
+        <ShowcaseExample title="多选列表与固定列" description="勾选表头可全选或取消全选。调低表格高度后双向滚动，观察固定表头和最右操作列的交叉区域。" wide>
+            <JuList label="多选订单" rowKey="orderNo" columns={[...columns, actionsColumn]} maxHeight={height} maxWidth={width}
                 rows={orders} appearance={appearance} rowTone={row => row.status.tone}
                 selection={{ keys, onChange: setKeys, label: row => `选择订单 ${row.orderNo}` }} />
         </ShowcaseExample>

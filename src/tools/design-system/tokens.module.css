@@ -75,10 +75,14 @@
 .layoutTokenExample[data-example="border-width"] { border-width: var(--design-token); }
 .layoutTokenExample[data-example="border-style"] { border-style: var(--design-token); }
 .layoutTokenExample[data-example="outline"] { outline: var(--design-token); outline-offset: var(--focus-outline-offset); }
+.layoutTokenExample[data-example="border"],
+.tokenPreview[data-example="border"] { border: var(--design-token); }
+.layoutTokenExample[data-example="outline-offset"],
+.tokenPreview[data-example="outline-offset"] { outline: var(--focus-outline); outline-offset: var(--design-token); }
 
 .layoutTokenExample[data-example="control"] {
     height: var(--design-token);
-    border: var(--border-width) var(--border-style) var(--border);
+    border: var(--border-default);
     background: var(--background);
     color: var(--muted-foreground);
 }
@@ -202,12 +206,11 @@
 
 .layerTokenItem {
     position: absolute;
-    display: flex;
-    width: 40%;
-    height: 30px;
-    align-items: center;
-    padding-left: var(--space-2);
-    border: var(--border-width) var(--border-style) var(--border);
+    width: 55%;
+    height: 24px;
+    line-height: var(--line-height-label);
+    padding-left: var(--space-1);
+    border: var(--border-default);
     border-radius: var(--radius-control);
     background: var(--surface);
     box-shadow: var(--shadow-menu);
@@ -220,9 +223,9 @@
     font-weight: var(--font-weight-semibold);
 }
 
-.layerTokenItem[data-index="0"] { top: 36px; left: 60%; }
-.layerTokenItem[data-index="1"] { top: 24px; left: 40%; }
-.layerTokenItem[data-index="2"] { top: 12px; left: 20%; }
+.layerTokenItem[data-index="0"] { top: 54px; left: 45%; }
+.layerTokenItem[data-index="1"] { top: 36px; left: 30%; }
+.layerTokenItem[data-index="2"] { top: 18px; left: 15%; }
 .layerTokenItem[data-index="3"] { top: 0; left: 0; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -276,28 +279,22 @@
 }
 
 .colorTokenExample[data-example="overlay"] {
-    position: relative;
-    isolation: isolate;
-    background: var(--surface);
+    background: linear-gradient(var(--design-token), var(--design-token)), var(--surface);
 }
 
-.colorTokenExample[data-example="overlay"]::before {
-    position: absolute;
-    z-index: -1;
-    border-radius: inherit;
-    background: var(--design-token);
-    content: "";
-    inset: 0;
+.colorTokenExample[data-example="close-text"] {
+    background: var(--window-close-hover);
+    color: var(--design-token);
 }
 
 .tokenCard {
     display: grid;
     align-items: center;
-    gap: 9px;
+    gap: var(--space-2);
     grid-template-columns: 36px minmax(0, 1fr);
     min-height: 58px;
     padding: var(--space-2) var(--space-3);
-    border: var(--border-width) var(--border-style) var(--border);
+    border: var(--border-default);
     border-radius: var(--radius-md);
     background: var(--surface);
 }
@@ -308,7 +305,7 @@
     height: 30px;
     flex: none;
     place-items: center;
-    border: var(--border-width) solid var(--border);
+    border: var(--border-default);
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--foreground);

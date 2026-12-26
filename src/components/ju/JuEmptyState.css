@@ -1,8 +1,8 @@
 .ju-empty-state {
     display: grid;
     justify-items: center;
-    gap: 7px;
-    padding: 18px;
+    gap: var(--space-2);
+    padding: var(--space-4);
     color: var(--muted-foreground);
     text-align: center;
 }
@@ -12,7 +12,7 @@
     width: 28px;
     height: 28px;
     place-items: center;
-    border: 1px solid var(--border);
+    border: var(--border-default);
     border-radius: 50%;
 }
 
@@ -23,8 +23,8 @@
 
 .ju-empty-state h3 {
     color: var(--foreground);
-    font-size: 12px;
+    font-size: var(--font-size-md);
 }
 .ju-empty-state p {
-    font-size: 11px;
+    font-size: var(--font-size-sm);
 }

@@ -767,7 +767,7 @@ export function JsonToolWindow() {
                         event.currentTarget.value = "";
                     }} />
                     {compareMode ? <>
-                        <JuSplitButton size="compact" label={structural ? "结构对比" : "文本对比"} icon={<Columns2 size={16} />}
+                        <JuSplitButton size="compact" label={structural ? "结构对比" : "文本对比"} icon={<Columns2 className="ju-icon" />}
                             primary={action(structural ? "StructureDiff" : "EnterDiff")}
                             alternatives={[action(structural ? "EnterDiff" : "StructureDiff")]} />
                         <JuButton disabled={!compareA || !compareB} onClick={() => void startCompare()}>开始对比</JuButton>
@@ -775,20 +775,20 @@ export function JsonToolWindow() {
                         <JuButton variant="outline" disabled={!compareA && !compareB} onClick={() => { compareRequest.current++; setCompareA(null); setCompareB(null); setDiff(null); }}>重新选择</JuButton>
                         <JuButton variant="outline" onClick={exitComparison}>退出对比</JuButton>
                     </> : <>
-                        <JuSplitButton size="compact" label="格式化" icon={<WandSparkles size={16} />} primary={action("Format")}
+                        <JuSplitButton size="compact" label="格式化" icon={<WandSparkles className="ju-icon" />} primary={action("Format")}
                             alternatives={[action("Minify"), action("SortAsc", true), action("SortDesc")]} />
-                        <JuSplitButton size="compact" label="解析嵌套" icon={<Layers size={16} />} primary={action("DecodeAll")}
+                        <JuSplitButton size="compact" label="解析嵌套" icon={<Layers className="ju-icon" />} primary={action("DecodeAll")}
                             alternatives={[action("DecodeOnce")]} />
-                        <JuSplitButton size="compact" label="序列化" icon={<Quote size={16} />} primary={action("Serialize")}
+                        <JuSplitButton size="compact" label="序列化" icon={<Quote className="ju-icon" />} primary={action("Serialize")}
                             alternatives={[action("Deserialize")]} />
                         <span className={styles.toolDivider} />
-                        {tooltip(<JuButton variant="outline" onClick={() => runCommand("FoldAll")}><ChevronsUp size={16} /> 折叠</JuButton>, "折叠", "FoldAll", "bottom")}
-                        <JuSplitButton size="compact" label="展开" icon={<ChevronsDown size={16} />} primary={action("UnfoldAll")}
+                        {tooltip(<JuButton variant="outline" onClick={() => runCommand("FoldAll")}><ChevronsUp className="ju-icon" /> 折叠</JuButton>, "折叠", "FoldAll", "bottom")}
+                        <JuSplitButton size="compact" label="展开" icon={<ChevronsDown className="ju-icon" />} primary={action("UnfoldAll")}
                             alternatives={[action("UnfoldLevel")]} />
                         <span className={styles.toolDivider} />
-                        <JuSplitButton size="compact" label="复制" icon={<Copy size={16} />} primary={action("CopyText")}
+                        <JuSplitButton size="compact" label="复制" icon={<Copy className="ju-icon" />} primary={action("CopyText")}
                             alternatives={[action("CopyMinified"), action("CopySerialized"), action("CopyFile", true)]} />
-                        <JuSplitButton size="compact" label="文本对比" icon={<Columns2 size={16} />} primary={action("EnterDiff")}
+                        <JuSplitButton size="compact" label="文本对比" icon={<Columns2 className="ju-icon" />} primary={action("EnterDiff")}
                             alternatives={[action("StructureDiff")]} />
                         <JuTooltip content="设置" side="bottom"><JuIconButton label="设置" size="compact" onClick={() => void openSettingsWindow("json")}><JuActionIcon name="sliders" /></JuIconButton></JuTooltip>
                     </>}
@@ -803,7 +803,7 @@ export function JsonToolWindow() {
                             {tooltip(<JuIconButton label="新建文档" size="compact" onClick={() => void create()}><JuActionIcon name="add" /></JuIconButton>, "新建文档", "New")}
                         </div>}
                     </div>
-                    <label className={styles.filter}><Search size={15} /><InputPrimitive aria-label="搜索文件" value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="搜索文件" /></label>
+                    <label className={styles.filter}><Search className="ju-icon" /><InputPrimitive aria-label="搜索文件" value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="搜索文件" /></label>
                     <JuScrollArea className={styles.documentsScroll} tabIndex={-1}>
                     <div ref={listRef} className={styles.documentList} tabIndex={-1} onKeyDown={onDocumentListKeyDown} onClickCapture={(event) => { if (suppressDragClick.current) { event.preventDefault(); event.stopPropagation(); suppressDragClick.current = false; } }}>
                         {visibleDocuments.map((document) => {
@@ -826,7 +826,7 @@ export function JsonToolWindow() {
                                         {renameError && <span role="alert">{renameError}</span>}</div>
                                 ) : (
                                     <button className={styles.documentSelect} tabIndex={-1} aria-disabled={unavailable || undefined} onMouseDown={() => { if (renameId && renameId !== document.id) cancelRename(); }} onClick={() => { if (unavailable) return; listRef.current?.focus(); void selectDocument(document); }} onDoubleClick={() => { if (!compareMode) beginRename(document); }}>
-                                        <FileText size={16} /><span>{document.fileName.replace(/\.json$/i, "")}</span>{slot && <span className={styles.compareBadge}>{slot}</span>}
+                                        <FileText className="ju-icon" /><span>{document.fileName.replace(/\.json$/i, "")}</span>{slot && <span className={styles.compareBadge}>{slot}</span>}
                                     </button>
                                 )}
                             </div>

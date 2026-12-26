@@ -23,14 +23,12 @@ export function useEscapeManager(close: Cancel) {
                 return;
             }
             if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) {
-                // Radix otherwise dismisses on modified Escape as well. Keep propagating
-                // so that shortcut capture and assigned combinations still receive it.
                 if (document.querySelector("[data-juju-layer]")) event.preventDefault();
                 return;
             }
             if (busy || event.repeat || event.defaultPrevented) return consume(event);
-            if (document.querySelector('[data-juju-layer="popup"]:not([data-state=closed])')) return;
             const top = activeDialog();
+            if ((top ?? document).querySelector('[data-juju-layer="popup"]:not([data-state=closed])')) return;
             const transient = currentOperation("popup", top) ?? currentOperation("interaction", top);
             if (transient) return consume(event, transient);
             const target = document.activeElement;
@@ -40,7 +38,6 @@ export function useEscapeManager(close: Cancel) {
                 const row = target.parentElement?.closest<HTMLElement>("tr[tabindex]");
                 if (row && target.tabIndex === -1) return consume(event, () => row.focus({ preventScroll: true }));
                 if (target.closest(".monaco-editor")) {
-                    // Monaco consumes its own find, suggestion and multiple-cursor states.
                     window.setTimeout(() => {
                         if (!event.defaultPrevented && document.activeElement === target) target.blur();
                     }, 0);

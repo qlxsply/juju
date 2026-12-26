@@ -360,10 +360,10 @@ export function TotoToolWindow() {
         <div className={toto.toolWindow}>
             <WindowActions>
                 <div className={toto.toolActions}>
-                    <JuButton size="compact" onClick={openAdd}><Plus size={15} /> 新增</JuButton>
-                    <JuButton size="compact" variant="outline" onClick={() => void openTotoHistoryWindow()}><ClipboardList size={15} /> 历史</JuButton>
-                    <JuButton size="compact" variant="outline" onClick={() => void refresh()}><RefreshCw size={15} /> 刷新</JuButton>
-                    <JuButton size="compact" variant="outline" onClick={() => void openSettingsWindow("toto")}><Settings2 size={15} /> 设置</JuButton>
+                    <JuButton size="compact" onClick={openAdd}><Plus className="ju-icon" /> 新增</JuButton>
+                    <JuButton size="compact" variant="outline" onClick={() => void openTotoHistoryWindow()}><ClipboardList className="ju-icon" /> 历史</JuButton>
+                    <JuButton size="compact" variant="outline" onClick={() => void refresh()}><RefreshCw className="ju-icon" /> 刷新</JuButton>
+                    <JuButton size="compact" variant="outline" onClick={() => void openSettingsWindow("toto")}><Settings2 className="ju-icon" /> 设置</JuButton>
                 </div>
             </WindowActions>
             {error && mode === null && <p className={clsx("ju-error", toto.toolError)} role="alert">{error}</p>}

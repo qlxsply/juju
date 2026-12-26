@@ -21,6 +21,10 @@
     --disabled-background: #f1f3f7;
     --disabled-foreground: #929bad;
     --overlay: rgb(15 23 42 / 38%);
+    --window-close-hover: #c42b1c;
+    --window-close-active: #ae271a;
+    --window-close-foreground: #fff;
+    --action-hover: color-mix(in srgb, var(--primary) 10%, transparent);
 }
 
 :root[data-theme="dark"] {

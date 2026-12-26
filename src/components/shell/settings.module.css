@@ -6,10 +6,10 @@
 .sidebar {
     width: 216px;
     flex: none;
-    border-right: var(--border-width) var(--border-style) var(--border);
+    border-right: var(--border-thin);
     background: var(--surface);
 }
-.sidebar > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) { padding: 12px; }
+.sidebar > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) { padding: var(--space-3); }
 
 .sidebar :global(.ju-button-navHead) {
     color: var(--muted-foreground);
@@ -25,7 +25,7 @@
     background: var(--background);
 }
 
-.contentMain > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) { padding: 40px 48px 28px 40px; }
+.contentMain > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) { padding: var(--space-10) calc(2 * var(--space-6)) var(--space-7) var(--space-10); }
 
 [data-settings-page="updates"] .section { margin: 0; }
 [data-settings-page="updates"] .group { border-radius: var(--radius-md); }
@@ -37,8 +37,8 @@
 .sectionTitle {
     margin: 0 0 var(--settings-section-heading-gap);
     color: var(--foreground);
-    font-size: 12px;
-    font-weight: 650;
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
     line-height: var(--line-height-label);
 }
 
@@ -47,7 +47,7 @@
     gap: 0;
     padding: 0;
     overflow: hidden;
-    border: var(--border-width) var(--border-style) var(--border);
+    border: var(--border-default);
     border-radius: var(--radius-control);
 }
 
@@ -58,7 +58,7 @@
     align-items: center;
     gap: var(--settings-row-gap);
     padding: 0 var(--settings-row-padding-inline);
-    box-shadow: inset 0 -1px var(--settings-row-separator);
+    box-shadow: inset 0 calc(-1 * var(--border-width-thin)) var(--settings-row-separator);
 }
 
 .window .settingRow[data-kind="toggle"] {
@@ -86,7 +86,7 @@
 .window .settingRow[data-kind="path"] {
     height: var(--settings-row-height-path);
     min-height: var(--settings-row-height-path);
-    gap: 12px;
+    gap: var(--space-3);
     padding-top: 0;
     padding-bottom: 0;
 }
@@ -103,7 +103,7 @@
     flex-direction: column;
     justify-content: center;
     color: var(--foreground);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     line-height: var(--settings-label-line-height);
     white-space: nowrap;
     overflow: hidden;
@@ -118,10 +118,10 @@
 }
 
 .window .settingDescription {
-    margin-top: 5px;
+    margin-top: var(--space-1-5);
     color: var(--muted-foreground);
-    font-size: 11px;
-    font-weight: 400;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-normal);
 }
 
 .window .settingControl {
@@ -129,7 +129,7 @@
     height: 100%;
     flex: none;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-1-5);
 }
 
 .window :global(.ju-field) {
@@ -159,16 +159,16 @@
 .window .shortcutValue {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--space-1-5);
 }
 
 .window .shortcutValue kbd {
-    padding: 4px 7px;
-    border-radius: 3px;
+    padding: var(--space-1) calc(var(--space-2) - var(--border-width));
+    border-radius: var(--radius-sm);
     background: var(--primary-soft);
     color: var(--primary);
     font-family: inherit;
-    font-size: 11px;
+    font-size: var(--font-size-sm);
     white-space: nowrap;
 }
 
@@ -177,8 +177,8 @@
     max-width: none;
     margin: 0;
     color: var(--muted-foreground);
-    font-size: 11px;
-    font-weight: 400;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-normal);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -191,7 +191,7 @@
     align-items: center;
     flex-direction: row;
     justify-content: flex-start;
-    gap: 12px;
+    gap: var(--space-3);
     text-align: left;
 }
 
@@ -199,21 +199,21 @@
     flex: none;
     margin: 0;
     color: var(--foreground);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
     text-align: left;
 }
 
-.window :global(.ju-error) { margin: 8px 0; }
+.window :global(.ju-error) { margin: var(--space-2) 0; }
 
 .window .navHeadInner {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-2-5);
 }
 
 .window .appNavGroup,
 .window .toolsNavGroup {
-    margin-bottom: 10px;
+    margin-bottom: var(--space-2-5);
 }
 
 .window .subnav {
@@ -224,33 +224,33 @@
 .sidebar :global(.ju-button-navigationActive),
 .sidebar :global(.ju-button-navHead) {
     box-sizing: border-box;
-    flex: 0 0 36px;
-    height: 36px;
-    min-height: 36px;
+    flex: 0 0 var(--button-height);
+    height: var(--button-height);
+    min-height: var(--button-height);
     padding-top: 0;
     padding-bottom: 0;
-    font-size: 12px;
-    font-weight: 500;
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
     line-height: var(--line-height-control);
 }
 
 .sidebar :global(.ju-button-subnav),
 .sidebar :global(.ju-button-subnavActive) {
     box-sizing: border-box;
-    flex: 0 0 32px;
-    height: 32px;
-    min-height: 32px;
-    padding-left: 28px;
+    flex: 0 0 var(--control-height-compact);
+    height: var(--control-height-compact);
+    min-height: var(--control-height-compact);
+    padding-left: var(--space-7);
     padding-top: 0;
     padding-bottom: 0;
-    font-size: 11px;
-    font-weight: 400;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-normal);
     line-height: var(--line-height-label);
 }
 
 .sidebar .subnavApp :global(.ju-button-navigation),
 .sidebar .subnavApp :global(.ju-button-navigationActive) {
-    padding-left: 28px;
+    padding-left: var(--space-7);
 }
 
 .sidebar .subnavApp svg,
@@ -262,7 +262,7 @@
 
 .sidebar :global(.ju-button-navigationActive),
 .sidebar :global(.ju-button-subnavActive) {
-    font-weight: 400;
+    font-weight: var(--font-weight-normal);
 }
 
 :root[data-theme="dark"] .window .settingRow,
@@ -281,12 +281,12 @@
         width: 165px;
     }
     .sidebar > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) {
-        padding: 12px 7px;
+        padding: var(--space-3) calc(var(--space-2) - var(--border-width));
     }
     .contentMain > :global(.ju-scroll-viewport) > :global(.ju-scroll-content) {
-        padding: 24px 15px;
+        padding: var(--space-6) calc(var(--space-4) - var(--border-width));
     }
     .window .settingRow {
-        padding: 11px;
+        padding: calc(var(--space-3) - var(--border-width));
     }
 }

@@ -77,7 +77,7 @@ export function ToolOrderSettings({ order, enabled, onChange, onToggle }: {
                 onPointerMove={pointerMove}
                 onPointerUp={pointerUp}
                 onPointerCancel={() => { drag.current = null; setTarget(null); }}>
-                <GripVertical size={16} aria-hidden="true" />
+                <GripVertical className="ju-icon" aria-hidden="true" />
             </button>
         </div>)}
     </div>;

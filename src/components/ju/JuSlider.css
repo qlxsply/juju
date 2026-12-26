@@ -14,13 +14,14 @@
 }
 
 .ju-slider-control {
+    isolation: isolate;
     position: relative;
     height: var(--control-height);
 }
 
 .ju-slider-input {
     position: absolute;
-    z-index: 1;
+    z-index: var(--z-raised);
     inset: 0;
     box-sizing: border-box;
     width: 100%;
@@ -84,7 +85,7 @@
     --ju-slider-fill-color: var(--muted-foreground);
     --ju-slider-thumb-color: var(--surface);
 }
-.ju-slider[data-readonly] .ju-slider-thumb { border: 2px solid var(--muted-foreground); }
+.ju-slider[data-readonly] .ju-slider-thumb { border: var(--border-width-strong) var(--border-style) var(--muted-foreground); }
 
 @media (forced-colors: active) {
     .ju-slider-track {

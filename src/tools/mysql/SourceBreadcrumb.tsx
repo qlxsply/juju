@@ -43,7 +43,7 @@ function Menu({ step, choose }: { step: Step; choose: (value: string) => void })
                 {options.map((item, index) => <div key={item.value} id={`${id}-${index}`} className="ju-select-item"
                     role="option" aria-selected={step.value === item.value} data-highlighted={index === active ? "" : undefined}
                     onPointerMove={() => setHighlight(item.value)} onClick={() => choose(item.value)}>
-                    {item.label}{step.value === item.value && <Check size={14} />}
+                    {item.label}{step.value === item.value && <Check className="ju-icon-sm" />}
                 </div>)}
                 {!options.length && <div className="ju-select-item" data-disabled="">{search ? "没有匹配项" : `暂无可选${step.label}`}</div>}
             </div>
@@ -83,7 +83,7 @@ export function SourceBreadcrumb({ model, menu, disabled, show, choose }: {
                         <PopoverTrigger asChild>
                             <button type="button" disabled={disabled} title={entry ? text : middle.map(title).join(" / ")}
                                 aria-label={`${side} ${entry?.label ?? "中间层级"}：${text}`} data-prompt={entry && !entry.value || undefined}>
-                                <span>{text}</span>{entry && !entry.value && <ChevronDown size={13} />}
+                                <span>{text}</span>{entry && !entry.value && <ChevronDown className="ju-icon-sm" />}
                             </button>
                         </PopoverTrigger>
                         <PopoverPortal>
@@ -93,7 +93,7 @@ export function SourceBreadcrumb({ model, menu, disabled, show, choose }: {
                         </PopoverPortal>
                     </PopoverRoot>;
                 })}
-                {pending && <LoaderCircle size={15} className={compareStyles.sourceLoading} aria-label="正在读取来源" />}
+                {pending && <LoaderCircle className={`ju-icon ${compareStyles.sourceLoading}`} aria-label="正在读取来源" />}
                 {error && <MysqlNotice text={error} level="error" />}
             </div>
             <small>

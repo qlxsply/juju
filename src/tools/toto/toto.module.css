@@ -14,7 +14,7 @@
     display: flex;
     align-items: center;
     margin-inline-start: auto;
-    gap: 6px;
+    gap: var(--space-1-5);
 }
 
 .mainGrid {
@@ -28,7 +28,7 @@
 .taskList { height: 100%; }
 .taskList > :global(.ju-list) {
     border: 0;
-    border-radius: 0;
+    border-radius: var(--radius-none);
 }
 
 .status.statusPending {
@@ -45,14 +45,14 @@
 
 .toolFooter {
     flex: none;
-    border-top: 1px solid var(--border);
+    border-top: var(--border-thin);
     background: var(--surface);
 }
 
 .toolFooter :global(.ju-status-bar) {
     min-width: 0;
     border: 0;
-    border-radius: 0;
+    border-radius: var(--radius-none);
     background: transparent;
 }
 
@@ -71,14 +71,14 @@
 .toolError {
     flex: none;
     margin: 0;
-    padding: 6px 14px;
+    padding: var(--space-1-5) var(--space-3-5);
 }
 
 .quickEditor,
 .editForm,
 .endForm {
     display: grid;
-    gap: 14px;
+    gap: var(--space-3-5);
 }
 .itemDialogEdit,
 .itemDialogExpanded { width: 680px; }
@@ -87,12 +87,12 @@
 
 .quickPreview {
     min-height: 46px;
-    padding: 12px;
-    border: 1px solid var(--border);
-    border-radius: 5px;
+    padding: var(--space-3);
+    border: var(--border-default);
+    border-radius: var(--radius-md);
     background: var(--surface);
     color: var(--foreground);
-    font-size: 12px;
+    font-size: var(--font-size-md);
 }
 
 .quickPreview.invalid {
@@ -104,12 +104,12 @@
 .timePair {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+    gap: var(--space-3-5);
 }
 
 .timePair > section {
     display: grid;
-    gap: 8px;
+    gap: var(--space-2);
 }
 
 .timePair :global(.ju-field-heading):has(:global(.ju-field-label):global(.sr-only)):not(:has(:global(.ju-message-icon))) { display: none; }
@@ -120,13 +120,13 @@
 .endForm > p {
     margin: 0;
     color: var(--foreground);
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
 }
 
 .itemDetail,
 .historyDetail {
     display: grid;
-    gap: 10px;
+    gap: var(--space-2-5);
     margin: 0;
 }
 
@@ -134,7 +134,7 @@
 .historyDetail > div {
     display: grid;
     grid-template-columns: 95px minmax(0, 1fr);
-    gap: 12px;
+    gap: var(--space-3);
 }
 
 .itemDetail dt,

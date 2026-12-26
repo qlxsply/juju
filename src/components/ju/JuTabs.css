@@ -1,14 +1,14 @@
 .ju-tabs-list {
     display: flex;
-    gap: 2px;
-    border-bottom: 1px solid var(--border);
+    gap: var(--space-0-5);
+    border-bottom: var(--border-thin);
 }
 .ju-tab-trigger {
     height: var(--control-height);
     line-height: var(--line-height-control);
-    padding: 0 12px;
+    padding: 0 var(--space-3);
     border: 0;
-    border-bottom: 2px solid transparent;
+    border-bottom: var(--border-width-strong) var(--border-style) transparent;
     background: transparent;
     color: var(--muted-foreground);
     cursor: pointer;
@@ -18,7 +18,7 @@
     color: var(--primary);
 }
 .ju-tab-content {
-    padding: 12px 2px;
+    padding: var(--space-3) var(--space-0-5);
 }
 .ju-tab-content p {
     margin: 0;

@@ -2,9 +2,9 @@
     display: grid;
     grid-template-columns: minmax(190px, 1fr) 116px minmax(230px, 300px) auto auto;
     align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--border);
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: var(--border-thin);
 }
 
 .historyFilterbar :global(.ju-field-heading):has(:global(.ju-field-label):global(.sr-only)):not(:has(:global(.ju-message-icon))) { display: none; }
@@ -18,7 +18,7 @@
     min-width: 60px;
     height: var(--button-height);
     flex: none;
-    padding: 0 10px;
+    padding: 0 var(--space-2-5);
     white-space: nowrap;
 }
 
@@ -28,7 +28,7 @@
 }
 .historyTable > :global(.ju-list) {
     border: 0;
-    border-radius: 0;
+    border-radius: var(--radius-none);
 }
 .historyTable :global(.ju-scroll-viewport) { scroll-padding-block-start: var(--ju-list-header-height); }
 .historyTable :global(.ju-list-table) tbody tr { cursor: pointer; }
@@ -39,25 +39,25 @@
     flex: none;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 14px;
-    border-top: 1px solid var(--border);
+    padding: var(--space-2) var(--space-3-5);
+    border-top: var(--border-thin);
     background: var(--surface);
     color: var(--muted-foreground);
-    font-size: 11px;
+    font-size: var(--font-size-sm);
 }
 
 .historyPagination > div {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 5px;
+    gap: var(--space-1-5);
     white-space: nowrap;
 }
 
 .historyPagination :global(.ju-button) {
     min-width: 58px;
     height: 30px;
-    padding: 0 9px;
+    padding: 0 var(--control-padding-inline);
     flex: none;
     white-space: nowrap;
 }
@@ -68,5 +68,5 @@
 
 .historyError {
     margin: 0;
-    padding: 6px 14px;
+    padding: var(--space-1-5) var(--space-3-5);
 }

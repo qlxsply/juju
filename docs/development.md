@@ -224,6 +224,18 @@ export default function TextStatsWindow({ view }: { view: string }) {
 
 上下文菜单的文字校正以工作台 `#context-menu` 中的「中英文对齐对照」为样本。原先 100% 下「新增版本」字形相对行中心高 1 CSS px，150% 和 200% 下偏差不足 0.5 px，因此只在不高于 125% 时下移文字 1 px。更换字体或行高时在 100%、125%、150%、175%、200% 复测图案、字形与行中心，避免将该校正套用到其他控件。
 
+### 设计令牌
+
+- 通用颜色、圆角、边框、控件和图标尺寸、间距、排版、阴影、动效及层级直接引用 [tokens.css](../src/design-system/tokens.css) 和 [themes.css](../src/design-system/themes.css)。优先按用途选择语义令牌，例如按钮高度用 `var(--button-height)`，完整边框用 `var(--border-default)`，单侧分隔线用 `var(--border-thin)`。普通图标可用 `ju-icon` 或 `ju-icon-sm`。
+- 语义令牌复用基础令牌。公共组件管理自身样式，页面通过已有属性选择规格。新增公共令牌时同步更新[工作台目录与使用示例](../src/design-system/tokens.ts)，在浅色和深色下检查实际值与示例。
+- 工具专有配色、图标校验底色、列宽、拖动和虚拟滚动计算、控件内部几何与像素校正可以局部定义。按用途判断，避免把同值的图标尺寸、边距和控件高度相互绑定。
+
+### 浮层与堆叠顺序
+
+- `z-index` 统一使用 [层级令牌](../src/design-system/tokens.css)，禁止在组件和业务代码中硬编码数值或按嵌套深度累加。列表、滚动区用 `isolation: isolate` 隔离基础内容、局部突出、固定列、表头、交叉单元格和滚动条。窗口边缘、下拉列表、日期和消息浮层、操作菜单、工具提示、遮罩、对话框、通知依次升高。
+- Radix 浮层使用 [LayerPortal](../src/components/ui/layer-portal.tsx) 传入原语的 Portal，已有 `PopoverPortal` 自动接入。第三方控件使用 `useLayerContainer()`，返回 `null` 时等待容器挂载，卸载时释放实例。页面默认挂到 `document.body`。对话框内部挂到其焦点范围内的专属容器，避开滚动区裁剪。不要给对话框及浮层容器添加改变固定定位坐标的 `transform`。
+- 每个 `JuDialog` 在窗口根部建立独立堆叠上下文，遮罩和内容一起按打开顺序叠放。子对话框关闭后焦点回到触发控件。`JuToast` 在窗口级显示，不截获指针。用工作台 `#token-层级`、`#list` 和 `#dialog` 验证数值、滚动交叉区、嵌套交互和焦点恢复。
+
 ### 4.3 键盘与可访问性
 
 升级 Tauri 时复核内置 `toggle-devtools.js` 和 IPC 权限拒绝格式。若仍需[兼容处理](../src/services/tauri/devtools.ts)，在调试构建和启用 `tauri/devtools` 的非调试构建中验证：`Ctrl+Shift+I` 可送达业务控件，只有预期的内部命令拒绝被过滤，其他异常仍上报；切换开发模式前后分别检查裸 F12 和带修饰键的 F12。
