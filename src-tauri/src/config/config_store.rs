@@ -1,4 +1,6 @@
-use crate::config::config_reconcile::{Declaration, Owner, reconcile};
+use crate::config::config_reconcile::{
+    Declaration, Owner, needs_developer_confirmation, reconcile,
+};
 use crate::service_error::{ErrorCode, ServiceError};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -262,6 +264,12 @@ pub(crate) fn apply_changes(
             *previous = change.value.clone();
             changed = true;
         }
+    }
+    if needs_developer_confirmation(
+        &document["app"],
+        crate::runtime::app_environment::ENV.production(),
+    ) {
+        return Err("开启开发模式前请先确认风险。".into());
     }
     Ok(changed)
 }

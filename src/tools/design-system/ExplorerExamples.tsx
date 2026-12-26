@@ -1,14 +1,14 @@
 import showcase from "./showcase.module.css";
 import { useState } from "react";
-import { Ellipsis, FileText, Folder, FolderOpen, Pencil, Trash2 } from "lucide-react";
+import { FileText, Folder, FolderOpen } from "lucide-react";
 import { JuActionIcon, JuButton, JuContextMenu, JuDescriptions, JuSplitter, JuTree, type JuMenuAction } from "../../components/ju";
 import { ShowcaseExample } from "./ShowcaseExample";
 
 function demoActions(report: (label: string) => void): JuMenuAction[] {
     return [
         { label: "收藏", icon: <JuActionIcon name="favorite" />, onClick: () => report("收藏") },
-        { label: "重命名", icon: <Pencil />, onClick: () => report("重命名") },
-        { label: "删除", icon: <Trash2 />, danger: true, separator: true, onClick: () => report("删除") },
+        { label: "重命名", icon: <JuActionIcon name="edit" />, onClick: () => report("重命名") },
+        { label: "删除", icon: <JuActionIcon name="delete" />, danger: true, separator: true, onClick: () => report("删除") },
     ];
 }
 
@@ -40,10 +40,15 @@ export function ContextMenuExamples() {
                 </div>
             </JuContextMenu>
             <JuContextMenu actions={actions} trigger="click">
-                <JuButton variant="outline"><Ellipsis size={16} aria-hidden />更多</JuButton>
+                <JuButton variant="outline"><JuActionIcon name="more" />更多</JuButton>
             </JuContextMenu>
         </div>
         <span role="status">{message || "打开菜单后，选择一项操作试试。按 Esc 可关闭菜单。"}</span>
+        <JuContextMenu trigger="click" actions={["新增版本", "New version"].map(label => ({
+            label, icon: <JuActionIcon name="add" />, onClick: () => setMessage(`已选择「${label}」`),
+        }))}>
+            <JuButton variant="outline">中英文对齐对照</JuButton>
+        </JuContextMenu>
     </ShowcaseExample>;
 }
 

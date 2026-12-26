@@ -87,18 +87,12 @@ mod tool_order_tests {
             .filter(|entry| entry["editable"] == true)
         {
             let id = entry["id"].as_str().unwrap();
-            if id == "developerMode" {
-                assert_eq!(
-                    defaults[id],
-                    !crate::runtime::app_environment::ENV.production()
-                );
-                continue;
-            }
-            assert_eq!(
-                defaults.get(id),
-                Some(&entry["default"]),
-                "默认值不一致：{id}"
-            );
+            let expected = if crate::runtime::app_environment::ENV.production() {
+                &entry["default"]
+            } else {
+                entry.get("developmentDefault").unwrap_or(&entry["default"])
+            };
+            assert_eq!(defaults.get(id), Some(expected), "默认值不一致：{id}");
         }
     }
 
@@ -151,6 +145,30 @@ mod tool_order_tests {
         assert_eq!(backups.len(), 1);
         assert_eq!(fs::read(&backups[0]).unwrap(), damaged);
         assert_eq!(fs::read(business).unwrap(), b"{\"value\":42}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg(feature = "production")]
+    fn developer_mode_requires_confirmation_on_save_and_recovery() {
+        let root = std::env::temp_dir().join(format!("juju-confirm-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let service = UnifiedConfig::new(&root).unwrap();
+        service.initialize().unwrap();
+        let initial = AppSettings::read(&service).unwrap();
+        let mut next = initial.clone();
+        next.developer_mode = true;
+        assert!(AppSettings::save_to_service(&service, &initial, &next).is_err());
+        assert!(!AppSettings::read(&service).unwrap().developer_mode);
+        next.developer_mode_acknowledged = true;
+        AppSettings::save_to_service(&service, &initial, &next).unwrap();
+        let rules = crate::config::config_reconcile::generated_declarations("config").unwrap();
+        let mut stale = service.read_all(super::ConfigFile::Settings).unwrap().value;
+        stale["app"]["developerModeAcknowledged"] = serde_json::json!(false);
+        let raw = serde_json::to_vec(&stale).unwrap();
+        let repaired = crate::config::config_reconcile::reconcile(Some(&raw), &rules).unwrap();
+        assert!(repaired.backup_required);
+        assert_eq!(repaired.document["app"]["developerMode"], false);
         fs::remove_dir_all(root).unwrap();
     }
 

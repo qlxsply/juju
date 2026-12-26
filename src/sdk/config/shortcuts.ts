@@ -13,7 +13,8 @@ export interface ShortcutConflict {
 }
 
 export function isReservedShortcut(value: string) {
-    return canonicalShortcut(value) === "escape";
+    const key = canonicalShortcut(value);
+    return key === "escape" || key === "f12";
 }
 
 export function canonicalShortcut(value: string): string {
@@ -41,7 +42,7 @@ export function matchesShortcut(value: string, event: Pick<KeyboardEvent,
     "key" | "ctrlKey" | "altKey" | "metaKey" | "shiftKey" | "isComposing" | "getModifierState">): boolean {
     if (event.isComposing || event.getModifierState?.("AltGraph")) return false;
     const key = canonicalShortcut(value);
-    return !!key && key === canonicalShortcut([
+    return !!key && !isReservedShortcut(key) && key === canonicalShortcut([
         event.ctrlKey ? "Ctrl" : "", event.altKey ? "Alt" : "", event.metaKey ? "Super" : "",
         event.shiftKey ? "Shift" : "", event.key === " " ? "Space" : event.key,
     ].filter(Boolean).join("+"));
@@ -65,6 +66,10 @@ export function findShortcutConflicts(entries: readonly ShortcutDeclaration[]): 
         const left = entries[index]!;
         const key = canonicalShortcut(left.value);
         if (!key) continue;
+        if (isReservedShortcut(key)) {
+            result.set(left.id, [{ other: "应用保留键", disables: true }]);
+            continue;
+        }
         for (const right of entries.slice(index + 1)) {
             if (left.id === right.id || key !== canonicalShortcut(right.value)) continue;
             if (left.scope === "window" && right.scope === "window" && !windowContextsOverlap(left, right)) continue;

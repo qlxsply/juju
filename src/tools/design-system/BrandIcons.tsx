@@ -20,13 +20,15 @@ const backgrounds = [
 ];
 
 const icons = [
-    { name: "JuJu", small: juju, large: jujuLarge, bounds: metrics.juju },
-    { name: "JuJu 开发版", small: jujuDev, large: jujuDevLarge, bounds: metrics["juju-dev"] },
+    { id: "juju", name: "JuJu", small: juju, large: jujuLarge, bounds: metrics.juju },
+    { id: "juju-dev", name: "JuJu 开发版", small: jujuDev, large: jujuDevLarge, bounds: metrics["juju-dev"] },
     ...Object.entries(metrics).filter(([id]) => id !== "juju" && id !== "juju-dev").map(([id, bounds]) => {
-        const small = toolImages[`/src/assets/icons/${id}/64x64.png`];
+        const iconPath = `/src/assets/icons/${id}/64x64.png`;
+        const small = toolImages[iconPath];
         const large = toolImages[`/src/assets/icons/${id}/128x128.png`];
-        const tool = builtins.find(tool => tool.icon === small);
-        return { name: tool?.title ?? id, order: tool?.order ?? Infinity, small, large, bounds };
+        const owners = builtins.filter(tool => tool.iconPath === iconPath);
+        const name = owners.map(tool => tool.title).join("、") || id;
+        return { id, name, order: owners[0]?.order ?? Infinity, small, large, bounds };
     }).sort((a, b) => a.order - b.order),
 ];
 
@@ -56,7 +58,7 @@ export function BrandIcons() {
                     <th scope="col">原稿数据</th>
                     {sizes.map(size => <th key={size} scope="col">{size} px</th>)}
                 </tr></thead>
-                <tbody>{icons.map(({ name, small, large, bounds }) => <tr key={large}>
+                <tbody>{icons.map(({ id, name, small, large, bounds }) => <tr key={id}>
                     <th scope="row">{name}
                         <span>{bounds.width} × {bounds.height} px</span>
                         <span>{(bounds.coverage * 100).toFixed(1)}%</span>

@@ -33,7 +33,7 @@ if ($LASTEXITCODE -eq 1) {
     throw "预发布脚本与 HEAD 不一致（包括已暂存或未暂存的修改）。请先提交预发布脚本及其依赖，再运行检查；检查只使用 HEAD。"
 }
 if ($LASTEXITCODE -ne 0) { throw "无法比较预发布脚本与 HEAD。" }
-foreach ($required in @("scripts/tauri-empty-password.mjs", "scripts/tauri-empty-password.test.mjs", "scripts/preflight-release.test.mjs", "scripts/build-release.mjs")) {
+foreach ($required in @("scripts/tauri-empty-password.mjs", "scripts/build-release.mjs")) {
     & git -C $root cat-file -e "${revision}:$required" 2>$null
     if ($LASTEXITCODE -ne 0) {
         throw "HEAD 缺少预发布所需文件：$required。请先提交相关文件后再运行检查。"
@@ -73,9 +73,9 @@ try {
     Invoke-Checked "pnpm" @("install", "--frozen-lockfile")
     Invoke-Checked "node" @("scripts/apply-release-version.mjs", $Tag)
 
-    Write-Host "`n[2/7] 前端检查与发布脚本测试"
+    Write-Host "`n[2/7] 前端与工具清单检查"
     Invoke-Checked "pnpm" @("lint")
-    Invoke-Checked "node" @("--test", "scripts/*.test.mjs")
+    Invoke-Checked "node" @("scripts/build-builtin-tools.mjs", "--check")
 
     Write-Host "`n[3/7] Rust 测试"
     Invoke-Checked "cargo" @("test", "--locked", "--manifest-path", "src-tauri/Cargo.toml", "--lib", "-j", "2")

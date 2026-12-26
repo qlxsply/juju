@@ -54,7 +54,7 @@ export default function TotoSettings({ reportError, globalShortcutConflict }: To
     const entries = totoShortcuts(settings);
     const conflicts = findShortcutConflicts(entries);
     const conflictMessage = (id: string) => !shortcutIsEnabled(conflicts, id)
-        ? `与 ${conflicts.get(id)?.map(conflict => entries.find(entry => entry.id === conflict.other)?.label).join("、")} 冲突，当前不生效。`
+        ? `与 ${conflicts.get(id)?.map(conflict => entries.find(entry => entry.id === conflict.other)?.label ?? conflict.other).join("、")} 冲突，当前不生效。`
         : "";
     return <>
         {error && <p className="ju-error" role="alert">刷新 ToTo 设置失败：{error}</p>}

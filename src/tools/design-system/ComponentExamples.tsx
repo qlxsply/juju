@@ -1,5 +1,5 @@
 import showcase from "./showcase.module.css";
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Plus, Save } from "lucide-react";
 import {
@@ -10,6 +10,7 @@ import {
     JuToolbar, JuTooltip, JuMessageIcon, JuScrollArea, JuWindowControls, type ValidationLevel,
 } from "../../components/ju";
 import { messageIconDefinitions } from "../../components/ju/message-icon-definitions";
+import { actionIconDefinitions, type ActionIconName } from "../../components/ju/action-icon-definitions";
 import { ShowcaseExample } from "./ShowcaseExample";
 
 const accordionQuestions = [
@@ -123,24 +124,14 @@ export function ButtonExamples() {
     </>;
 }
 
-type ActionIconName = ComponentProps<typeof JuActionIcon>["name"];
-const actionIconLabels: Record<ActionIconName, string> = {
-    add: "新增", refresh: "刷新", sliders: "调整", settings: "设置",
-    folder: "文件夹", importFile: "导入文件", edit: "编辑", delete: "删除",
-    copy: "复制", save: "保存", more: "更多", success: "成功", close: "关闭",
-    previous: "上一项", next: "下一项", previousYear: "上一年", nextYear: "下一年",
-    swap: "交换", showPassword: "显示密码", hidePassword: "隐藏密码",
-    backup: "备份", favorite: "收藏",
-};
-
 export function ActionIconExamples() {
     return <ShowcaseExample wide title="操作图标一览" code={'<JuActionIcon name="add" />'}
         description="图标按实际尺寸展示。下方英文标识对应组件的 name 属性。">
         <ul className={showcase.actionIcons}>
-            {(Object.keys(actionIconLabels) as ActionIconName[]).map(name =>
+            {(Object.keys(actionIconDefinitions) as ActionIconName[]).map(name =>
                 <li key={name}>
                     <JuActionIcon name={name} />
-                    <span>{actionIconLabels[name]}</span>
+                    <span>{actionIconDefinitions[name].label}</span>
                     <code>{name}</code>
                 </li>)}
         </ul>

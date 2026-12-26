@@ -222,6 +222,8 @@ export default function TextStatsWindow({ view }: { view: string }) {
 - 页面间距优先 **8px**；固定窗口和组件以 **4px** 为网格，局部可用 2px 微调、1px 描边。需要黄金比例时先定受约束的主边，另一边取 `round((主边 × φ 或 ÷ φ) / 4) × 4`，`φ ≈ 1.618`。内容下限和工作区优先，用户自由调整的尺寸不强制吸附。
 - 单侧分隔线不得挤占居中空间。悬停、勾选、聚焦、加载切换保持几何尺寸。长文本、日期时间和操作列必须在最小窗口下验证；列表同时检查截图实际像素与 DOM 坐标，覆盖奇偶窗口尺寸、100% / 125% / 150% DPI。参见[布局规范](../src/tools/design-system/LayoutGuide.tsx)。
 
+上下文菜单的文字校正以工作台 `#context-menu` 中的「中英文对齐对照」为样本。原先 100% 下「新增版本」字形相对行中心高 1 CSS px，150% 和 200% 下偏差不足 0.5 px，因此只在不高于 125% 时下移文字 1 px。更换字体或行高时在 100%、125%、150%、175%、200% 复测图案、字形与行中心，避免将该校正套用到其他控件。
+
 ### 4.3 键盘与可访问性
 
 输入关联可读标签；纯图标按钮提供可访问名称。Tab 顺序、列表方向键、弹层初始焦点和关闭后的焦点恢复要可预测。快捷键尊重输入法合成、`defaultPrevented`、编辑焦点、只读和忙碌状态。只在真正处理命令时拦截默认行为。
@@ -299,7 +301,7 @@ useEffect(() => toolCloseCoordinator.register("draft", prepareClose), [prepareCl
 }
 ```
 
-未指定上下文时默认使用窗口名。显式上下文必须属于已声明的窗口，名称在工具内唯一；命令上下文非空。不可编辑命令可用 `readOnly` 或 `fixedDeclarations`。保留裸 Esc 的统一语义，检查与系统、其他工具、编辑器内置命令和相同上下文的冲突。复用 [快捷键 SDK](../src/sdk/config/shortcuts.ts)，参考 [JSON 清单](../src/tools/json/manifest.json)。
+未指定上下文时默认使用窗口名。显式上下文必须属于已声明的窗口，名称在工具内唯一；命令上下文非空。不可编辑命令可用 `readOnly` 或 `fixedDeclarations`。裸 Esc 用于分层关闭，裸 F12 保留给开发模式，关闭开发模式也不能绑定；旧配置在初始化时备份并将冲突项恢复为声明默认值。带修饰键的组合仍按正常规则校验。检查与系统、其他工具、编辑器内置命令和相同上下文的冲突。复用 [快捷键 SDK](../src/sdk/config/shortcuts.ts)，参考 [JSON 清单](../src/tools/json/manifest.json)。
 
 <a id="data"></a>
 ## 7. 数据、文件与数据库
@@ -472,7 +474,6 @@ node scripts/build-builtin-tools.mjs --check
 pnpm typecheck
 pnpm lint
 pnpm build
-node --test scripts/*.test.mjs
 pnpm rust:check
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -j 2
 cargo test --locked --manifest-path src-tauri/Cargo.toml --example verify_release -j 2
@@ -482,8 +483,8 @@ git diff --cached --check
 
 按改动范围运行检查。新增工具即使没写 Rust 也要跑 Cargo 构建检查，覆盖嵌入资源和权限生成。格式检查可用 `pnpm format:check`、`pnpm rust:fmt:check`，避免顺手重排无关文件。`--check` 不启动窗口或执行后台业务；`pnpm build` 也不生成原生安装包。
 
-- 工具模型覆盖正常、空值、边界、非法数据、旧版本和重复操作。跨层契约可参考 [tool-contracts.test.mjs](../scripts/tool-contracts.test.mjs)。Rust 测试覆盖拒绝路径、并发、停止、超时、回滚和资源释放。
-- 只用于本机验证的脚本、模拟数据和截图放在 Git 忽略的 `scripts/local/`；构建、发布和 CI 禁止依赖该目录。可复用的 Node 测试放 `scripts/*.test.mjs`，发布流程会执行。不得使用真实用户凭据和业务数据作为样例。
+- 工具模型覆盖正常、空值、边界、非法数据、旧版本和重复操作。Rust 测试覆盖拒绝路径、并发、停止、超时、回滚和资源释放。
+- `scripts/` 根目录仅存放运行、编译、资源生成、打包和发布所需的脚本及其依赖。所有测试脚本（包括可复用的 Node 回归测试）、模拟数据和截图放在 Git 忽略的 `scripts/local/`。从仓库根目录按需运行 `node --test scripts/local/<名称>.test.mjs`。构建、发布和 CI 禁止依赖该目录。不得使用真实用户凭据和业务数据作为样例。
 
 ### 新增工具合并前清单
 

@@ -157,7 +157,10 @@ export function ShortcutRow({
     const candidateRef = useRef<(value: string) => void>(() => {});
     useEffect(() => {
         candidateRef.current = (next) => {
-            if (isReservedShortcut(next)) return;
+            if (isReservedShortcut(next)) {
+                setError("Esc 和 F12 是应用保留键，请使用其他快捷键。");
+                return;
+            }
             if (!allowModifiers && next.includes("+")) {
                 setError("此快捷键只能使用单个字母或数字。");
                 return;
@@ -247,7 +250,9 @@ export function ShortcutRow({
             setError("此快捷键不能清空。");
             return;
         }
-        const validationError = validateCandidate?.(draft);
+        const validationError = isReservedShortcut(draft)
+            ? "Esc 和 F12 是应用保留键，请使用其他快捷键。"
+            : validateCandidate?.(draft);
         if (validationError) {
             setError(validationError);
             return;

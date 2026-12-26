@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { validateManifest } from "./tool-manifest.mjs";
 import { deriveToolConfigDeclarations, validateConfigDeclarations } from "./config-declarations.mjs";
+import { resolveAppDefaults } from "../src/sdk/config/app-defaults.mjs";
 
 const root = fileURLToPath(new URL("../src/tools/", import.meta.url));
 const checkOnly = process.argv[2] === "--check";
@@ -16,9 +17,12 @@ const allowedWindowCapabilities = {
         "core:window:allow-start-resize-dragging", "core:window:allow-unmaximize",
     ],
 };
+const appEntries = JSON.parse(await readFile(new URL("../src/app/config-declarations.json", import.meta.url), "utf8"));
+const production = validateConfigDeclarations(appEntries, "app");
+const development = validateConfigDeclarations(resolveAppDefaults(appEntries, true), "app");
 const declarations = {
     version: 1,
-    app: validateConfigDeclarations(JSON.parse(await readFile(new URL("../src/app/config-declarations.json", import.meta.url), "utf8")), "app"),
+    app: process.env.CARGO_FEATURE_PRODUCTION ? production : development,
     tools: {},
 };
 const defaultKeys = new Set();
@@ -93,8 +97,6 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
     tools.push(`(include_str!(${JSON.stringify(path.replaceAll("\\", "/"))}), ${nativeIcon}, ${background})`);
 }
 if (!checkOnly) {
-    const developerMode = declarations.app.find(entry => entry.id === "developerMode");
-    if (!process.env.CARGO_FEATURE_PRODUCTION) developerMode.default = true;
     await writeFile(join(output, "builtin_tools.rs"), `&[\n${tools.join(",\n")}\n]\n`);
     await writeFile(join(output, "config_declarations.json"), `${JSON.stringify(declarations, null, 2)}\n`);
     await writeFile(join(output, "tool_capabilities.json"), `${JSON.stringify(windowCapabilities, null, 2)}\n`);

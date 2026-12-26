@@ -5,7 +5,8 @@ import { getVersion } from "@tauri-apps/api/app";
 export { openSettingsWindow, closeCurrentToolWindow } from "../sdk/windows/host";
 import { builtins } from "../tools/builtins";
 import packageJson from "../../package.json";
-import declarations from "../app/config-declarations.json" with { type: "json" };
+import appEntries from "../app/config-declarations.json" with { type: "json" };
+import { resolveAppDefaults } from "../sdk/config/app-defaults.mjs";
 import { configDefault } from "../sdk/config/defaults";
 import { environment } from "./environment";
 
@@ -59,6 +60,7 @@ export function toolDataDirectory(root: string, tool: string): string {
     return root ? `${root.replace(/[\\/]+$/, "")}\\tools\\${tool}` : "";
 }
 
+const declarations = resolveAppDefaults(appEntries, environment.development);
 export const defaultAppSettings: AppSettings = {
     startAtLogin: configDefault(declarations, "startAtLogin", "boolean"),
     startMinimized: configDefault(declarations, "startMinimized", "boolean"),
@@ -71,7 +73,7 @@ export const defaultAppSettings: AppSettings = {
     autoCheckUpdates: configDefault(declarations, "autoCheckUpdates", "boolean"),
     debugLogging: configDefault(declarations, "debugLogging", "boolean"),
     logLevel: configDefault(declarations, "logLevel", "string") as AppSettings["logLevel"],
-    developerMode: environment.development,
+    developerMode: configDefault(declarations, "developerMode", "boolean"),
     developerModeAcknowledged: configDefault(declarations, "developerModeAcknowledged", "boolean"),
     logModules: configDefault(declarations, "logModules", "stringArray"),
     returnToLauncherOnToolClose: configDefault(declarations, "returnToLauncherOnToolClose", "boolean"),
@@ -93,15 +95,16 @@ export async function loadAppSettings(): Promise<AppSettings> {
 
     try {
         const saved = localStorage.getItem(SETTINGS_KEY);
-        return saved
-            ? { ...defaultAppSettings, ...JSON.parse(saved) }
-            : defaultAppSettings;
+        if (!saved) return defaultAppSettings;
+        const settings = { ...defaultAppSettings, ...JSON.parse(saved) };
+        if (!environment.development && settings.developerModeAcknowledged !== true) settings.developerMode = false;
+        return settings;
     } catch {
         return defaultAppSettings;
     }
 }
 
-export async function saveAppSettings(settings: AppSettings, previous?: AppSettings): Promise<void> {
+export async function saveAppSettings(settings: AppSettings, previous?: AppSettings): Promise<string[]> {
     if (isTauri()) {
         if (!previous) throw new Error("缺少应用设置读取版本。");
         const changes: Record<string, unknown> = {};
@@ -114,11 +117,15 @@ export async function saveAppSettings(settings: AppSettings, previous?: AppSetti
             const delta = Object.fromEntries(Object.entries(settings[key]).filter(([id, value]) => previous[key][id] !== value));
             if (Object.keys(delta).length) changes[key] = delta;
         }
-        await invoke("save_app_settings", {
+        return invoke<string[]>("save_app_settings", {
             changes, configRevision: settings.configRevision, shortcutsRevision: settings.shortcutsRevision,
         });
     } else {
+        if (!environment.development && settings.developerMode && !settings.developerModeAcknowledged) {
+            throw new Error("开启开发模式前请先确认风险。");
+        }
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings, null, 2));
+        return [];
     }
 }
 

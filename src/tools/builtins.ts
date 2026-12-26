@@ -57,7 +57,7 @@ export const builtins = Object.values(declarations).sort((a, b) => a.order - b.o
         data ? data().then(module => module.settingsCache.refresh()) : Promise.resolve(),
     ]).then(() => undefined));
     const config = configDeclarations[`./${manifest.id}/config-declarations.json`] ?? [];
-    return { ...manifest, config, icon: icons[iconPath], View: lazy(entry), Settings: settings && lazy(settings),
+    return { ...manifest, config, iconPath, icon: icons[iconPath], View: lazy(entry), Settings: settings && lazy(settings),
         loadSettings, resolvedSettings: () => resolvedSettings };
 });
 

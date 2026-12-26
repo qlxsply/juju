@@ -53,7 +53,10 @@ impl ValueRule {
                 if value.eq_ignore_ascii_case("none") {
                     return *allow_none;
                 }
-                if matches!(value.trim().to_ascii_lowercase().as_str(), "esc" | "escape") {
+                if matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "esc" | "escape" | "f12"
+                ) {
                     return false;
                 }
                 let mut modifiers = BTreeSet::new();
@@ -184,6 +187,10 @@ pub struct Reconciled {
     pub backup_required: bool,
 }
 
+pub(super) fn needs_developer_confirmation(app: &Value, production: bool) -> bool {
+    production && app["developerMode"] == true && app["developerModeAcknowledged"] != true
+}
+
 pub fn reconcile(raw: Option<&[u8]>, declarations: &[Declaration]) -> Result<Reconciled, String> {
     let mut ids = BTreeSet::new();
     for declaration in declarations {
@@ -267,7 +274,14 @@ pub fn reconcile(raw: Option<&[u8]>, declarations: &[Declaration]) -> Result<Rec
             }
         }
     }
-    let document = json!({ "version": 1, "app": app, "tools": tools });
+    let mut document = json!({ "version": 1, "app": app, "tools": tools });
+    if needs_developer_confirmation(
+        &document["app"],
+        crate::runtime::app_environment::ENV.production(),
+    ) {
+        document["app"]["developerMode"] = json!(false);
+        backup_required = true;
+    }
     let changed = current != Some(&document);
     if let Some(old) = current {
         if has_removed_values(old, &document) {
@@ -429,10 +443,48 @@ mod tests {
     }
 
     #[test]
-    fn escape_is_reserved_across_all_shortcut_scopes() {
+    fn developer_confirmation_depends_on_channel_and_saved_choice() {
+        let unconfirmed = json!({"developerMode": true, "developerModeAcknowledged": false});
+        assert!(needs_developer_confirmation(&unconfirmed, true));
+        assert!(!needs_developer_confirmation(&unconfirmed, false));
+        assert!(needs_developer_confirmation(
+            &json!({"developerMode": true}),
+            true
+        ));
+        assert!(!needs_developer_confirmation(
+            &json!({"developerMode": false}),
+            true
+        ));
+        assert!(!needs_developer_confirmation(
+            &json!({"developerMode": true, "developerModeAcknowledged": true}),
+            true
+        ));
+    }
+
+    #[test]
+    fn legacy_f12_bindings_are_backed_up_and_reset_individually() {
+        let rules = generated_declarations("shortcut").unwrap();
+        let defaults = reconcile(None, &rules).unwrap().document;
+        let mut previous = defaults.clone();
+        previous["app"]["leaderShortcut"] = json!("F12");
+        previous["tools"]["json"]["Save"] = json!("f12");
+        previous["tools"]["json"]["FoldAll"] = json!("Ctrl+F12");
+        let raw = serde_json::to_vec(&previous).unwrap();
+        let result = reconcile(Some(&raw), &rules).unwrap();
+        assert!(result.backup_required);
+        assert_eq!(result.document["app"], defaults["app"]);
+        assert_eq!(
+            result.document["tools"]["json"]["Save"],
+            defaults["tools"]["json"]["Save"]
+        );
+        assert_eq!(result.document["tools"]["json"]["FoldAll"], "Ctrl+F12");
+    }
+
+    #[test]
+    fn escape_and_f12_are_reserved_across_all_shortcut_scopes() {
         for allow_none in [true, false] {
             let rule = ValueRule::Shortcut { allow_none };
-            for value in ["Escape", "esc", " ESCAPE "] {
+            for value in ["Escape", "esc", " ESCAPE ", "F12", " f12 "] {
                 assert!(!rule.accepts(&serde_json::json!(value)));
             }
             assert!(rule.accepts(&serde_json::json!("Ctrl+Escape")));

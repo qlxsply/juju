@@ -251,10 +251,14 @@ export function SettingsPage({
         onSettingsChanged(next);
         setError("");
         try {
-            await saveAppSettings(next, previous);
+            const unsynced = await saveAppSettings(next, previous);
             const saved = await loadSettingsPageSettings();
             onSettingsChanged(saved);
             setThemeMode(saved.theme);
+            if (unsynced.length) {
+                setError(`设置已保存，以下窗口未确认开发模式更新：${unsynced.join("、")}。请重新打开窗口或重启应用。`);
+                return false;
+            }
             return true;
         } catch (reason) {
             onSettingsChanged(await loadSettingsPageSettings().catch(() => previous));

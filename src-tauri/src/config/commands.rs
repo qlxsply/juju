@@ -40,7 +40,7 @@ pub(crate) async fn save_app_settings(
     changes: serde_json::Map<String, serde_json::Value>,
     config_revision: String,
     shortcuts_revision: String,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     if window.label() != "settings" {
         return Err("只能在设置窗口修改应用设置。".into());
     }
@@ -59,7 +59,7 @@ fn commit_app_settings(
     changes: serde_json::Map<String, serde_json::Value>,
     config_revision: String,
     shortcuts_revision: String,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let _settings_guard = SETTINGS_TRANSACTION_LOCK
         .try_lock()
         .map_err(|_| "设置正在更新，请稍后重试。")?;
@@ -77,7 +77,7 @@ fn commit_app_settings(
     let Some((file, revision, changes)) =
         AppSettings::prepare_save(&service, &previous, &settings)?
     else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let status = app.state::<LauncherShortcutStatus>();
     let registered = status.snapshot()?;
@@ -121,15 +121,19 @@ fn commit_app_settings(
         };
     }
     #[cfg(windows)]
-    if previous.developer_mode != settings.developer_mode {
-        crate::windows::developer_mode::apply(app, settings.developer_mode);
-    }
+    let unsynced = if previous.developer_mode != settings.developer_mode {
+        crate::windows::developer_mode::apply(app, settings.developer_mode)
+    } else {
+        Vec::new()
+    };
+    #[cfg(not(windows))]
+    let unsynced = Vec::new();
     let saved = AppSettings::load(app)?;
     logging::configure(&saved);
     let _ = app.emit("app:log-policy", logging::policy());
     log::info!("应用配置已提交 文件={}", file.name());
     let _ = app.emit("app:settings-changed", saved);
-    Ok(())
+    Ok(unsynced)
 }
 
 #[tauri::command]
