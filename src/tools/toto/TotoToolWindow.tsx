@@ -25,6 +25,7 @@ import { findShortcutConflicts, matchesShortcut, shortcutIsEnabled } from "../..
 import { totoShortcuts } from "./model";
 import { useTimeContext } from "../../components/date-time/time-context";
 import {
+    addTotoNextItem,
     addTotoQuickItem,
     defaultTotoToolSettings,
     finishTotoItemWithNote,
@@ -323,15 +324,15 @@ export function TotoToolWindow() {
                 if (trace) recordInfo(trace, status === "已完成" ? "result.completed" : "result.cancelled");
                 if (status === "已完成" && nextPlan) {
                     try {
-                        const added = await addTotoQuickItem(nextPlan.quickInput ?? `[${target.content}]`, timeContext, trace);
-                        if (!nextPlan.quickInput) {
-                            await updateTotoItemFull(added, target.content, nextPlan.plannedAt, nextPlan.reminderAt, "");
-                        }
-                        setNotice(`事项已完成，下一次已安排至 ${displayPlanTime(added.planned_at ?? nextPlan.plannedAt)}。`);
+                        await addTotoNextItem(target.content, nextPlan, timeContext, trace);
+                        setNotice(`事项已完成，下一次已安排至 ${displayPlanTime(nextPlan.plannedAt)}。`);
                     } catch (reason) {
+                        if (trace) recordInfo(trace, "result.nextFailed");
+                        setNotice("");
                         setMode(null);
                         await refresh();
-                        setError(`本次事项已完成，续排未成功，请检查进行中列表。${String(reason)}`);
+                        const message = reason instanceof Error ? reason.message : String(reason);
+                        setError(`本次事项已完成，续排未成功，请检查进行中列表。${message}`);
                         return;
                     }
                 } else {

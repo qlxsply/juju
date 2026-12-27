@@ -4,6 +4,7 @@ import { saveToolConfig, toolClient } from "../../sdk/ui";
 import type { Trace } from "../../sdk/diagnostics";
 import manifest from "./manifest.json";
 import declarations from "./config-declarations.json";
+import { nextQuickInput, type NextPlan } from "./next-plan";
 import {
     normalizeSettings, normalizeWallTime, parseQuickEntry, validateContent,
     type TotoDailyReview, type TotoHistoryItem, type TotoItem, type TotoToolSettings,
@@ -88,6 +89,18 @@ export async function updateTotoItemFull(
     };
     writeBrowserItems(items.map(item => item.id === id ? updated : item));
     return updated;
+}
+
+export async function addTotoNextItem(content: string, plan: NextPlan, context: TimeContext, trace?: Trace) {
+    const input = nextQuickInput(content, plan);
+    if (input) return addTotoQuickItem(input, context, trace);
+
+    const added = await addTotoQuickItem(`[${content}]`, context, trace);
+    try {
+        return await updateTotoItemFull(added, content, plan.plannedAt, plan.reminderAt, "");
+    } catch (reason) {
+        throw new Error(`新事项已创建，请核对并编辑其计划和提醒时间。${String(reason)}`, { cause: reason });
+    }
 }
 
 export async function finishTotoItemWithNote(original: TotoItem, completed: boolean, note: string, trace?: Trace): Promise<string> {
