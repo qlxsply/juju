@@ -23,13 +23,16 @@
         }
     }],
     "background": "background.ts",
+    "backgroundStart": "startup",
     "windows": {
         "main": {
+            "prewarm": true, "evictable": true,
             "title": "ToTo 日程提醒", "width": 1200, "height": 740, "minWidth": 1200, "minHeight": 420,
             "resizable": false, "decorations": false, "fitHeight": true, "returnToLauncher": true,
             "ready": ["guard"]
         },
         "history": {
+            "evictable": true,
             "title": "ToTo 历史事项", "width": 1360, "height": 840, "minWidth": 1200, "minHeight": 424,
             "resizable": false, "decorations": false
         },

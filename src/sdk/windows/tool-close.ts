@@ -1,4 +1,4 @@
-export type ToolCloseReason = "window" | "disable" | "exit";
+export type ToolCloseReason = "window" | "disable" | "exit" | "evict";
 export type ToolCloseGuard = (reason: ToolCloseReason) => boolean | Promise<boolean>;
 
 export class ToolCloseCoordinator {

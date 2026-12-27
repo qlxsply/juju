@@ -357,6 +357,7 @@ export function TotoToolWindow() {
     };
 
     useEffect(() => toolCloseCoordinator.register("toto", async (reason) => {
+        if (reason === "evict") return !busyRef.current && mode === null;
         if (busyRef.current) {
             setError("正在保存事项，请稍后再关闭。");
             return false;

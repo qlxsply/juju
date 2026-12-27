@@ -22,6 +22,7 @@ export function validateManifest(spec, directory) {
         aliases: value => list(value) && value.every(identifier),
         settings: flag, shortcutSettings: flag, shortcutContexts: record, shortcutSources: Array.isArray,
         background: value => text(value) && /^[a-zA-Z0-9_-]+\.ts$/.test(value),
+        backgroundStart: value => !!spec.background && ["startup", "onDemand"].includes(value),
         windows: value => record(value) && Object.hasOwn(value, "main"),
     }, ["id", "title", "order", "defaultKey", "icon", "windows"]);
     for (const [id, window] of Object.entries(spec.windows)) {
@@ -32,6 +33,8 @@ export function validateManifest(spec, directory) {
             minWidth: v => size(v) && v <= window.width,
             minHeight: v => size(v) && v <= window.height,
             resizable: flag, temporary: flag, cascade: flag, fitHeight: flag, returnToLauncher: flag,
+            prewarm: value => flag(value) && (!value || (id === "main" && !window.temporary && window.evictable === true)),
+            evictable: value => flag(value) && (!value || (!window.temporary && !window.keyed)),
             decorations: v => v === false, keyed: v => flag(v) && !(id === "main" && v),
             restoreDefaultSize: v => flag(v) && !(v && window.resizable === false),
             maximizeOnFirstOpen: v => spec.settings && text(v) && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(v),

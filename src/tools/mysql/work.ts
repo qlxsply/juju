@@ -51,7 +51,8 @@ export function useMysqlWork() {
         if (!active.current?.committing) active.current?.abort.abort();
     }, []);
     useOperation({ active: busy, kind: "task", cancel });
-    useEffect(() => toolCloseCoordinator.register("mysql-work", () => {
+    useEffect(() => toolCloseCoordinator.register("mysql-work", reason => {
+        if (reason === "evict") return !active.current;
         if (active.current?.committing) return false;
         cancel();
         return true;

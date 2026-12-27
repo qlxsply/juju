@@ -160,6 +160,7 @@ fn commit_app_settings(
         }
     };
     logging::configure(&saved);
+    crate::windows::resources::configure(app, &saved);
     let _ = app.emit("app:log-policy", logging::policy());
     log::info!("应用配置已提交 文件={}", file.name());
     let _ = app.emit("app:settings-changed", &saved);

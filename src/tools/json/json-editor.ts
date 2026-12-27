@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import * as monaco from "monaco-editor/editor/editor.api.js";
+import type * as monaco from "monaco-editor/editor/editor.api.js";
 import JsonWorker from "./transform.worker?worker";
 import type { Request, Transform, inspect, transform } from "./transform";
 import { writeClipboardText } from "../../sdk/system/clipboard";
@@ -37,7 +37,7 @@ function runInDedicatedWorker(input: string | Request, signal: AbortSignal) {
     });
 }
 
-function monitor(editor: Editor, report: (state: string) => void) {
+function monitor(editor: Editor, report: (state: string) => void, api: typeof monaco) {
     const model = editor.getModel()!;
     let request: AbortController;
     let timer: number;
@@ -49,9 +49,9 @@ function monitor(editor: Editor, report: (state: string) => void) {
             try {
                 const { duplicates, error } = await runInDedicatedWorker(model.getValue(), signal);
                 if (signal.aborted) return;
-                monaco.editor.setModelMarkers(model, "juju.keys", duplicates.slice(0, 500).map(({ start, end }) => ({
-                    ...monaco.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end)),
-                    message: "同一个对象中存在重复键。", severity: monaco.MarkerSeverity.Warning,
+                api.editor.setModelMarkers(model, "juju.keys", duplicates.slice(0, 500).map(({ start, end }) => ({
+                    ...api.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end)),
+                    message: "同一个对象中存在重复键。", severity: api.MarkerSeverity.Warning,
                 })));
                 report(error || (duplicates.length ? `${duplicates.length} 个重复键` : "JSON 有效"));
             } catch {
@@ -76,6 +76,7 @@ const contextActions = [
 
 export function useJsonEditor(indent: number, compareMode: boolean) {
     const editorRef = useRef<Editor | null>(null);
+    const apiRef = useRef<typeof monaco | null>(null);
     const task = useRef<AbortController | null>(null);
     const [diagnosis, report] = useState("正在检查…");
     const [notice, notify] = useState("");
@@ -110,7 +111,8 @@ export function useJsonEditor(indent: number, compareMode: boolean) {
         return process(async signal => {
             const editor = editorRef.current;
             const model = editor?.getModel();
-            if (!editor || !model || editor.getOption(monaco.editor.EditorOption.readOnly)) return;
+            const api = apiRef.current;
+            if (!editor || !model || !api || editor.getOption(api.editor.EditorOption.readOnly)) return;
             const selections = editor.getSelections() ?? [];
             if (selections.length !== 1) throw new Error("请只选择一个 JSON 值。");
             const range = selections[0];
@@ -135,11 +137,11 @@ export function useJsonEditor(indent: number, compareMode: boolean) {
                 notify(message || "内容无需更改");
                 return;
             }
-            const target = monaco.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end));
+            const target = api.Range.fromPositions(model.getPositionAt(start), model.getPositionAt(end));
             editor.pushUndoStop();
             const changed = editor.executeEdits("juju.json", [{ range: target, text }], edits => {
                 if (!selection && !atCursor) return null;
-                return edits.map(edit => monaco.Selection.fromRange(edit.range, monaco.SelectionDirection.LTR));
+                return edits.map(edit => api.Selection.fromRange(edit.range, api.SelectionDirection.LTR));
             });
             editor.pushUndoStop();
             if (!changed) throw new Error("未能应用 JSON 转换。");
@@ -148,10 +150,11 @@ export function useJsonEditor(indent: number, compareMode: boolean) {
     }
     const commands = useRef(convert);
     useEffect(() => { commands.current = convert; });
-    function attach(editor: Editor) {
+    function attach(editor: Editor, api: typeof monaco) {
+        apiRef.current = api;
         editorRef.current = editor;
         report("正在检查…");
-        monitor(editor, report);
+        monitor(editor, report, api);
         let pointer: monaco.IPosition | undefined;
         editor.onContextMenu(event => { pointer = event.target.position ?? undefined; });
         editor.onDidChangeModelContent(() => { pointer = undefined; notify(""); });

@@ -37,7 +37,8 @@ function useConnectionProbe() {
     const active = useRef<{ target: string; controller: AbortController } | null>(null);
     const [pending, setPending] = useState<string>();
     useEffect(() => {
-        const unregister = toolCloseCoordinator.register("mysql-probe", () => {
+        const unregister = toolCloseCoordinator.register("mysql-probe", reason => {
+            if (reason === "evict") return !active.current;
             active.current?.controller.abort();
             return true;
         });

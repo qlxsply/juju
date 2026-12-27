@@ -2,6 +2,7 @@
     "id": "mysql", "title": "MySQL", "defaultKey": "E", "order": 30,
     "icon": "../../assets/icons/mysql/64x64.png", "iconClass": "tool-mysql", "shortcutSettings": true,
     "windows": { "main": {
+        "evictable": true,
         "title": "MySQL", "width": 1160, "height": 760, "minWidth": 700, "minHeight": 480,
         "decorations": false, "capabilities": ["custom-resize", "minimize"],
         "returnToLauncher": true, "ready": ["guard"]

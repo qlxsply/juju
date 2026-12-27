@@ -16,16 +16,12 @@ import {
     Search,
     WandSparkles,
 } from "lucide-react";
-import Editor, { DiffEditor, loader } from "@monaco-editor/react";
-import * as monaco from "monaco-editor/editor/editor.api.js";
-import "monaco-editor/editor/contrib/folding/browser/folding.js";
-import "monaco-editor/editor/contrib/find/browser/findController.js";
-import "monaco-editor/editor/contrib/suggest/browser/suggestController.js";
-import "monaco-editor/language/json/monaco.contribution.js";
-import "./monaco";
+import type * as monaco from "monaco-editor/editor/editor.api.js";
+import { JuLoading } from "../../components/ju/JuLoading";
 import { WindowActions } from "../../components/shell/WindowFrame";
 import { JuActionIcon, JuButton, JuIconButton, JuScrollArea, JuSplitButton, JuTooltip } from "../../components/ju";
 import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
+import { useWindowPhase } from "../../sdk/windows/lifecycle";
 import { matchesShortcut, shortcutIsEnabled } from "../../sdk/config/shortcuts";
 import { useThemeStore } from "../../design-system/theme-store";
 import { registerOperation, useOperation } from "../../sdk/operation";
@@ -44,8 +40,6 @@ import {
     settingsChangedEvent,
 } from "./client";
 
-loader.config({ monaco });
-
 type Status = "已保存" | "有未保存更改" | "正在保存…" | "保存失败" | "外部修改冲突" | "已复制文件";
 
 const editorCommands = commandsFor("editor");
@@ -53,15 +47,30 @@ const listCommands = commandsFor("list");
 const compareCommands = commandsFor("compare");
 
 export function JsonToolWindow() {
+    const [runtime, setRuntime] = useState<typeof import("./editor-runtime")>();
+    const [runtimeError, setRuntimeError] = useState("");
+    const [attempt, setAttempt] = useState(0);
+    const [mountedDocument, setMountedDocument] = useState<string>();
+    useEffect(() => {
+        let active = true;
+        void import("./editor-runtime").then(module => {
+            if (active) setRuntime(module);
+        }, reason => {
+            if (active) setRuntimeError(`编辑器加载失败：${String(reason)}`);
+        });
+        return () => { active = false; };
+    }, [attempt]);
     const theme = useThemeStore(state => state.mode);
     const [jsonSettings, setJsonSettings] = useState(defaults);
     const { indentSize, autosaveDelayMilliseconds: autosaveDelay } = jsonSettings;
     const [documents, setDocuments] = useState<JsonDocument[]>([]);
     const [current, setCurrent] = useState<JsonDocumentSnapshot | null>(null);
+    const editorReady = !!current && current.document.id === mountedDocument;
     const [content, setContent] = useState("");
     const [status, setStatus] = useState<Status>("已保存");
     const [search, setSearch] = useState("");
     const [error, setError] = useState("");
+    const initializing = !editorReady && !error && !runtimeError;
     const [renameId, setRenameId] = useState<string | null>(null);
     const [renameValue, setRenameValue] = useState("");
     const [renameError, setRenameError] = useState("");
@@ -145,28 +154,17 @@ export function JsonToolWindow() {
         setStatus("已保存");
     }, []);
 
+    const phase = useWindowPhase();
     useEffect(() => {
+        if (phase !== "active") return;
         let active = true;
-        void Promise.resolve().then(() => { if (active) return refresh(); }).catch((reason: unknown) => {
+        void Promise.resolve().then(() => { if (active) return refresh(currentRef.current?.document.id); }).catch((reason: unknown) => {
             if (active) setError(`初始化 JSON 文档失败：${String(reason)}`);
         });
         return () => {
             active = false;
-            if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
         };
-    }, [refresh]);
-
-    useEffect(() => {
-        if (!isDesktop()) return;
-        let active = true;
-        let unlisten: (() => void) | undefined;
-        void onAppEvent("app:tool-window-reopened", () => {
-            void refresh(currentRef.current?.document.id).catch((reason: unknown) => {
-                if (active) setError(`刷新文档失败：${String(reason)}`);
-            });
-        }).then((stop) => { if (active) unlisten = stop; else stop(); });
-        return () => { active = false; unlisten?.(); };
-    }, [refresh]);
+    }, [phase, refresh]);
 
     const visibleDocuments = useMemo(
         () => documents.filter((item) => item.fileName.toLowerCase().includes(search.trim().toLowerCase())),
@@ -244,8 +242,10 @@ export function JsonToolWindow() {
     }, [autosaveDelay, content, current, save, status]);
 
     useEffect(() => toolCloseCoordinator.register("json", async (reason) => {
+        if (reason === "evict" && (renameId || renameSaving.current)) return false;
         if (saving.current) return false;
         if (!currentRef.current || currentRef.current.content === contentRef.current) return true;
+        if (reason === "evict") return false;
         if (await save()) return true;
         if (reason !== "window" && isDesktop()) {
             await focusToolWindow();
@@ -259,10 +259,10 @@ export function JsonToolWindow() {
             setError("");
         }
         return discard;
-    }), [save]);
+    }), [renameId, save]);
 
     useEffect(() => {
-        if (!current || status !== "已保存") return;
+        if (phase !== "active" || !current || status !== "已保存") return;
         let active = true;
         const timer = window.setInterval(() => {
             void library.open(current.document.id).then((snapshot) => {
@@ -278,7 +278,7 @@ export function JsonToolWindow() {
             }).catch(() => undefined);
         }, 700);
         return () => { active = false; window.clearInterval(timer); };
-    }, [current, status]);
+    }, [current, phase, status]);
 
     const selectDocument = async (document: JsonDocument) => {
         if (compareMode && compareA && compareB && document.id !== compareA && document.id !== compareB) return;
@@ -468,7 +468,8 @@ export function JsonToolWindow() {
     useEffect(() => () => { dragCleanup.current?.(); }, []);
 
     const onEditorMount = (editor: monaco.editor.IStandaloneCodeEditor, api: typeof monaco) => {
-        attach(editor);
+        attach(editor, api);
+        setMountedDocument(current?.document.id);
         editor.onDidChangeCursorPosition(({ position }) => setCursor({
             line: position.lineNumber,
             column: position.column,
@@ -700,6 +701,7 @@ export function JsonToolWindow() {
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
+            if (initializing) return;
             const target = event.target;
             const context = compareMode ? "compare" : target instanceof Element && target.closest(".monaco-editor") ? "editor" : "list";
             const conflicts = shortcutConflicts[context];
@@ -758,7 +760,7 @@ export function JsonToolWindow() {
     return (
         <div className={styles.toolWindow} onDragOver={(event) => { event.preventDefault(); if (compareMode) event.dataTransfer.dropEffect = "none"; }} onDrop={(event) => void handleDrop(event)}>
             <WindowActions>
-                <div className={styles.toolbarActions}>
+                <div className={styles.toolbarActions} inert={!editorReady}>
                     <input id="json-import-input" type="file" accept=".json,application/json" multiple hidden onChange={(event) => {
                         const selected = Array.from(event.currentTarget.files ?? []);
                         if (!selected.length) return;
@@ -795,7 +797,7 @@ export function JsonToolWindow() {
                 </div>
             </WindowActions>
             <div className={styles.toolBody}>
-                <aside className={styles.documentSidebar}>
+                <aside className={styles.documentSidebar} inert={initializing}>
                     <div className={styles.fileHeading}>
                         <div className={styles.fileHeadingTitle}><strong>文件列表</strong><span>{documents.length} 个</span></div>
                         {compareMode ? <span className={styles.compareModeLabel}>对比模式</span> : <div className={styles.headingActions}>
@@ -861,9 +863,9 @@ export function JsonToolWindow() {
                             )}
                         </div>
                     )}
-                    {compareMode && (diff ? (
+                    {compareMode && (diff && runtime ? (
                         <div className={editorStyles.diffView}>
-                            <DiffEditor
+                            <runtime.DiffEditor
                                 height="100%"
                                 keepCurrentOriginalModel
                                 keepCurrentModifiedModel
@@ -893,7 +895,10 @@ export function JsonToolWindow() {
                     ))}
                     <div className={editorStyles.editorSession} hidden={compareMode}>
                             <div className={editorStyles.editorHeading}><strong>{current?.document.fileName ?? "正在加载…"}</strong><span>{diagnosis}</span></div>
-                            <Editor
+                            {runtimeError ? <div role="alert">{runtimeError}
+                                <JuButton onClick={() => { setRuntimeError(""); setAttempt(value => value + 1); }}>重试加载</JuButton>
+                            </div> : runtime && current ? <runtime.Editor
+                                loading={<JuLoading label="正在初始化编辑器" />}
                                 key={current?.document.id}
                                 height="100%"
                                 language="json"
@@ -918,7 +923,7 @@ export function JsonToolWindow() {
                                     scrollBeyondLastLine: false,
                                     wordWrap: "off",
                                 }}
-                            />
+                            /> : <JuLoading label={runtime ? "正在读取文档" : "正在加载编辑器"} />}
                     </div>
                 </main>
             </div>

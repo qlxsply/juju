@@ -1,11 +1,19 @@
 use crate::{
-    config::settings::AppSettings, registry::builtin_tools,
-    windows::management::WindowPositionStore, windows::tool_close::ToolCloseChecks,
+    config::{config_store::ConfigFile, unified_config::UnifiedConfig},
+    registry::builtin_tools,
+    windows::management::WindowPositionStore,
+    windows::tool_close::ToolCloseChecks,
     windows::window_operations::WindowOperations,
 };
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
+
+pub enum OpenIntent<'a> {
+    Activate,
+    Prewarm,
+    Background(&'a AtomicBool),
+}
 
 pub fn open(
     app: &AppHandle,
@@ -14,7 +22,7 @@ pub fn open(
     key: Option<&str>,
     title: Option<&str>,
     data: Option<Value>,
-    live: Option<&AtomicBool>,
+    intent: OpenIntent<'_>,
 ) -> Result<(), String> {
     if data
         .as_ref()
@@ -22,28 +30,41 @@ pub fn open(
     {
         return Err("窗口数据超过 64 KiB。".into());
     }
+    let started = std::time::Instant::now();
     let label = builtin_tools::window_label(tool, window, key)?;
     let manifest = builtin_tools::get(tool).ok_or("未知工具。")?;
     let spec = manifest.windows.get(window).ok_or("未知工具窗口。")?;
+    let prewarm = matches!(intent, OpenIntent::Prewarm);
+    if prewarm && (!spec.prewarm || !spec.evictable || window != "main" || spec.temporary) {
+        return Err("该窗口未声明可预热。".into());
+    }
     let checks = app.state::<ToolCloseChecks>();
     let _admission = checks.begin_creation()?;
     let operations = app.state::<WindowOperations>();
     let lock = operations.lock_for(&label).ok_or("工具窗口状态不可用。")?;
     let _lock = lock.lock().map_err(|_| "工具窗口状态不可用。")?;
-    let ensure_live = || {
-        if live.is_some_and(|live| !live.load(Ordering::Acquire))
-            || AppSettings::load(app)?.tool_enabled.get(tool) == Some(&false)
+    let locked = started.elapsed();
+    let config = app.state::<UnifiedConfig>();
+    let enabled_settings = || {
+        let (settings, _) = config.read_tool(ConfigFile::Settings, tool)?;
+        if matches!(intent, OpenIntent::Background(live) if !live.load(Ordering::Acquire))
+            || settings["toolEnabled"] != true
         {
             return Err("工具已停用或正在停止。".into());
         }
-        Ok(())
+        Ok(settings)
     };
-    ensure_live()?;
+    let settings = enabled_settings()?;
     if let Some(window) = app.get_webview_window(&label) {
+        if prewarm {
+            return Ok(());
+        }
         if !operations.has_instance(&label)? {
             return Err("工具窗口正在关闭。".into());
         }
+        super::resources::resume(&window);
         show_window(&window)?;
+        super::resources::activated(&window);
         if let Some(data) = data {
             let instance = operations.update_window_data(&label, data)?;
             if let Err(error) = window.emit(
@@ -53,15 +74,19 @@ pub fn open(
                 log::warn!("无法通知工具读取窗口数据 {label}：{error}");
             }
         }
-        if live.is_none() {
-            window
-                .unminimize()
-                .and_then(|_| window.set_focus())
-                .map_err(|error| error.to_string())?;
+        if matches!(intent, OpenIntent::Activate) {
             if let Err(error) = window.emit("app:tool-window-reopened", ()) {
                 log::warn!("无法发送工具窗口重开通知 {label}：{error}");
             }
+            window.set_focus().map_err(|error| error.to_string())?;
         }
+        super::management::timing(
+            &label,
+            "window.reuse",
+            json!({
+                "queueMs": locked.as_millis(), "totalMs": started.elapsed().as_millis()
+            }),
+        );
         return Ok(());
     }
 
@@ -95,12 +120,7 @@ pub fn open(
     height = height.max(min_height);
     let maximized = match (position, spec.maximize_on_first_open.as_deref()) {
         (Some(position), _) => position.maximized,
-        (None, Some(key)) => app
-            .state::<crate::config::unified_config::UnifiedConfig>()
-            .read_tool(crate::config::config_store::ConfigFile::Settings, tool)?
-            .0[key]
-            .as_bool()
-            .ok_or("窗口最大化设置未声明。")?,
+        (None, Some(key)) => settings[key].as_bool().ok_or("窗口最大化设置未声明。")?,
         _ => false,
     };
     let instance = uuid::Uuid::new_v4().to_string();
@@ -112,10 +132,15 @@ pub fn open(
     if let Some(key) = key {
         url.query_pairs_mut().append_pair("key", key);
     }
+    if prewarm {
+        url.query_pairs_mut().append_pair("prewarm", "1");
+    }
     let mut builder = crate::runtime::app_environment::window(
         app,
         &label,
-        tauri::WebviewUrl::App(format!("/?{}", url.query().expect("generated query")).into()),
+        tauri::WebviewUrl::App(
+            format!("/tool.html?{}", url.query().expect("generated query")).into(),
+        ),
         title.unwrap_or(&spec.title),
     )
     .inner_size(width, height)
@@ -147,21 +172,32 @@ pub fn open(
     } else {
         builder = builder.center();
     }
+    super::management::timing(
+        &label,
+        "window.prepare",
+        json!({
+            "queueMs": locked.as_millis(), "configMs": (started.elapsed()-locked).as_millis(), "prewarm": prewarm
+        }),
+    );
     let window = crate::windows::management::build_managed_window(
         app,
         &label,
         &instance,
         data,
         || builder.build().map_err(|error| error.to_string()),
-        ensure_live,
+        || enabled_settings().map(|_| !prewarm),
     )
     .inspect_err(|_| {
         if let Err(error) = operations.release_cascade_slot(&label, &instance) {
             log::warn!("无法释放工具窗口位置 {label}：{error}");
         }
     })?;
-    log::info!("工具窗口已显示 工具={tool} 窗口={label} 实例={instance}");
-    if live.is_none()
+    if prewarm {
+        super::resources::retained(&window, &instance, true);
+        return Ok(());
+    }
+    super::resources::activated(&window);
+    if matches!(intent, OpenIntent::Activate)
         && let Err(error) = window.unminimize().and_then(|_| window.set_focus())
     {
         log::warn!("无法激活工具窗口 {label}：{error}");
@@ -221,7 +257,17 @@ pub async fn open_builtin_window(
             "window.open",
             1000,
             serde_json::json!({}),
-            || open(&app, &tool, &window, key.as_deref(), None, data, None),
+            || {
+                open(
+                    &app,
+                    &tool,
+                    &window,
+                    key.as_deref(),
+                    None,
+                    data,
+                    OpenIntent::Activate,
+                )
+            },
         )
     })
     .await

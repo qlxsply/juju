@@ -3,7 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { invoke } from "./tauri/invoke";
 import { getVersion } from "@tauri-apps/api/app";
 export { openSettingsWindow, closeCurrentToolWindow } from "../sdk/windows/host";
-import { builtins } from "../tools/builtins";
+import { launcherTools as builtins } from "../tools/metadata";
 import packageJson from "../../package.json";
 import appEntries from "../app/config-declarations.json" with { type: "json" };
 import { resolveAppDefaults } from "../sdk/config/app-defaults.mjs";
@@ -30,6 +30,8 @@ export interface AppSettings {
     logModules: string[];
     returnToLauncherOnToolClose: boolean;
     releaseMemoryOnWindowClose: boolean;
+    resourceMode: "economy" | "balanced" | "performance";
+    prewarmTools: boolean;
     launcherTimeoutMilliseconds: number;
     leaderShortcut: string;
     toolOrder: string[];
@@ -78,6 +80,8 @@ export const defaultAppSettings: AppSettings = {
     logModules: configDefault(declarations, "logModules", "stringArray"),
     returnToLauncherOnToolClose: configDefault(declarations, "returnToLauncherOnToolClose", "boolean"),
     releaseMemoryOnWindowClose: configDefault(declarations, "releaseMemoryOnWindowClose", "boolean"),
+    resourceMode: configDefault(declarations, "resourceMode", "string") as AppSettings["resourceMode"],
+    prewarmTools: configDefault(declarations, "prewarmTools", "boolean"),
     launcherTimeoutMilliseconds: configDefault(declarations, "launcherTimeoutMilliseconds", "number"),
     leaderShortcut: configDefault(declarations, "leaderShortcut", "string", "shortcut"),
     toolOrder: configDefault(declarations, "toolOrder", "stringArray"),
@@ -96,7 +100,11 @@ export async function loadAppSettings(): Promise<AppSettings> {
     try {
         const saved = localStorage.getItem(SETTINGS_KEY);
         if (!saved) return defaultAppSettings;
-        const settings = { ...defaultAppSettings, ...JSON.parse(saved) };
+        const stored = JSON.parse(saved);
+        const settings = { ...defaultAppSettings, ...stored };
+        if (!stored.resourceMode && typeof stored.releaseMemoryOnWindowClose === "boolean") {
+            settings.resourceMode = stored.releaseMemoryOnWindowClose ? "economy" : "performance";
+        }
         if (!environment.development && settings.developerModeAcknowledged !== true) settings.developerMode = false;
         return settings;
     } catch {

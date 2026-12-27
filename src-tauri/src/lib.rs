@@ -95,6 +95,7 @@ mod tool_activation_tests {
     fn settings_section_is_restricted_to_known_pages() {
         for section in [
             "general",
+            "resources",
             "shortcuts",
             "storage",
             "display",
@@ -394,6 +395,7 @@ pub fn run() {
             "settings".into(),
         ]))
         .manage(background::Backgrounds::default())
+        .manage(windows::resources::Resources::default())
         .manage(mysql::MysqlSessions::default())
         .manage(tool_file_transfer::ToolFileDrops::default())
         .manage(update_check::UpdateOperation::default())
@@ -476,7 +478,19 @@ pub fn run() {
             ));
             build_tray(app)?;
             logging::configure(&settings);
-            holidays::start_background(app.handle());
+            windows::resources::configure(app.handle(), &settings);
+            let handle = app.handle().clone();
+            let hidden = settings.start_minimized;
+            let check_updates = ENV.production() && settings.auto_check_updates;
+            std::thread::spawn(move || {
+                if let Err(error) = management::ensure_main_window_with_policy(&handle, hidden) {
+                    log::error!("初始化启动器失败：{error}");
+                }
+                holidays::start_background(&handle);
+                if check_updates {
+                    update_check::start_automatic_check(handle);
+                }
+            });
             if ENV.production() {
                 let autostart = app.autolaunch();
                 let autostart_enabled = autostart.is_enabled().map_err(std::io::Error::other)?;
@@ -503,10 +517,11 @@ pub fn run() {
                 )
                 .collect();
             app.manage(LauncherShortcutStatus(Mutex::new(registered)));
-            for tool in builtin_tools::TOOLS
-                .iter()
-                .filter(|tool| settings.tool_enabled.get(&tool.id) != Some(&false))
-            {
+            for tool in builtin_tools::TOOLS.iter().filter(|tool| {
+                tool.background.is_some()
+                    && tool.background_start == builtin_tools::BackgroundStart::Startup
+                    && settings.tool_enabled.get(&tool.id) != Some(&false)
+            }) {
                 if let Err(error) = app
                     .state::<background::Backgrounds>()
                     .start_initial(app.handle(), tool)
@@ -515,19 +530,15 @@ pub fn run() {
                 }
             }
 
-            if !settings.start_minimized {
-                show_main_from(app.handle(), "startup");
-            }
+            windows::resources::start(app.handle());
 
-            if ENV.production() && settings.auto_check_updates {
-                update_check::start_automatic_check(app.handle().clone());
-            }
             Ok(())
         })
         .build(context)
         .expect("error while building juju desktop application")
-        .run(|_app, event| {
+        .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                windows::resources::stop(app);
                 logging::shutdown();
             }
             if let tauri::RunEvent::ExitRequested { code, api, .. } = event {

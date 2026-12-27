@@ -844,7 +844,7 @@ impl Host {
                     key.as_deref(),
                     title.as_deref(),
                     data,
-                    Some(&live),
+                    tool_windows::OpenIntent::Background(&live),
                 )
             } else {
                 tool_windows::dismiss(&app, &label, &live)
@@ -1289,6 +1289,24 @@ pub async fn run_tool_request(
         ));
     }
     let trace = Trace::from_ipc(diagnostic, window.label(), &format!("{tool}.{method}"));
+    if let Some(manifest) = builtin_tools::get(&tool)
+        && manifest.background_start == builtin_tools::BackgroundStart::OnDemand
+    {
+        let checks = window.state::<crate::windows::tool_close::ToolCloseChecks>();
+        let _lease = checks.begin_creation()?;
+        if !window
+            .state::<crate::windows::window_operations::WindowOperations>()
+            .is_current(window.label(), &instance)?
+        {
+            return Err(ServiceError::new(
+                ErrorCode::Stopped,
+                "工具窗口实例已关闭。",
+            ));
+        }
+        window
+            .state::<Backgrounds>()
+            .start_initial(window.app_handle(), manifest)?;
+    }
     window
         .state::<Backgrounds>()
         .request(&window, &tool, &instance, method, data, trace)

@@ -14,6 +14,7 @@ import {
     Keyboard,
     List,
     Monitor,
+    Gauge,
     RefreshCw,
     Settings as SettingsIcon,
     Puzzle,
@@ -48,6 +49,7 @@ import { builtins } from "../../tools/builtins";
 import { useThemeStore } from "../../design-system/theme-store";
 import { WindowFrame } from "./WindowFrame";
 import { HolidaySettingsPage } from "./HolidaySettingsPage";
+import { ResourceSettings } from "./ResourceSettings";
 import { ToolOrderSettings } from "./ToolOrderSettings";
 import { PathRow, SettingRow, SettingsSection, ShortcutRow, ToolSwitch, ValidatedNumberSetting } from "./settings-controls";
 import { canonicalShortcut } from "./shortcut-utils";
@@ -55,6 +57,7 @@ import { invoke } from "../../services/tauri/invoke";
 
 type PageId =
     | "general"
+    | "resources"
     | "shortcuts"
     | "storage"
     | "display"
@@ -63,6 +66,7 @@ type PageId =
 
 const appNavigation: { id: PageId; label: string; icon: LucideIcon }[] = [
     { id: "general", label: "常用设置", icon: List },
+    { id: "resources", label: "性能与资源", icon: Gauge },
     { id: "shortcuts", label: "快捷键", icon: Keyboard },
     { id: "storage", label: "存储设置", icon: FileText },
     { id: "display", label: "显示设置", icon: Monitor },
@@ -357,13 +361,6 @@ export function SettingsPage({
                 </SettingRow>
             </SettingsSection>
             <SettingsSection title="窗口行为">
-                <SettingRow kind="toggle" label="关闭窗口时释放内存" info="开启后关闭窗口将释放内存，下次打开时重新创建；关闭后保留常用窗口以加快打开速度，内存占用会增加。">
-                    <ToolSwitch
-                        label="关闭窗口时释放内存"
-                        checked={settings.releaseMemoryOnWindowClose}
-                        onChange={(value) => update("releaseMemoryOnWindowClose", value)}
-                    />
-                </SettingRow>
                 <SettingRow kind="toggle" label="工具关闭后重新显示入口">
                     <ToolSwitch
                         label="工具关闭后重新显示入口"
@@ -442,6 +439,7 @@ export function SettingsPage({
     const renderPage = () => {
         if (page === "holidays") return <HolidaySettingsPage onMessage={setError} />;
         if (page === "general") return renderGeneral();
+        if (page === "resources") return <ResourceSettings settings={settings} commit={commit} />;
         if (page === "shortcuts") return renderShortcuts();
         if (page === "storage") {
             return (

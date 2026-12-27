@@ -199,7 +199,7 @@ export default function TextStatsWindow({ view }: { view: string }) {
 | 关窗后继续监控文件 | 界面请求后台、订阅变化并重读状态 | 增加 `background.ts`，注册监听，处理启动、变化、停止与恢复；现有 `host` 足够时不改 Rust。 |
 | SDK 缺少系统服务 | 定义 SDK 类型、调用方式、错误和预览行为 | 按第 9 节增加通用 Rust 服务，按需接入 UI IPC、QuickJS 或两者。 |
 
-**发现与打包过程**：[builtins.ts](../src/tools/builtins.ts) 用 `import.meta.glob` 读取清单和资源，按 `order` 排序，懒加载 `ui.tsx` 与设置页；[App.tsx](../src/app/App.tsx) 根据 `builtin` 和 `view` 选择窗口。`pnpm build` 先执行 `--check`，再进行 TypeScript 和 Vite 构建。Cargo 的 [build.rs](../src-tauri/build.rs) 调用同一生成脚本，在 `OUT_DIR` 写入 `builtin_tools.rs`、`config_declarations.json`、`tool_capabilities.json` 和已声明的后台包，并合并窗口权限。不要另建启动器列表、路由表或 Rust 工具枚举。
+**发现与打包过程**：[builtins.ts](../src/tools/builtins.ts) 用 `import.meta.glob` 读取清单和资源，按 `order` 排序，懒加载 `ui.tsx` 与设置页；[tool.tsx](../src/tool.tsx) 根据 `builtin` 和 `view` 选择窗口。`pnpm build` 先执行 `--check`，再进行 TypeScript 和 Vite 构建。Cargo 的 [build.rs](../src-tauri/build.rs) 调用同一生成脚本，在 `OUT_DIR` 写入 `builtin_tools.rs`、`config_declarations.json`、`tool_capabilities.json` 和已声明的后台包，并合并窗口权限。不要另建启动器列表、路由表或 Rust 工具枚举。
 
 <a id="frontend"></a>
 ## 4. 前端与界面规范
@@ -215,7 +215,7 @@ export default function TextStatsWindow({ view }: { view: string }) {
 ### 4.2 组件、样式与尺寸
 
 - 页面优先从 `components/ju` 选用已有按钮、表单、列表、树、弹窗、提示和滚动区。`components/ui` 存放底层原语；应用和设置页遵守导入限制。新通用组件放在 `components/ju/`，从 `index.ts` 导出，在[设计系统工作台](../src/tools/design-system/)补正常、禁用、错误、加载及键盘示例。
-- [全局入口](../src/styles.css) 只汇总 Tailwind、Air Datepicker、令牌、主题、基础与焦点样式。公共 Ju 组件、日期控件和窗口框架使用同目录普通 CSS，由组件显式引入。Ju 公共类统一用 `ju-` 前缀。
+- [全局入口](../src/styles.css) 只汇总 Tailwind、令牌、主题、基础与焦点样式。Air Datepicker 样式由设置和工具入口加载。公共 Ju 组件、日期控件和窗口框架使用同目录普通 CSS，由组件显式引入。Ju 公共类统一用 `ju-` 前缀。
 - 启动器、设置页、工具使用 Vite CSS Modules。选择器用局部 camelCase；由实际使用者 `import styles from "./stats.module.css"`，通过 `styles.panel` 引用。多状态组合使用 `clsx`、`data-*`、`aria-*`，避免拼接构建后的类名。默认类型声明不校验每个类名，必须核对引用和实际渲染。
 - 优先用组件属性、插槽和 CSS 变量控制外观。必须覆盖公共类时限定在局部类下，如 `.sidebar :global(.ju-button-navHead)`。Portal 不继承原容器的祖先选择器，给弹层自身传局部类。不要在工具里定义裸 `button`、`:root` 或全局 `.ju-button` 覆盖。DOM 查询优先使用 ref、角色或 `data-*`。
 - 复用 [tokens.css](../src/design-system/tokens.css)、[themes.css](../src/design-system/themes.css) 和 [focus.css](../src/design-system/focus.css)。使用语义色、控件高度和行高令牌。验证浅色、深色、跟随系统、键盘焦点与高对比度；不可单靠颜色表达错误。
@@ -258,6 +258,20 @@ export default function TextStatsWindow({ view }: { view: string }) {
 | 临时子窗口 | 按需使用 `temporary`、`cascade`。同一视图需要按对象区分实例时设 `keyed: true`，`main` 禁用该选项。普通窗口不传 key；按键窗口必须提供 1–96 位 ASCII 字母、数字、`-` 或 `_`。 |
 
 ### 打开、复用与数据
+
+前端以 [index.html](../index.html)、[settings.html](../settings.html) 和 [tool.html](../tool.html) 分别启动主界面、设置和工具。三者共用窗口握手和主题。启动器只读取 [工具摘要](../src/tools/metadata.ts)，字段由 [Vite 配置](../vite.config.ts) 从清单提取。旧浏览器预览地址 `/?builtin=json` 和 `/?window=settings` 仍可用。新增工具沿用清单和 `ui.tsx`，无需注册新的 HTML 入口。
+
+大型工具可以在窗口框架和关闭守卫就绪后继续加载编辑器。参考 [JSON 编辑器运行时](../src/tools/json/editor-runtime.ts)：文档和编辑器并行加载，文档就绪前禁止输入。预热由宿主根据本机使用频率自动安排，用户可在“窗口与内存”中开关预热。
+
+启动器随应用常驻。设置中的“性能与资源”控制普通工具窗口：节能模式在关闭时销毁窗口；均衡模式优先保留两个闲置窗口，超过预算时先回收未使用的预热窗口，再按最久未使用顺序回收；性能模式在内存充足时保留已使用的窗口。临时窗口始终在关闭时销毁。回收只影响界面，常驻后台继续运行。
+
+在 `windows.main` 或普通附属窗口中声明 `evictable: true`，允许宿主在隐藏后尝试挂起或回收。默认不参与自动回收，临时窗口和按键窗口不能启用。守卫收到 `evict` 时只检查状态，有未保存内容、进行中的操作或无法判断时立即返回 `false`；不要弹窗、保存、取消任务或抢焦点。宿主只接受当前实例的确认，超时保留窗口。
+
+允许提前加载的主窗口可同时声明 `prewarm: true`。通过 [useWindowPhase](../src/sdk/windows/lifecycle.ts) 区分 `prewarmed`、`active` 和 `hidden`。预热不得创建文档、建立业务连接、弹出对话框或自动执行任务。隐藏时停止可选轮询，恢复后先同步数据。参考 [JSON 工具](../src/tools/json/JsonToolWindow.tsx)。需要应用启动即运行的后台声明 `backgroundStart: "startup"`（默认），仅在收到界面请求后才需要启动的后台可使用 `"onDemand"`，首次启动后保留到工具停用或应用退出。
+
+调度策略见 [resources.rs](../src-tauri/src/windows/resources.rs)。每 5 秒采样一次，空闲时每轮最多预热一个窗口；均衡和性能模式的预热上限分别为 1、2，避免多个 WebView 同时争抢前台启动资源。使用次数保存在 `cache/tool-usage.json`，只含工具 ID 和计数。Windows 取可用物理内存和提交余量中的较小值。初始保留量按物理内存的 5% 计算，限制在 512 MiB 到 2 GiB，给小内存设备留出余量，同时限制高内存设备的回收门槛。低于保留量才触发压力回收；低于两倍保留量时停止预热。均衡模式或内存偏紧时，隐藏满 60 秒可尝试挂起；压力恢复后等待 60 秒再预热。这些是初始策略参数，应根据实际设备日志调整。
+
+升级时，旧 `releaseMemoryOnWindowClose` 为 `true` 映射到节能模式，`false` 映射到性能模式。首次迁移通过统一配置服务在原目录生成 `config.json.backup-*`。回退时退出应用，另存当前配置，再用对应备份恢复 `config.json`。启动耗时可按日志事件 `window.prepare`、`window.start`、`window.frontend`、`window.reuse` 和 `launcher.tray` 核对。前端计时与宿主就绪等待有重叠，不能直接相加。
 
 界面调用 `client.open("detail", recordId, data)` 前须声明 `detail` 且启用 `keyed`。用 `windowKey()` 读取业务键；用 URL 的 `instance` 调 `client.readWindowData<T>(instance)` 读取本次窗口参数。两者用途不同，不能互换。复用窗口时通过 `onWindowEvent("app:builtin-window-data-changed", ...)` 重新读取，处理缺失参数和旧异步结果。参数只传必要、可序列化的数据，禁止在 URL、标题或 key 中放秘密。
 

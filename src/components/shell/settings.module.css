@@ -124,6 +124,16 @@
     font-weight: var(--font-weight-normal);
 }
 
+.window [data-settings-page="resources"] .settingRow {
+    height: auto;
+    padding-block: var(--space-2);
+}
+
+.window [data-settings-page="resources"] .settingDescription {
+    white-space: normal;
+    line-height: var(--line-height-control);
+}
+
 .window .settingControl {
     display: flex;
     height: 100%;

@@ -2,13 +2,15 @@ import { useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getTimeContext, type TimeContext } from "../../services/desktop";
 import { DEMO_TIME_CONTEXT, TimeContextStore } from "./time-context";
+import { useWindowPhase } from "../../sdk/windows/lifecycle";
 
 export function TimeContextProvider({ children }: { children: ReactNode }) {
+    const phase = useWindowPhase();
     const [context, setContext] = useState<TimeContext | null>(() => isTauri() ? null : DEMO_TIME_CONTEXT);
     const [error, setError] = useState("");
 
     useEffect(() => {
-        if (!isTauri()) return;
+        if (!isTauri() || phase === "hidden") return;
         let active = true;
         const refresh = async () => {
             try {
@@ -22,12 +24,12 @@ export function TimeContextProvider({ children }: { children: ReactNode }) {
             }
         };
         void refresh();
-        const timer = window.setInterval(() => void refresh(), 60_000);
+        const timer = phase === "active" ? window.setInterval(() => void refresh(), 60_000) : undefined;
         return () => {
             active = false;
             window.clearInterval(timer);
         };
-    }, []);
+    }, [phase]);
 
     if (!context) {
         return (

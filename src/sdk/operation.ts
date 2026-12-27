@@ -10,6 +10,10 @@ export function activeDialog() {
 
 const layers: { kind: Kind; cancel: Cancel; dialog: HTMLElement | null }[] = [];
 
+export function hasPendingOperation() {
+    return layers.length > 0 || !!activeDialog();
+}
+
 export function registerOperation(cancel: Cancel, kind: Kind = "operation") {
     const layer = { kind, cancel, dialog: activeDialog() };
     layers.push(layer);

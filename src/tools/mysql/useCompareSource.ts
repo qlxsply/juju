@@ -78,7 +78,8 @@ export function useCompareSource(side: Side, context: Sources, invalidate: () =>
     const active = useRef<AbortController | null>(null);
     useOperation({ active: pending, kind: "task", cancel: () => active.current?.abort() });
     useEffect(() => {
-        const unregister = toolCloseCoordinator.register(`mysql-source-${side}`, () => {
+        const unregister = toolCloseCoordinator.register(`mysql-source-${side}`, reason => {
+            if (reason === "evict") return !active.current;
             active.current?.abort();
             return true;
         });

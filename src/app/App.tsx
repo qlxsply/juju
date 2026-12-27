@@ -1,24 +1,26 @@
 import { clsx } from "clsx";
 import styles from "./launcher.module.css";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { LogicalSize } from "@tauri-apps/api/dpi";
-import windowSizes from "./window-sizes.json";
 import { invoke } from "../services/tauri/invoke";
 import { jujuIcon } from "../services/environment";
 import { orderedTools, toolCatalog } from "../tools/catalog";
-import { builtinRoute, findBuiltin } from "../tools/builtins";
+import type { builtinRoute } from "../tools/builtins";
+import { launcherTools } from "../tools/metadata";
 import { launcherTabWrapIndex } from "../tools/launcher-focus.mjs";
 import { toolCloseCoordinator } from "../sdk/windows/tool-close";
 import { windowReadiness } from "../sdk/windows/window-readiness";
-import { JuActionIcon, JuButton, JuIconButton, JuScrollArea } from "../components/ju";
+import { JuActionIcon } from "../components/ju/JuActionIcon";
+import { JuButton } from "../components/ju/JuButton";
+import { JuIconButton } from "../components/ju/JuIconButton";
+import { JuLoading } from "../components/ju/JuLoading";
+import { JuScrollArea } from "../components/ju/JuScrollArea";
+import { setWindowPhase } from "../sdk/windows/lifecycle";
+import { hasPendingOperation } from "../sdk/operation";
 import { useThemeStore } from "../design-system/theme-store";
-import { TimeContextProvider } from "../components/date-time/time-context-provider";
-import { SettingsPage as ReferenceSettingsPage } from "../components/shell/SettingsPage";
-import { WindowFrame, WindowTitleBar } from "../components/shell/WindowFrame";
+import { WindowTitleBar } from "../components/shell/WindowFrame";
 import { useEscapeManager } from "../hooks/useEscapeManager";
-import type { ReactNode } from "react";
 import {
     notifyIssue,
     isTauri,
@@ -32,42 +34,23 @@ import {
     defaultAppSettings,
 } from "../services/desktop";
 
+const entryMs = Math.round(performance.now());
+
 function reportIssue(message: string) {
     void notifyIssue(message).catch((error: unknown) => console.error(message, error));
 }
 
-function BuiltinContent({ children }: { children: ReactNode }) {
-    useEffect(() => windowReadiness.mark("builtin-content"), []);
-    return children;
-}
-
-export function App() {
-    return <AppContent />;
-}
-
-function AppContent() {
+function useWindowSession(builtin: ReturnType<typeof builtinRoute> = null) {
     const nativeLabel = isTauri() ? getCurrentWindow().label : "";
-    const [builtin] = useState(() => builtinRoute(window.location.search));
-    const [view, setView] = useState(() => {
-        if (builtin) return "builtin";
-        if (
-            nativeLabel === "settings" ||
-            new URLSearchParams(window.location.search).get("window") ===
-                "settings"
-        ) {
-            return "settings";
-        }
-        return "launcher";
-    });
     const closingRef = useRef(false);
     const requestClose = useCallback(async () => {
         if (closingRef.current) return;
         if (isTauri()) {
             if (nativeLabel === "main") await hideMainWindow();
             else await getCurrentWindow().close();
-        } else if (view === "settings") setView("launcher");
-        else if (view === "builtin") await closeCurrentToolWindow();
-    }, [nativeLabel, view]);
+        } else if (builtin) await closeCurrentToolWindow();
+        else if (location.pathname === "/settings.html" || new URLSearchParams(location.search).get("window") === "settings") location.assign("/");
+    }, [nativeLabel, builtin]);
     useEscapeManager(requestClose);
     const [appSettings, setAppSettings] =
         useState<AppSettings>(defaultAppSettings);
@@ -94,7 +77,9 @@ function AppContent() {
                     && (!windowReadiness.has("launcher-settings") || !windowReadiness.has("launcher-keyboard")))
                 || (nativeLabel === "settings" && !windowReadiness.has("settings-navigation"))) return;
             readySent = true;
-            void invoke("complete_window_ready", { instance }).catch((error: unknown) => {
+            const mark = performance.getEntriesByName("tool-module")[0];
+            const frontend = { entryMs, moduleMs: mark instanceof PerformanceMark ? mark.detail : undefined, readyMs: Math.round(performance.now()) };
+            void invoke("complete_window_ready", { instance, frontend }).catch((error: unknown) => {
                 console.error("无法确认工具窗口已就绪：", error);
             });
         };
@@ -110,16 +95,24 @@ function AppContent() {
             }).catch((error: unknown) => console.error("无法报告窗口初始化状态：", error));
         }, 5_000);
         const registrations: Promise<void>[] = [];
-        registrations.push(window.listen<{ requestId: string; reason: "exit" | "disable"; instance: string | null }>("app:prepare-tool-close", async ({ payload }) => {
+        if (builtin || nativeLabel === "settings") {
+            const reopened = builtin ? "app:tool-window-reopened" : "app:settings-reopened";
+            registrations.push(window.listen(reopened, () => setWindowPhase("active")).then(track));
+            registrations.push(window.listen("app:tool-window-hidden", () => setWindowPhase("hidden")).then(track));
+        }
+        registrations.push(window.listen<{ requestId: string; reason: "exit" | "disable" | "evict"; instance: string | null }>("app:prepare-tool-close", async ({ payload }) => {
             let allowed = false;
             try {
-                allowed = payload.instance === instance && (!requiresGuard || toolCloseCoordinator.hasGuards()) && await toolCloseCoordinator.prepare(payload.reason);
-                if (allowed) document.documentElement.inert = true;
+                const reclaim = payload.reason === "evict";
+                allowed = payload.instance === instance && (!requiresGuard || toolCloseCoordinator.hasGuards())
+                    && (!reclaim || (builtin?.window.evictable === true && !hasPendingOperation()))
+                    && await toolCloseCoordinator.prepare(payload.reason);
+                if (allowed && !reclaim) document.documentElement.inert = true;
             } catch (error) {
                 console.error("工具关闭检测失败：", error);
             }
             await invoke("complete_tool_close_check", { requestId: payload.requestId, instance, allowed }).catch((error: unknown) => {
-                document.documentElement.inert = false;
+                if (payload.reason !== "evict") document.documentElement.inert = false;
                 console.error("无法响应工具关闭检测：", error);
             });
         }).then(track));
@@ -149,20 +142,9 @@ function AppContent() {
         return () => { active = false; globalThis.clearTimeout(diagnostic); unsubscribeGuard(); unsubscribeReadiness(); stops.forEach((stop) => stop()); document.documentElement.inert = false; };
     }, [builtin, nativeLabel]);
 
-    const launchTool = useCallback(async (toolId: string) => {
-        const tool = toolId.toLowerCase();
-        if (closingRef.current || launcherSettingsError || appSettings.toolEnabled?.[findBuiltin(tool)?.id ?? tool] === false) return;
-        try {
-            await openToolWindow(tool);
-            if (isTauri()) await hideMainWindow();
-        } catch (reason) {
-            reportIssue(`无法打开 ${toolId}：${String(reason)}`);
-            if (isTauri()) await showMainWindow().catch(() => undefined);
-        }
-    }, [appSettings.toolEnabled, launcherSettingsError]);
-
     useEffect(() => {
         let active = true;
+        if (nativeLabel === "settings") return;
         void loadAppSettings()
             .then((settings) => {
                 if (active) {
@@ -182,23 +164,16 @@ function AppContent() {
         return () => {
             active = false;
         };
-    }, []);
+    }, [nativeLabel]);
+
+    useEffect(() => {
+        if (nativeLabel === "settings") useThemeStore.getState().setMode(appSettings.theme);
+    }, [nativeLabel, appSettings.theme]);
 
     useEffect(() => {
         if (nativeLabel !== "main" || !launcherSettingsLoaded) return;
         return windowReadiness.mark("launcher-settings");
     }, [nativeLabel, launcherSettingsLoaded]);
-
-    useEffect(() => {
-        if (!isTauri() || getCurrentWindow().label !== "main") return;
-        const { width, height } = view === "settings" ? windowSizes.settings : windowSizes.launcher;
-        void getCurrentWindow()
-            .setSize(new LogicalSize(width, height))
-            .catch(() => undefined);
-        void getCurrentWindow()
-            .setResizable(view === "settings")
-            .catch(() => undefined);
-    }, [view]);
 
     useEffect(() => {
         if (!isTauri()) return;
@@ -230,6 +205,38 @@ function AppContent() {
         });
         return () => { active = false; unlisten?.(); };
     }, [nativeLabel]);
+
+    return { nativeLabel, appSettings, setAppSettings, launcherSettingsError, closingRef, requestClose };
+}
+
+export function WindowSession({ builtin, children }: {
+    builtin?: ReturnType<typeof builtinRoute>;
+    children: (session: ReturnType<typeof useWindowSession>) => React.ReactNode;
+}) {
+    return children(useWindowSession(builtin));
+}
+
+export function App() {
+    const { nativeLabel, appSettings, launcherSettingsError, closingRef } = useWindowSession();
+    const pendingTools = useRef(new Set<string>());
+    const [launching, setLaunching] = useState<ReadonlySet<string>>(() => new Set());
+    const launchTool = useCallback(async (toolId: string) => {
+        const id = toolId.toLowerCase();
+        const tool = launcherTools.find(entry => entry.id === id || entry.aliases?.includes(id))?.id;
+        if (!tool || closingRef.current || launcherSettingsError || appSettings.toolEnabled?.[tool] === false || pendingTools.current.has(tool)) return;
+        pendingTools.current.add(tool);
+        setLaunching(new Set(pendingTools.current));
+        try {
+            await openToolWindow(tool);
+            if (isTauri()) await hideMainWindow();
+        } catch (reason) {
+            reportIssue(`无法打开 ${toolId}：${String(reason)}`);
+            if (isTauri()) await showMainWindow().catch(() => undefined);
+        } finally {
+            pendingTools.current.delete(tool);
+            setLaunching(new Set(pendingTools.current));
+        }
+    }, [appSettings.toolEnabled, closingRef, launcherSettingsError]);
 
     useEffect(() => {
         let active = true;
@@ -272,26 +279,6 @@ function AppContent() {
         };
     }, [launchTool, nativeLabel]);
 
-    if (view === "builtin" && builtin) {
-        const View = builtin.tool.View;
-        return <TimeContextProvider>
-            <WindowFrame spec={builtin.window} icon={builtin.tool.icon} onClose={requestClose}>
-                <Suspense fallback={<div className="tool-loading">正在加载工具…</div>}>
-                    <BuiltinContent><View view={builtin.view} /></BuiltinContent>
-                </Suspense>
-            </WindowFrame>
-        </TimeContextProvider>;
-    }
-    if (view === "settings") {
-        return (
-            <TimeContextProvider><ReferenceSettingsPage
-                settings={appSettings}
-                onBack={() => void requestClose().catch(error => reportIssue(`无法关闭设置窗口：${String(error)}`))}
-                onSettingsChanged={setAppSettings}
-            /></TimeContextProvider>
-        );
-    }
-
     return (
         <>
           <Launcher
@@ -305,21 +292,24 @@ function AppContent() {
                         },
                     );
                 } else {
-                    setView("settings");
+                    location.assign("/settings.html?window=settings");
                 }
             }}
               onSelectTool={launchTool}
+              launching={launching}
           />
         </>
     );
 }
 
 function Launcher({
+    launching,
     settings,
     settingsError,
     onOpenSettings,
     onSelectTool,
 }: {
+    launching: ReadonlySet<string>;
     settings: AppSettings;
     settingsError: string;
     onOpenSettings: () => void;
@@ -409,6 +399,7 @@ function Launcher({
                         <JuButton
                             key={tool.id}
                             data-launch-tool={tool.id}
+                            aria-disabled={launching.has(tool.id) || undefined}
                             variant="launcher"
                             onClick={() => onSelectTool(tool.id)}
                         >
@@ -420,12 +411,12 @@ function Launcher({
                             <span className={styles.launcherToolName}>
                                 {tool.title}
                             </span>
-                            <span
+                            {launching.has(tool.id) ? <JuLoading label="正在启动" /> : <span
                                 className={styles.key}
                                 aria-label={`快捷键 ${tool.key}`}
                             >
                                 {tool.key}
-                            </span>
+                            </span>}
                         </JuButton>
                     ))}
                 </JuScrollArea>

@@ -11,6 +11,14 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 use tauri::{AppHandle, Manager};
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ResourceMode {
+    Economy,
+    Balanced,
+    Performance,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
@@ -32,6 +40,8 @@ pub struct AppSettings {
     pub log_modules: Vec<String>,
     pub return_to_launcher_on_tool_close: bool,
     pub release_memory_on_window_close: bool,
+    pub resource_mode: ResourceMode,
+    pub prewarm_tools: bool,
     pub launcher_timeout_milliseconds: u32,
     pub leader_shortcut: String,
     pub tool_order: Vec<String>,
@@ -324,6 +334,8 @@ impl Default for AppSettings {
             log_modules: app_default("config", "logModules"),
             return_to_launcher_on_tool_close: app_default("config", "returnToLauncherOnToolClose"),
             release_memory_on_window_close: app_default("config", "releaseMemoryOnWindowClose"),
+            resource_mode: app_default("config", "resourceMode"),
+            prewarm_tools: app_default("config", "prewarmTools"),
             launcher_timeout_milliseconds: app_default("config", "launcherTimeoutMilliseconds"),
             leader_shortcut: app_default("shortcut", "leaderShortcut"),
             tool_order: app_default("config", "toolOrder"),
@@ -414,6 +426,10 @@ impl AppSettings {
         let declared: Value =
             serde_json::from_str(include_str!("../../../src/app/config-declarations.json"))
                 .map_err(|error| error.to_string())?;
+        let legacy_release = changes
+            .get("releaseMemoryOnWindowClose")
+            .and_then(Value::as_bool);
+        let mode_changed = changes.contains_key("resourceMode");
         for (key, value) in changes {
             if matches!(key.as_str(), "toolKeys" | "toolGlobalShortcuts") {
                 let existing = fields[&key].as_object_mut().ok_or("工具快捷键设置无效。")?;
@@ -435,6 +451,15 @@ impl AppSettings {
             }
         }
         let mut next: Self = serde_json::from_value(fields).map_err(|error| error.to_string())?;
+        if mode_changed {
+            next.release_memory_on_window_close = next.resource_mode == ResourceMode::Economy;
+        } else if let Some(release) = legacy_release {
+            next.resource_mode = if release {
+                ResourceMode::Economy
+            } else {
+                ResourceMode::Performance
+            };
+        }
         next.config_revision = config_revision;
         next.shortcuts_revision = shortcuts_revision;
         Ok(next)

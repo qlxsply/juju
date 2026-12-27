@@ -3,6 +3,13 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 type EmbeddedTool = (&'static str, &'static [u8], Option<&'static str>);
+#[derive(Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum BackgroundStart {
+    #[default]
+    Startup,
+    OnDemand,
+}
 const EMBEDDED: &[EmbeddedTool] = include!(concat!(env!("OUT_DIR"), "/builtin_tools.rs"));
 
 #[derive(Deserialize)]
@@ -18,6 +25,8 @@ pub struct Manifest {
     #[serde(default)]
     pub shortcut_settings: bool,
     pub windows: BTreeMap<String, WindowSpec>,
+    #[serde(default)]
+    pub background_start: BackgroundStart,
     #[serde(skip)]
     pub icon: &'static [u8],
     #[serde(skip)]
@@ -37,6 +46,10 @@ pub struct WindowSpec {
     pub resizable: bool,
     #[serde(default)]
     pub temporary: bool,
+    #[serde(default)]
+    pub prewarm: bool,
+    #[serde(default)]
+    pub evictable: bool,
     #[serde(default)]
     pub keyed: bool,
     #[serde(default)]

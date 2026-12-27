@@ -117,7 +117,11 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
                 AppSettings::save(app, &current, &next)?;
                 settings_committed = true;
             }
-            if enabled {
+            if enabled
+                && builtin.is_some_and(|tool| {
+                    tool.background_start == builtin_tools::BackgroundStart::Startup
+                })
+            {
                 start()?;
             }
             if !enabled {
@@ -177,6 +181,7 @@ fn change_tool_enabled(app: &AppHandle, id: &str, enabled: bool) -> Result<AppSe
             !enabled
         );
         let saved = AppSettings::load(app)?;
+        crate::windows::resources::configure(app, &saved);
         let _ = app.emit("app:settings-changed", saved.clone());
         Ok(saved)
     })();

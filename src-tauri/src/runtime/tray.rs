@@ -21,9 +21,18 @@ fn open_main_from_tray(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let _lease = lease;
-        if let Err(error) = ensure_main_window_with_policy(&app, true) {
+        let started = std::time::Instant::now();
+        if let Err(error) = ensure_main_window_with_policy(&app, false) {
             log::error!("无法从托盘打开主界面：{error}");
+            return;
         }
+        crate::logging::Trace::root("launcher", "launcher.show", "tray").event(
+            log::Level::Info,
+            "windows",
+            "launcher.tray",
+            "托盘唤醒",
+            serde_json::json!({"totalMs": started.elapsed().as_millis()}),
+        );
     });
 }
 

@@ -12,6 +12,15 @@ use tauri::Emitter;
 use tauri::Manager;
 use tauri::{AppHandle, PhysicalPosition, Position, State, WindowEvent};
 
+pub(super) fn timing(label: &str, event: &str, mut data: serde_json::Value) {
+    let (tool, view) = builtin_tools::window_identity(label).unwrap_or((label, "main"));
+    data["target"] = serde_json::json!(tool);
+    data["view"] = serde_json::json!(view);
+    let trace =
+        logging::Trace::current().unwrap_or_else(|| logging::Trace::root(tool, event, "system"));
+    trace.event(log::Level::Info, "windows", event, "窗口启动计时", data);
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowPosition {
@@ -76,13 +85,7 @@ pub(crate) async fn hide_main_window(
                 window.is_maximized().unwrap_or(true),
             );
         }
-        if AppSettings::load(&app)?.release_memory_on_window_close {
-            launcher_destroy::destroy(&window)?;
-            operations.remove("main", &instance)?;
-        } else {
-            window.hide().map_err(|error| error.to_string())?;
-        }
-        Ok(())
+        window.hide().map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -233,20 +236,12 @@ fn close_window(
             entry.maximized = maximized;
         }
     }
-    let return_to_launcher = {
-        let preferred = AppSettings::load(&app)
-            .map(|settings| settings.return_to_launcher_on_tool_close)
-            .unwrap_or_else(|error| {
-                log::warn!(
-                    "Could not read the launcher return preference while closing {label}: {error}"
-                );
-                false
-            });
-        should_return_to_launcher_on_close(&label, preferred)
-    };
+    let settings = AppSettings::load(&app)?;
+    let return_to_launcher =
+        should_return_to_launcher_on_close(&label, settings.return_to_launcher_on_tool_close);
     let destroy = should_destroy_closed_window(
         &label,
-        AppSettings::load(&app)?.release_memory_on_window_close,
+        settings.resource_mode == crate::config::settings::ResourceMode::Economy,
     );
     if destroy {
         window.destroy().map_err(|error| error.to_string())?;
@@ -257,6 +252,12 @@ fn close_window(
         }
     } else {
         window.hide().map_err(|error| error.to_string())?;
+        if let Err(error) = window.emit("app:tool-window-hidden", ()) {
+            log::warn!("无法通知窗口已隐藏 {label}：{error}");
+        }
+        if let Some(instance) = instance.as_deref() {
+            super::resources::retained(&window, instance, false);
+        }
     }
     if label == "settings" {
         let _ = app.emit_to("main", "app:settings-closed", ());
@@ -280,7 +281,7 @@ pub(crate) fn build_managed_window(
     instance: &str,
     initial_data: Option<serde_json::Value>,
     build: impl FnOnce() -> Result<tauri::WebviewWindow, String>,
-    before_show: impl FnOnce() -> Result<(), String>,
+    before_show: impl FnOnce() -> Result<bool, String>,
 ) -> Result<tauri::WebviewWindow, String> {
     let ready = app.state::<window_ready::WindowReady>();
     let operations = app.state::<window_operations::WindowOperations>();
@@ -289,6 +290,7 @@ pub(crate) fn build_managed_window(
         ready.cancel(instance);
         return Err(error);
     }
+    let started = std::time::Instant::now();
     let window = match build() {
         Ok(window) => window,
         Err(error) => {
@@ -297,11 +299,13 @@ pub(crate) fn build_managed_window(
             return Err(error);
         }
     };
+    let built = started.elapsed();
     let cleanup_app = app.clone();
     let cleanup_label = label.to_string();
     let cleanup_instance = instance.to_string();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
+            super::resources::forget(&cleanup_app, &cleanup_label, &cleanup_instance);
             if let Err(error) = cleanup_app
                 .state::<window_operations::WindowOperations>()
                 .remove(&cleanup_label, &cleanup_instance)
@@ -335,7 +339,14 @@ pub(crate) fn build_managed_window(
             "等待窗口 {label} 就绪超时。页面可能未加载、初始化失败或未完成就绪握手。"
         ));
     }
-    if let Err(error) = before_show().and_then(|()| tool_windows::show_window(&window)) {
+    let mounted = started.elapsed();
+    if let Err(error) = before_show().and_then(|show| {
+        if show {
+            tool_windows::show_window(&window)
+        } else {
+            Ok(())
+        }
+    }) {
         if label == "main" {
             if let Err(cleanup) = launcher_destroy::destroy(&window) {
                 return Err(format!("{error}；清理窗口失败：{cleanup}"));
@@ -346,6 +357,14 @@ pub(crate) fn build_managed_window(
         let _ = operations.remove(label, instance);
         return Err(error);
     }
+    timing(
+        label,
+        "window.start",
+        serde_json::json!({
+            "buildMs": built.as_millis(), "readyMs": (mounted-built).as_millis(),
+            "presentMs": (started.elapsed()-mounted).as_millis()
+        }),
+    );
     Ok(window)
 }
 
@@ -358,7 +377,17 @@ pub(crate) fn request_tool_window(app: &AppHandle, id: &str) -> Result<(), Strin
         "window.open",
         1000,
         serde_json::json!({"target":tool.id}),
-        || tool_windows::open(app, &tool.id, "main", None, None, None, None),
+        || {
+            tool_windows::open(
+                app,
+                &tool.id,
+                "main",
+                None,
+                None,
+                None,
+                tool_windows::OpenIntent::Activate,
+            )
+        },
     )
 }
 
@@ -388,8 +417,25 @@ pub(crate) fn complete_window_ready(
     window: tauri::WebviewWindow,
     ready: State<'_, window_ready::WindowReady>,
     instance: String,
+    frontend: Option<FrontendTiming>,
 ) -> Result<(), String> {
-    ready.complete(&instance, window.label())
+    ready.complete(&instance, window.label())?;
+    if let Some(metrics) = frontend {
+        timing(
+            window.label(),
+            "window.frontend",
+            serde_json::json!(metrics),
+        );
+    }
+    Ok(())
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FrontendTiming {
+    entry_ms: u32,
+    module_ms: Option<u32>,
+    ready_ms: u32,
 }
 
 #[tauri::command]
@@ -490,7 +536,7 @@ fn restored_launcher_position(app: &AppHandle) -> Option<PhysicalPosition<i32>> 
 
 pub(crate) fn ensure_main_window_with_policy(
     app: &AppHandle,
-    ignore_existing: bool,
+    start_hidden: bool,
 ) -> Result<(), String> {
     let checks = app.state::<tool_close::ToolCloseChecks>();
     let _admission = checks.begin_creation()?;
@@ -498,22 +544,13 @@ pub(crate) fn ensure_main_window_with_policy(
     let lock = operations.lock_for("main").ok_or("主界面未注册。")?;
     let _guard = lock.lock().map_err(|_| "主界面状态不可用。")?;
     if let Some(window) = app.get_webview_window("main") {
-        if ignore_existing
-            && window
-                .is_visible()
-                .map_err(|error| format!("检查主界面可见状态失败：{error}"))?
-        {
+        if start_hidden {
             return Ok(());
         }
         if !operations.has_instance("main")? {
             return Err("主界面正在关闭，请稍后重试。".into());
         }
-        window
-            .show()
-            .map_err(|error| format!("显示主界面失败：{error}"))?;
-        window
-            .unminimize()
-            .map_err(|error| format!("恢复主界面失败：{error}"))?;
+        tool_windows::show_window(&window)?;
         window
             .set_focus()
             .map_err(|error| format!("激活主界面失败：{error}"))?;
@@ -556,9 +593,9 @@ pub(crate) fn ensure_main_window_with_policy(
                 }
                 Ok(window)
             },
-            || Ok(()),
+            || Ok(!start_hidden),
         )?;
-        if let Err(error) = window.set_focus() {
+        if !start_hidden && let Err(error) = window.set_focus() {
             log::warn!("无法激活主界面：{error}");
         }
     }
@@ -568,7 +605,7 @@ pub(crate) fn ensure_main_window_with_policy(
 pub(crate) fn valid_settings_section(section: &str) -> bool {
     matches!(
         section,
-        "general" | "shortcuts" | "storage" | "display" | "holidays" | "updates"
+        "general" | "shortcuts" | "storage" | "display" | "holidays" | "updates" | "resources"
     ) || builtin_tools::get(section).is_some_and(|tool| tool.settings || tool.shortcut_settings)
 }
 
@@ -602,7 +639,7 @@ pub(crate) fn request_settings_window(
     }
     let instance = uuid::Uuid::new_v4().to_string();
     let url = format!(
-        "/?window=settings&instance={instance}{}",
+        "/settings.html?window=settings&instance={instance}{}",
         section
             .map(|section| format!("&section={section}"))
             .unwrap_or_default()

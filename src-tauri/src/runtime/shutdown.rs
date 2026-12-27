@@ -67,13 +67,13 @@ pub(crate) async fn restart_for_data_root(window: tauri::WebviewWindow) -> Resul
 }
 
 pub(crate) fn exit_app(app: &AppHandle) {
-    if !app.state::<tool_close::ToolCloseChecks>().begin_exit() {
-        return;
-    }
     let app = app.clone();
     std::thread::spawn(move || {
-        let _ = app.emit("app:exit-check-started", ());
         let checks = app.state::<tool_close::ToolCloseChecks>();
+        if !checks.wait_for_exit() {
+            return;
+        }
+        let _ = app.emit("app:exit-check-started", ());
         let result = (|| {
             drop(
                 SETTINGS_TRANSACTION_LOCK

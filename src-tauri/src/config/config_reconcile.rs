@@ -257,6 +257,14 @@ pub fn reconcile(raw: Option<&[u8]>, declarations: &[Declaration]) -> Result<Rec
                 backup_required = true;
                 declaration.default.clone()
             }
+            None if declaration.owner == Owner::App
+                && declaration.id == "resourceMode"
+                && let Some(release) = current
+                    .and_then(|root| root["app"]["releaseMemoryOnWindowClose"].as_bool()) =>
+            {
+                backup_required = true;
+                json!(if release { "economy" } else { "performance" })
+            }
             None => declaration.default.clone(),
         };
         match &declaration.owner {
@@ -309,6 +317,24 @@ fn has_removed_values(old: &Value, next: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resource_mode_migration_preserves_old_choice_once() {
+        let rules = generated_declarations("config").unwrap();
+        let fresh = reconcile(None, &rules).unwrap();
+        assert_eq!(fresh.document["app"]["resourceMode"], "balanced");
+        for (release, mode) in [(true, "economy"), (false, "performance")] {
+            let mut old = fresh.document.clone();
+            old["app"].as_object_mut().unwrap().remove("resourceMode");
+            old["app"]["releaseMemoryOnWindowClose"] = json!(release);
+            let result = reconcile(Some(&serde_json::to_vec(&old).unwrap()), &rules).unwrap();
+            assert_eq!(result.document["app"]["resourceMode"], mode);
+            assert!(result.backup_required);
+            let again =
+                reconcile(Some(&serde_json::to_vec(&result.document).unwrap()), &rules).unwrap();
+            assert!(!again.changed && !again.backup_required);
+        }
+    }
 
     fn declarations() -> Vec<Declaration> {
         vec![

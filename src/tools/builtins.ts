@@ -10,6 +10,8 @@ export interface BuiltinWindow {
     minHeight?: number;
     decorations?: false;
     temporary?: boolean;
+    prewarm?: boolean;
+    evictable?: boolean;
     cascade?: boolean;
     fitHeight?: boolean;
     returnToLauncher?: boolean;
@@ -22,7 +24,7 @@ export interface BuiltinWindow {
     handlesClose?: boolean;
 }
 
-interface BuiltinManifest {
+export interface BuiltinManifest {
     id: string;
     title: string;
     defaultKey: string;
@@ -33,6 +35,7 @@ interface BuiltinManifest {
     shortcutSettings?: boolean;
     settings?: boolean;
     background?: string;
+    backgroundStart?: "startup" | "onDemand";
     windows: Record<string, BuiltinWindow>;
 }
 
@@ -57,7 +60,7 @@ export const builtins = Object.values(declarations).sort((a, b) => a.order - b.o
         data ? data().then(module => module.settingsCache.refresh()) : Promise.resolve(),
     ]).then(() => undefined));
     const config = configDeclarations[`./${manifest.id}/config-declarations.json`] ?? [];
-    return { ...manifest, config, iconPath, icon: icons[iconPath], View: lazy(entry), Settings: settings && lazy(settings),
+    return { ...manifest, config, iconPath, icon: icons[iconPath], loadView: entry, Settings: settings && lazy(settings),
         loadSettings, resolvedSettings: () => resolvedSettings };
 });
 

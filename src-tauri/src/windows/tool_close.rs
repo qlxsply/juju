@@ -54,6 +54,7 @@ pub fn destroy_in_order(
 pub struct ToolCloseChecks {
     pending: Mutex<Pending>,
     admission: Mutex<Admission>,
+    idle: std::sync::Condvar,
 }
 
 #[derive(Default)]
@@ -70,11 +71,31 @@ impl Drop for CreationLease<'_> {
     fn drop(&mut self) {
         if let Ok(mut admission) = self.checks.admission.lock() {
             admission.creating -= 1;
+            if admission.creating == 0 {
+                self.checks.idle.notify_all();
+            }
         }
     }
 }
 
 impl ToolCloseChecks {
+    pub fn wait_for_exit(&self) -> bool {
+        let Ok(mut admission) = self.admission.lock() else {
+            return false;
+        };
+        if admission.exiting {
+            return false;
+        }
+        admission.exiting = true;
+        while admission.creating != 0 {
+            let Ok(next) = self.idle.wait(admission) else {
+                return false;
+            };
+            admission = next;
+        }
+        true
+    }
+
     pub fn begin_exit(&self) -> bool {
         let Ok(mut admission) = self.admission.lock() else {
             return false;
@@ -97,6 +118,12 @@ impl ToolCloseChecks {
             .lock()
             .map(|admission| admission.exiting)
             .unwrap_or(true)
+    }
+
+    pub fn is_idle(&self) -> bool {
+        self.admission
+            .lock()
+            .is_ok_and(|state| !state.exiting && state.creating == 0)
     }
 
     pub fn begin_creation(&self) -> Result<CreationLease<'_>, String> {
@@ -143,9 +170,10 @@ impl ToolCloseChecks {
     }
 
     pub fn check_window(&self, app: &AppHandle, label: &str, reason: &str) -> Result<bool, String> {
-        if app.get_webview_window(label).is_none() {
+        let Some(window) = app.get_webview_window(label) else {
             return Ok(true);
-        }
+        };
+        super::resources::resume(&window);
         let operations = app.state::<crate::windows::window_operations::WindowOperations>();
         let instance = if operations.lock_for(label).is_some() {
             Some(
@@ -170,7 +198,11 @@ impl ToolCloseChecks {
         );
         let result = match sent {
             Ok(()) => receiver
-                .recv_timeout(Duration::from_secs(300))
+                .recv_timeout(if reason == "evict" {
+                    Duration::from_secs(1)
+                } else {
+                    Duration::from_secs(300)
+                })
                 .map_err(|_| format!("等待窗口 {label} 的关闭检测超时。")),
             Err(error) => Err(format!("无法请求窗口 {label} 的关闭检测：{error}")),
         };
@@ -296,6 +328,23 @@ mod tests {
         assert!(checks.begin_creation().is_err());
         checks.end_exit();
         assert!(checks.begin_creation().is_ok());
+    }
+
+    #[test]
+    fn exit_waits_for_prewarm_and_prevents_another_creation() {
+        let checks = ToolCloseChecks::default();
+        let lease = checks.begin_creation().unwrap();
+        std::thread::scope(|scope| {
+            let exiting = scope.spawn(|| checks.wait_for_exit());
+            while !checks.is_busy() {
+                std::thread::yield_now();
+            }
+            assert!(checks.begin_creation().is_err());
+            drop(lease);
+            assert!(exiting.join().unwrap());
+        });
+        checks.end_exit();
+        assert!(checks.is_idle());
     }
 
     #[test]
