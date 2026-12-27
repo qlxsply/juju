@@ -97,8 +97,12 @@ function useWindowSession(builtin: ReturnType<typeof builtinRoute> = null) {
         const registrations: Promise<void>[] = [];
         if (builtin || nativeLabel === "settings") {
             const reopened = builtin ? "app:tool-window-reopened" : "app:settings-reopened";
-            registrations.push(window.listen(reopened, () => setWindowPhase("active")).then(track));
-            registrations.push(window.listen("app:tool-window-hidden", () => setWindowPhase("hidden")).then(track));
+            registrations.push(window.listen<string>(reopened, ({ payload }) => {
+                if (active && instance && payload === instance) setWindowPhase("active");
+            }).then(track));
+            registrations.push(window.listen<string>("app:tool-window-hidden", ({ payload }) => {
+                if (active && instance && payload === instance) setWindowPhase("hidden");
+            }).then(track));
         }
         registrations.push(window.listen<{ requestId: string; reason: "exit" | "disable" | "evict"; instance: string | null }>("app:prepare-tool-close", async ({ payload }) => {
             let allowed = false;

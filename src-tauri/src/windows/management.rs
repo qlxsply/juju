@@ -252,7 +252,11 @@ fn close_window(
         }
     } else {
         window.hide().map_err(|error| error.to_string())?;
-        if let Err(error) = window.emit("app:tool-window-hidden", ()) {
+        if let Err(error) = app.emit_to(
+            label.as_str(),
+            "app:tool-window-hidden",
+            instance.as_deref(),
+        ) {
             log::warn!("无法通知窗口已隐藏 {label}：{error}");
         }
         if let Some(instance) = instance.as_deref() {
@@ -622,15 +626,15 @@ pub(crate) fn request_settings_window(
     let lock = operations.lock_for("settings").ok_or("设置窗口未注册。")?;
     let _lock = lock.lock().map_err(|_| "设置窗口状态不可用。")?;
     if let Some(window) = app.get_webview_window("settings") {
-        if !operations.has_instance("settings")? {
-            return Err("设置窗口正在关闭，请稍后重试。".into());
-        }
+        let instance = operations
+            .current_instance("settings")?
+            .ok_or("设置窗口正在关闭，请稍后重试。")?;
         if let Some(section) = section {
             app.emit_to("settings", "app:navigate-settings", section)
                 .map_err(|error| error.to_string())?;
         }
         if !window.is_visible().map_err(|error| error.to_string())? {
-            app.emit_to("settings", "app:settings-reopened", ())
+            app.emit_to("settings", "app:settings-reopened", &instance)
                 .map_err(|error| error.to_string())?;
         }
         window.show().map_err(|error| error.to_string())?;

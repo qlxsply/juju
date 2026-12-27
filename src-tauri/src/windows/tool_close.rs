@@ -173,7 +173,7 @@ impl ToolCloseChecks {
         let Some(window) = app.get_webview_window(label) else {
             return Ok(true);
         };
-        super::resources::resume(&window);
+        super::resources::resume(&window)?;
         let operations = app.state::<crate::windows::window_operations::WindowOperations>();
         let instance = if operations.lock_for(label).is_some() {
             Some(

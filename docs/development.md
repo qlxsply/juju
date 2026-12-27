@@ -182,11 +182,13 @@ export default function Counter() {
 | 均衡 `balanced` | 隐藏，闲置池优先保留两个窗口 | 1 个，受闲置池预算限制 |
 | 性能 `performance` | 隐藏，内存紧张时才自动回收 | 2 个，已使用窗口没有固定数量上限 |
 
-[性能与资源](../src/components/shell/ResourceSettings.tsx) 提供模式选择和空闲预热开关。节能模式隐藏开关。宿主按本机使用频率自动选择可预热工具；`cache/tool-usage.json` 只保存工具 ID 和计数。新配置默认均衡，旧 `releaseMemoryOnWindowClose` 为 `true` 时迁移到节能，为 `false` 时迁移到性能。
+[性能与资源](../src/components/shell/ResourceSettings.tsx) 提供模式选择和空闲预热开关。节能模式隐藏开关。宿主按本机使用频率自动选择可预热工具；`cache/tool-usage.json` 只保存工具 ID 和计数。资源模式只写入 `resourceMode`，默认均衡。首次迁移会备份并移除 `releaseMemoryOnWindowClose`，只有缺少 `resourceMode` 时才用旧值推导模式：`true` 对应节能，`false` 对应性能。
 
 主窗口同时声明 `evictable: true` 和 `prewarm: true` 才能预热。通过 [useWindowPhase](../src/sdk/windows/lifecycle.ts) 区分 `prewarmed`、`active`、`hidden`。预热期间可加载模块，禁止自动建档、连接业务数据库或执行用户操作；隐藏后停掉可选轮询，恢复时重新同步。WebView2 挂起由宿主管理，页面无需增加第四种状态。
 
-[resources.rs](../src-tauri/src/windows/resources.rs) 每 5 秒尝试调度，优先处理需要回收或挂起的窗口。先选尚未使用的预热窗口，再按隐藏时间从早到晚处理。均衡模式或内存偏紧时，隐藏满 60 秒可尝试挂起。资源充足且近期没有打开工具时，每轮最多预热一个窗口。
+[resources.rs](../src-tauri/src/windows/resources.rs) 每 5 秒尝试调度。关闭预热或降低上限时，超出预算的未激活窗口通过关闭检查后逐个释放。回收优先于挂起，先选尚未使用的预热窗口，再按隐藏时间从早到晚处理。均衡模式或内存偏紧时，隐藏满 60 秒可尝试挂起。被拒绝的窗口跳过下一轮检查，其他窗口仍可调度。资源充足且近期没有打开工具时，每轮最多预热一个窗口。
+
+宿主通过 `emit_to` 定向发送隐藏和重开通知，页面只接收当前实例的状态更新。恢复挂起窗口时，宿主先确认 WebView2 已恢复，再显示窗口。验证页面状态是否保留时，用构建后的静态资源排除 Vite 开发客户端断线重载的影响，同时核对窗口实例、页面内存状态和宿主日志。
 
 Windows 取可用物理内存与提交余量的较小值。保留量为物理内存的 5%，下限 512 MiB、上限 2 GiB；低于两倍保留量暂停预热，低于保留量触发压力回收。压力异常或未知会延后预热。这些参数用于限制预热竞争、避免频繁销毁重建；调整时对照实际设备日志和策略测试。
 

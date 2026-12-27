@@ -29,7 +29,6 @@ export interface AppSettings {
     developerModeAcknowledged: boolean;
     logModules: string[];
     returnToLauncherOnToolClose: boolean;
-    releaseMemoryOnWindowClose: boolean;
     resourceMode: "economy" | "balanced" | "performance";
     prewarmTools: boolean;
     launcherTimeoutMilliseconds: number;
@@ -79,7 +78,6 @@ export const defaultAppSettings: AppSettings = {
     developerModeAcknowledged: configDefault(declarations, "developerModeAcknowledged", "boolean"),
     logModules: configDefault(declarations, "logModules", "stringArray"),
     returnToLauncherOnToolClose: configDefault(declarations, "returnToLauncherOnToolClose", "boolean"),
-    releaseMemoryOnWindowClose: configDefault(declarations, "releaseMemoryOnWindowClose", "boolean"),
     resourceMode: configDefault(declarations, "resourceMode", "string") as AppSettings["resourceMode"],
     prewarmTools: configDefault(declarations, "prewarmTools", "boolean"),
     launcherTimeoutMilliseconds: configDefault(declarations, "launcherTimeoutMilliseconds", "number"),
@@ -100,10 +98,10 @@ export async function loadAppSettings(): Promise<AppSettings> {
     try {
         const saved = localStorage.getItem(SETTINGS_KEY);
         if (!saved) return defaultAppSettings;
-        const stored = JSON.parse(saved);
+        const { releaseMemoryOnWindowClose, ...stored } = JSON.parse(saved);
         const settings = { ...defaultAppSettings, ...stored };
-        if (!stored.resourceMode && typeof stored.releaseMemoryOnWindowClose === "boolean") {
-            settings.resourceMode = stored.releaseMemoryOnWindowClose ? "economy" : "performance";
+        if (!stored.resourceMode && typeof releaseMemoryOnWindowClose === "boolean") {
+            settings.resourceMode = releaseMemoryOnWindowClose ? "economy" : "performance";
         }
         if (!environment.development && settings.developerModeAcknowledged !== true) settings.developerMode = false;
         return settings;

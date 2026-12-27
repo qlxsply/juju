@@ -16,7 +16,7 @@ export function ResourceSettings({ settings, commit }: { settings: AppSettings; 
                 info="启动器始终保留。临时窗口关闭后销毁。自动回收会跳过未通过安全检查的窗口，日程提醒后台继续运行。">
                 <JuSelect ariaLabel="资源管理模式" value={mode.value} options={[...modes]} onValueChange={value => {
                     const next = modes.find(option => option.value === value);
-                    if (next) void commit({ ...settings, resourceMode: next.value, releaseMemoryOnWindowClose: next.value === "economy" });
+                    if (next) void commit({ ...settings, resourceMode: next.value });
                 }} />
             </SettingRow>
             {mode.value !== "economy" && <SettingRow label="空闲时预热工具" kind="toggle"

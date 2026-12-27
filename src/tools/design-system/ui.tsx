@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import showcase from "./showcase.module.css";
-import { isDesktop, onAppEvent } from "../../sdk/windows/host";
+import { isDesktop, onWindowEvent } from "../../sdk/windows/host";
 import { useEffect, useState } from "react";
 import { Temporal } from "@js-temporal/polyfill";
 import { JuDateTimePicker, JuScrollArea, JuSelect } from "../../components/ju";
@@ -74,7 +74,7 @@ export default function DesignSystemShowcase() {
         if (!isDesktop()) return;
         let disposed = false;
         let unlisten: (() => void) | undefined;
-        void onAppEvent("app:tool-window-reopened", () => {
+        void onWindowEvent("app:tool-window-reopened", () => {
             if (!disposed) setPreview(openPreviewClock());
         }).then((stop) => {
             if (disposed) stop();

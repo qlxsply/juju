@@ -208,9 +208,12 @@ export function JsonToolWindow() {
         }
     }, []);
 
-    const importFiles = useCallback(async (files: ImportedText[]) => {
-        if (!files.length) return;
+    const imports = useRef(0);
+    const importFiles = useCallback(async (read: () => Promise<ImportedText[]>) => {
+        imports.current++;
         try {
+            const files = await read();
+            if (!files.length) return;
             if (currentRef.current && contentRef.current !== currentRef.current.content && !(await save())) return;
             const imported = await library.import(files);
             setSearch("");
@@ -218,6 +221,8 @@ export function JsonToolWindow() {
             await refresh(imported.at(-1)?.id);
         } catch (reason) {
             setError(`导入失败：${String(reason)}`);
+        } finally {
+            imports.current--;
         }
     }, [refresh, save]);
 
@@ -226,8 +231,7 @@ export function JsonToolWindow() {
         let active = true;
         const stop = onWindowEvent("app:tool-files-dropped", () => {
             if (!active) return;
-            void readJsonFileDrop().then(files => { if (active) void importFiles(files); })
-                .catch((reason: unknown) => { if (active) setError(`导入失败：${String(reason)}`); });
+            void importFiles(readJsonFileDrop);
         });
         return () => { active = false; void stop.then(unlisten => unlisten()); };
     }, [compareMode, importFiles]);
@@ -242,8 +246,12 @@ export function JsonToolWindow() {
     }, [autosaveDelay, content, current, save, status]);
 
     useEffect(() => toolCloseCoordinator.register("json", async (reason) => {
-        if (reason === "evict" && (renameId || renameSaving.current)) return false;
-        if (saving.current) return false;
+        if (reason === "evict" && (renameId || library.busy)) return false;
+        if (imports.current || renameSaving.current || saving.current) return false;
+        if (library.busy) {
+            await library.waitForIdle();
+            if (imports.current || renameSaving.current || saving.current) return false;
+        }
         if (!currentRef.current || currentRef.current.content === contentRef.current) return true;
         if (reason === "evict") return false;
         if (await save()) return true;
@@ -265,6 +273,7 @@ export function JsonToolWindow() {
         if (phase !== "active" || !current || status !== "已保存") return;
         let active = true;
         const timer = window.setInterval(() => {
+            if (library.busy || imports.current) return;
             void library.open(current.document.id).then((snapshot) => {
                 if (!active || currentRef.current?.document.id !== snapshot.document.id
                     || currentRef.current.revision === snapshot.revision || saving.current
@@ -610,13 +619,8 @@ export function JsonToolWindow() {
         }
     };
 
-    const importBrowserFiles = async (files: File[]) => {
-        try {
-            await importFiles(await Promise.all(files.map(async file => ({ name: file.name, text: await file.text() }))));
-        } catch (reason) {
-            setError(`导入失败：${String(reason)}`);
-        }
-    };
+    const importBrowserFiles = (files: File[]) =>
+        importFiles(() => Promise.all(files.map(async file => ({ name: file.name, text: await file.text() }))));
 
     const startDocumentDrag = (event: React.MouseEvent, sourceId: string) => {
         if (event.button !== 0 || compareMode || renameId) return;
@@ -746,11 +750,7 @@ export function JsonToolWindow() {
             document.getElementById("json-import-input")?.click();
             return;
         }
-        try {
-            await importFiles(await chooseJsonImportFiles());
-        } catch (reason) {
-            setError(`导入失败：${String(reason)}`);
-        }
+        await importFiles(chooseJsonImportFiles);
     };
 
     const activeRenameSession = renameSession.current;

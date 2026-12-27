@@ -39,7 +39,6 @@ pub struct AppSettings {
     pub log_level: String,
     pub log_modules: Vec<String>,
     pub return_to_launcher_on_tool_close: bool,
-    pub release_memory_on_window_close: bool,
     pub resource_mode: ResourceMode,
     pub prewarm_tools: bool,
     pub launcher_timeout_milliseconds: u32,
@@ -229,16 +228,14 @@ mod tool_order_tests {
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
-    fn release_memory_defaults_on_and_round_trips() {
+    fn resource_mode_defaults_to_balanced_and_round_trips() {
         let defaults: AppSettings = serde_json::from_str("{}").unwrap();
-        assert!(defaults.release_memory_on_window_close);
+        assert_eq!(defaults.resource_mode, super::ResourceMode::Balanced);
         let settings: AppSettings =
-            serde_json::from_str(r#"{"releaseMemoryOnWindowClose":false}"#).unwrap();
-        assert!(!settings.release_memory_on_window_close);
-        assert_eq!(
-            serde_json::to_value(settings).unwrap()["releaseMemoryOnWindowClose"],
-            false
-        );
+            serde_json::from_str(r#"{"resourceMode":"performance"}"#).unwrap();
+        let value = serde_json::to_value(settings).unwrap();
+        assert_eq!(value["resourceMode"], "performance");
+        assert!(value.get("releaseMemoryOnWindowClose").is_none());
     }
     #[test]
     fn legacy_config_is_backed_up_and_paths_are_derived() {
@@ -333,7 +330,6 @@ impl Default for AppSettings {
             log_level: app_default("config", "logLevel"),
             log_modules: app_default("config", "logModules"),
             return_to_launcher_on_tool_close: app_default("config", "returnToLauncherOnToolClose"),
-            release_memory_on_window_close: app_default("config", "releaseMemoryOnWindowClose"),
             resource_mode: app_default("config", "resourceMode"),
             prewarm_tools: app_default("config", "prewarmTools"),
             launcher_timeout_milliseconds: app_default("config", "launcherTimeoutMilliseconds"),
@@ -426,10 +422,6 @@ impl AppSettings {
         let declared: Value =
             serde_json::from_str(include_str!("../../../src/app/config-declarations.json"))
                 .map_err(|error| error.to_string())?;
-        let legacy_release = changes
-            .get("releaseMemoryOnWindowClose")
-            .and_then(Value::as_bool);
-        let mode_changed = changes.contains_key("resourceMode");
         for (key, value) in changes {
             if matches!(key.as_str(), "toolKeys" | "toolGlobalShortcuts") {
                 let existing = fields[&key].as_object_mut().ok_or("工具快捷键设置无效。")?;
@@ -451,15 +443,6 @@ impl AppSettings {
             }
         }
         let mut next: Self = serde_json::from_value(fields).map_err(|error| error.to_string())?;
-        if mode_changed {
-            next.release_memory_on_window_close = next.resource_mode == ResourceMode::Economy;
-        } else if let Some(release) = legacy_release {
-            next.resource_mode = if release {
-                ResourceMode::Economy
-            } else {
-                ResourceMode::Performance
-            };
-        }
         next.config_revision = config_revision;
         next.shortcuts_revision = shortcuts_revision;
         Ok(next)

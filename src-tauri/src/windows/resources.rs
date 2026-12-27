@@ -24,7 +24,8 @@ struct IdleWindow {
     instance: String,
     since: Instant,
     prewarmed: bool,
-    suspended: bool,
+    needs_resume: bool,
+    retry_at: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -42,6 +43,17 @@ struct Policy {
     mode: ResourceMode,
     preload: bool,
     candidates: Vec<String>,
+}
+
+impl Policy {
+    fn prewarm_limit(&self) -> usize {
+        match self.mode {
+            ResourceMode::Economy => 0,
+            _ if !self.preload => 0,
+            ResourceMode::Balanced => 1,
+            ResourceMode::Performance => 2,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -71,6 +83,9 @@ pub fn configure(app: &AppHandle, settings: &AppSettings) {
         && pool.policy.as_ref() != Some(&policy)
     {
         pool.attempted.clear();
+        for idle in pool.idle.values_mut() {
+            idle.retry_at = None;
+        }
         pool.policy = Some(policy);
     }
 }
@@ -88,7 +103,8 @@ pub fn retained(window: &WebviewWindow, instance: &str, prewarmed: bool) {
                 instance: instance.into(),
                 since: Instant::now(),
                 prewarmed,
-                suspended: false,
+                needs_resume: false,
+                retry_at: None,
             },
         );
     }
@@ -158,7 +174,7 @@ fn pressure() -> Pressure {
 }
 
 #[cfg(windows)]
-fn set_suspended(window: &WebviewWindow, target: Option<IdleWindow>) {
+fn set_suspended(window: &WebviewWindow, suspend: bool) -> Result<(), String> {
     use webview2_com::{
         Microsoft::Web::WebView2::Win32::{
             COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
@@ -167,72 +183,123 @@ fn set_suspended(window: &WebviewWindow, target: Option<IdleWindow>) {
         TrySuspendCompletedHandler,
     };
     use windows_core::Interface;
-    let app = window.app_handle().clone();
-    let label = window.label().to_owned();
-    if let Err(error) = window.with_webview(move |view| unsafe {
-        let suspend = target.is_some();
-        if let Err(error) = view.controller().SetIsVisible(!suspend) {
-            log::warn!("调整 WebView 可见状态失败：{error}");
-        }
-        let Ok(core) = view.controller().CoreWebView2() else {
-            return;
-        };
-        if let Ok(memory) = core.cast::<ICoreWebView2_19>() {
-            let level = if suspend {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
-            } else {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-            };
-            if let Err(error) = memory.SetMemoryUsageTargetLevel(level) {
-                log::debug!("调整窗口内存目标失败：{error}");
-            }
-        }
-        let Ok(web) = core.cast::<ICoreWebView2_3>() else {
-            return;
-        };
-        let Some(target) = target else {
-            if let Err(error) = web.Resume() {
-                log::warn!("恢复窗口失败：{error}");
-            }
-            return;
-        };
-        let restore = web.clone();
-        let callback = TrySuspendCompletedHandler::create(Box::new(move |result, success| {
-            if result.is_ok() && success {
-                let resources = app.state::<Resources>();
-                let mut pool = resources.pool.lock().ok();
-                if let Some(idle) = pool.as_mut().and_then(|pool| pool.idle.get_mut(&label))
-                    && idle.instance == target.instance
-                    && idle.since == target.since
-                    && !app.state::<ToolCloseChecks>().is_busy()
-                {
-                    idle.suspended = true;
-                } else {
-                    drop(pool);
-                    restore.Resume()?;
+    let (send, receive) = std::sync::mpsc::channel();
+    window
+        .with_webview(move |view| {
+            let apply = || unsafe {
+                let controller = view.controller();
+                let core = controller.CoreWebView2()?;
+                let web = core.cast::<ICoreWebView2_3>()?;
+                controller.SetIsVisible(!suspend)?;
+                if let Ok(memory) = core.cast::<ICoreWebView2_19>() {
+                    let level = if suspend {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                    } else {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                    };
+                    if let Err(error) = memory.SetMemoryUsageTargetLevel(level) {
+                        log::debug!("调整窗口内存目标失败：{error}");
+                    }
                 }
+                if !suspend {
+                    web.Resume()?;
+                    let mut suspended = Default::default();
+                    web.IsSuspended(&mut suspended)?;
+                    let _ = send.send(if suspended.as_bool() {
+                        Err("WebView 仍处于挂起状态。".into())
+                    } else {
+                        Ok(())
+                    });
+                    return Ok(());
+                }
+                let done = send.clone();
+                let callback =
+                    TrySuspendCompletedHandler::create(Box::new(move |result, success| {
+                        let _ = done.send(result.map_err(|e| e.to_string()).and_then(|_| {
+                            success
+                                .then_some(())
+                                .ok_or_else(|| "WebView 拒绝挂起。".to_string())
+                        }));
+                        Ok(())
+                    }));
+                web.TrySuspend(&callback)
+            };
+            if let Err(error) = apply() {
+                let _ = send.send(Err(error.to_string()));
             }
-            Ok(())
-        }));
-        if let Err(error) = web.TrySuspend(&callback) {
-            log::debug!("挂起窗口失败：{error}");
-        }
-    }) {
-        log::warn!("无法调度窗口资源操作：{error}");
-    }
+        })
+        .map_err(|e| e.to_string())?;
+    receive
+        .recv_timeout(TICK)
+        .map_err(|error| format!("等待 WebView 状态切换失败：{error}"))?
 }
 
 #[cfg(not(windows))]
-fn set_suspended(_: &WebviewWindow, _: Option<IdleWindow>) {}
+fn set_suspended(_: &WebviewWindow, _: bool) -> Result<(), String> {
+    Ok(())
+}
 
-pub fn resume(window: &WebviewWindow) {
+pub fn resume(window: &WebviewWindow) -> Result<(), String> {
     let resources = window.state::<Resources>();
-    if let Ok(mut pool) = resources.pool.lock()
-        && let Some(idle) = pool.idle.get_mut(window.label())
-    {
-        idle.suspended = false;
-        drop(pool);
-        set_suspended(window, None);
+    resume_idle(&resources.pool, window.label(), || {
+        set_suspended(window, false)
+    })
+}
+
+fn resume_idle(
+    pool: &Mutex<Pool>,
+    label: &str,
+    restore: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let state = pool.lock().map_err(|_| "资源状态不可用。")?;
+    let Some(idle) = state.idle.get(label).filter(|w| w.needs_resume) else {
+        return Ok(());
+    };
+    let candidate = idle.clone();
+    drop(state);
+    restore().map_err(|e| format!("无法恢复窗口，请重试：{e}"))?;
+    let mut state = pool.lock().map_err(|_| "资源状态不可用。")?;
+    state.current_idle(label, &candidate)?.needs_resume = false;
+    log::debug!("已恢复闲置窗口 {label}");
+    Ok(())
+}
+
+impl Pool {
+    fn current_idle(
+        &mut self,
+        label: &str,
+        candidate: &IdleWindow,
+    ) -> Result<&mut IdleWindow, String> {
+        self.idle
+            .get_mut(label)
+            .filter(|w| w.instance == candidate.instance && w.since == candidate.since)
+            .ok_or_else(|| "窗口已恢复或发生变化。".into())
+    }
+
+    fn prewarmed(&self) -> usize {
+        self.idle.values().filter(|w| w.prewarmed).count()
+    }
+
+    fn release(&self, window: &IdleWindow, pressure: Pressure) -> bool {
+        self.policy.as_ref().is_some_and(|policy| {
+            should_release(policy.mode, pressure, self.idle.len())
+                || (window.prewarmed && self.prewarmed() > policy.prewarm_limit())
+        })
+    }
+
+    fn next_prewarm(&self) -> Option<String> {
+        let policy = self.policy.as_ref()?;
+        if self.prewarmed() >= policy.prewarm_limit()
+            || (policy.mode == ResourceMode::Balanced && self.idle.len() >= BALANCED_LIMIT)
+        {
+            return None;
+        }
+        policy
+            .candidates
+            .iter()
+            .filter(|id| !self.attempted.contains(*id))
+            .max_by_key(|id| self.uses.get(*id).copied().unwrap_or_default())
+            .cloned()
     }
 }
 
@@ -267,12 +334,32 @@ fn maintain(
         return Err("窗口有未保存内容或正在执行任务，已保留。".into());
     }
     if release {
+        let resources = app.state::<Resources>();
+        if !resources
+            .pool
+            .lock()
+            .map_err(|_| "资源状态不可用。")?
+            .release(candidate, pressure())
+        {
+            return Err("当前资源策略无需释放窗口。".into());
+        }
         window.destroy().map_err(|e| e.to_string())?;
         operations.remove(label, &candidate.instance)?;
         forget(app, label, &candidate.instance);
         log::info!("释放闲置窗口 {label}");
     } else {
-        set_suspended(&window, Some(candidate.clone()));
+        let resources = app.state::<Resources>();
+        resources
+            .pool
+            .lock()
+            .map_err(|_| "资源状态不可用。")?
+            .current_idle(label, candidate)?
+            .needs_resume = true;
+        if let Err(error) = set_suspended(&window, true) {
+            resume(&window)?;
+            return Err(error);
+        }
+        log::debug!("已挂起闲置窗口 {label}");
     }
     Ok(())
 }
@@ -292,57 +379,49 @@ fn tick(app: &AppHandle, cool_until: &mut Instant) -> Result<(), String> {
         *cool_until = Instant::now() + IDLE;
     }
     let resources = app.state::<Resources>();
-    let mut pool = resources.pool.lock().map_err(|_| "资源状态不可用。")?;
+    let pool = resources.pool.lock().map_err(|_| "资源状态不可用。")?;
     let Some(policy) = &pool.policy else {
         return Ok(());
     };
-    let count = pool.idle.len();
-    let release = should_release(policy.mode, pressure, count);
     let suspend = pressure == Pressure::Limited || policy.mode == ResourceMode::Balanced;
+    let now = Instant::now();
     let mut idle: Vec<_> = pool
         .idle
         .iter()
-        .filter(|(_, w)| release || (suspend && !w.suspended && w.since.elapsed() >= IDLE))
-        .map(|(label, w)| (label.clone(), w.clone()))
+        .filter(|(_, w)| w.retry_at.is_none_or(|retry| now >= retry))
+        .filter_map(|(label, w)| {
+            let release = pool.release(w, pressure);
+            (release || (suspend && !w.needs_resume && w.since.elapsed() >= IDLE))
+                .then(|| (label.clone(), w.clone(), release))
+        })
         .collect();
-    if !idle.is_empty() {
-        drop(pool);
-        idle.sort_by_key(|(_, w)| (!w.prewarmed, w.since));
-        for (label, window) in idle {
-            if resources.stopped.load(Ordering::Acquire) {
-                break;
-            }
-            match maintain(app, &label, &window, release) {
-                Ok(()) => break,
-                Err(error) => log::debug!("保留窗口 {label}：{error}"),
+    drop(pool);
+    idle.sort_by_key(|(_, w, release)| (!release, !w.prewarmed, w.since));
+    for (label, window, release) in idle {
+        if resources.stopped.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        match maintain(app, &label, &window, release) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                log::debug!("保留窗口 {label}：{error}");
+                if let Ok(mut pool) = resources.pool.lock()
+                    && let Ok(current) = pool.current_idle(&label, &window)
+                {
+                    current.retry_at = Some(Instant::now() + TICK * 2);
+                }
             }
         }
-        return Ok(());
     }
-    if !policy.preload
-        || policy.mode == ResourceMode::Economy
+    let mut pool = resources.pool.lock().map_err(|_| "资源状态不可用。")?;
+    if resources.stopped.load(Ordering::Acquire)
+        || pressure != Pressure::Normal
         || Instant::now() < *cool_until
         || pool.last_open.is_some_and(|t| t.elapsed() < TICK)
     {
         return Ok(());
     }
-    let limit = if policy.mode == ResourceMode::Performance {
-        BALANCED_LIMIT
-    } else {
-        1
-    };
-    if pool.idle.values().filter(|window| window.prewarmed).count() >= limit
-        || (policy.mode == ResourceMode::Balanced && count >= BALANCED_LIMIT)
-    {
-        return Ok(());
-    }
-    let next = policy
-        .candidates
-        .iter()
-        .filter(|id| !pool.attempted.contains(*id))
-        .max_by_key(|id| pool.uses.get(*id).copied().unwrap_or_default())
-        .cloned();
-    if let Some(id) = next {
+    if let Some(id) = pool.next_prewarm() {
         pool.attempted.insert(id.clone());
         drop(pool);
         tool_windows::open(
@@ -380,14 +459,9 @@ pub fn start(app: &AppHandle) {
             if resources.stopped.load(Ordering::Acquire) {
                 break;
             }
-            let snapshot =
-                resources.pool.lock().ok().and_then(|mut pool| {
-                    std::mem::take(&mut pool.dirty).then(|| pool.uses.clone())
-                });
-            if let Some(uses) = snapshot
-                && let Ok(bytes) = serde_json::to_vec(&uses)
-                && let Err(error) = file_io::write_atomic(&path, bytes)
-            {
+            if let Err(error) = save_usage(&resources.pool, |bytes| {
+                file_io::write_atomic(&path, bytes).map_err(|e| e.to_string())
+            }) {
                 log::warn!("保存工具使用计数失败：{error}");
             }
             if app.get_webview_window("main").is_some()
@@ -399,6 +473,23 @@ pub fn start(app: &AppHandle) {
     });
 }
 
+fn save_usage(
+    pool: &Mutex<Pool>,
+    write: impl FnOnce(Vec<u8>) -> Result<(), String>,
+) -> Result<(), String> {
+    let uses = {
+        let pool = pool.lock().map_err(|_| "资源状态不可用。")?;
+        if !pool.dirty {
+            return Ok(());
+        }
+        pool.uses.clone()
+    };
+    write(serde_json::to_vec(&uses).map_err(|e| e.to_string())?)?;
+    let mut pool = pool.lock().map_err(|_| "资源状态不可用。")?;
+    pool.dirty = pool.uses != uses;
+    Ok(())
+}
+
 pub fn stop(app: &AppHandle) {
     app.state::<Resources>()
         .stopped
@@ -408,6 +499,101 @@ pub fn stop(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn idle(prewarmed: bool) -> IdleWindow {
+        IdleWindow {
+            instance: "first".into(),
+            since: Instant::now() - IDLE,
+            prewarmed,
+            needs_resume: false,
+            retry_at: None,
+        }
+    }
+
+    #[test]
+    fn policy_changes_trim_only_surplus_prewarmed_windows() {
+        let mut pool = Pool::default();
+        pool.idle.insert("json".into(), idle(true));
+        pool.idle.insert("toto".into(), idle(true));
+        pool.policy = Some(Policy {
+            mode: ResourceMode::Performance,
+            preload: true,
+            candidates: vec![],
+        });
+        assert!(!pool.release(&pool.idle["json"], Pressure::Normal));
+        pool.policy.as_mut().unwrap().mode = ResourceMode::Balanced;
+        assert!(pool.release(&pool.idle["json"], Pressure::Normal));
+        pool.idle.insert("json".into(), idle(false));
+        assert!(!pool.release(&pool.idle["toto"], Pressure::Normal));
+        pool.policy.as_mut().unwrap().preload = false;
+        assert!(pool.release(&pool.idle["toto"], Pressure::Normal));
+        assert!(!pool.release(&pool.idle["json"], Pressure::Normal));
+        pool.policy.as_mut().unwrap().mode = ResourceMode::Performance;
+        assert!(pool.release(&pool.idle["toto"], Pressure::Normal));
+        assert!(!pool.release(&pool.idle["json"], Pressure::Normal));
+    }
+
+    #[test]
+    fn deferred_window_allows_prewarm_and_replacement_rejects_old_callback() {
+        let mut pool = Pool::default();
+        let mut busy = idle(false);
+        busy.retry_at = Some(Instant::now() + TICK);
+        pool.idle.insert("toto".into(), busy.clone());
+        pool.policy = Some(Policy {
+            mode: ResourceMode::Balanced,
+            preload: true,
+            candidates: vec!["json".into()],
+        });
+        assert_eq!(pool.next_prewarm().as_deref(), Some("json"));
+        pool.current_idle("toto", &busy).unwrap().instance = "second".into();
+        assert!(pool.current_idle("toto", &busy).is_err());
+    }
+
+    #[test]
+    fn failed_resume_can_retry_and_cannot_clear_a_new_instance() {
+        let pool = Mutex::new(Pool::default());
+        let mut window = idle(false);
+        window.needs_resume = true;
+        pool.lock().unwrap().idle.insert("json".into(), window);
+        assert!(resume_idle(&pool, "json", || Err("Resume failed".into())).is_err());
+        assert!(pool.lock().unwrap().idle["json"].needs_resume);
+        assert!(
+            resume_idle(&pool, "json", || {
+                pool.lock().unwrap().idle.get_mut("json").unwrap().instance = "new".into();
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(pool.lock().unwrap().idle["json"].needs_resume);
+        resume_idle(&pool, "json", || Ok(())).unwrap();
+        assert!(!pool.lock().unwrap().idle["json"].needs_resume);
+        resume_idle(&pool, "json", || panic!("already resumed")).unwrap();
+    }
+
+    #[test]
+    fn usage_write_retries_failure_and_preserves_concurrent_updates() {
+        let pool = Mutex::new(Pool {
+            dirty: true,
+            ..Pool::default()
+        });
+        assert!(save_usage(&pool, |_| Err("write failed".into())).is_err());
+        assert!(pool.lock().unwrap().dirty);
+        save_usage(&pool, |_| {
+            pool.lock().unwrap().uses.insert("json".into(), 1);
+            Ok(())
+        })
+        .unwrap();
+        assert!(pool.lock().unwrap().dirty);
+        save_usage(&pool, |bytes| {
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["json"],
+                1
+            );
+            Ok(())
+        })
+        .unwrap();
+        assert!(!pool.lock().unwrap().dirty);
+    }
 
     #[test]
     fn performance_only_reclaims_under_pressure() {

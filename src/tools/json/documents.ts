@@ -105,13 +105,23 @@ function getDocument(data: Metadata, id: string): JsonDocument {
 export class JsonDocuments {
     private files: DocumentFiles;
     private queue: Promise<unknown> = Promise.resolve();
+    private pending = 0;
+
+    get busy() {
+        return this.pending > 0;
+    }
+
+    async waitForIdle() {
+        while (this.busy) await this.queue;
+    }
 
     constructor(files: DocumentFiles) {
         this.files = files;
     }
 
     private serialize<T>(task: () => Promise<T>): Promise<T> {
-        const result = this.queue.then(task);
+        this.pending++;
+        const result = this.queue.then(task).finally(() => { this.pending--; });
         this.queue = result.catch(() => undefined);
         return result;
     }

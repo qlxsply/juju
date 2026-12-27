@@ -59,25 +59,30 @@ pub fn open(
         if prewarm {
             return Ok(());
         }
-        if !operations.has_instance(&label)? {
-            return Err("工具窗口正在关闭。".into());
-        }
-        super::resources::resume(&window);
+        let instance = operations
+            .current_instance(&label)?
+            .ok_or("工具窗口正在关闭。")?;
+        let was_visible = window.is_visible().map_err(|e| e.to_string())?;
+        super::resources::resume(&window)?;
         show_window(&window)?;
-        super::resources::activated(&window);
         if let Some(data) = data {
             let instance = operations.update_window_data(&label, data)?;
-            if let Err(error) = window.emit(
+            if let Err(error) = app.emit_to(
+                label.as_str(),
                 "app:builtin-window-data-changed",
                 json!({ "instance": instance }),
             ) {
                 log::warn!("无法通知工具读取窗口数据 {label}：{error}");
             }
         }
-        if matches!(intent, OpenIntent::Activate) {
-            if let Err(error) = window.emit("app:tool-window-reopened", ()) {
-                log::warn!("无法发送工具窗口重开通知 {label}：{error}");
+        if let Err(error) = app.emit_to(label.as_str(), "app:tool-window-reopened", &instance) {
+            if !was_visible {
+                window.hide().map_err(|e| e.to_string())?;
             }
+            return Err(format!("无法通知工具窗口恢复 {label}：{error}"));
+        }
+        super::resources::activated(&window);
+        if matches!(intent, OpenIntent::Activate) {
             window.set_focus().map_err(|error| error.to_string())?;
         }
         super::management::timing(

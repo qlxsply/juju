@@ -329,6 +329,11 @@ mod tests {
             old["app"]["releaseMemoryOnWindowClose"] = json!(release);
             let result = reconcile(Some(&serde_json::to_vec(&old).unwrap()), &rules).unwrap();
             assert_eq!(result.document["app"]["resourceMode"], mode);
+            assert!(
+                result.document["app"]
+                    .get("releaseMemoryOnWindowClose")
+                    .is_none()
+            );
             assert!(result.backup_required);
             let again =
                 reconcile(Some(&serde_json::to_vec(&result.document).unwrap()), &rules).unwrap();
