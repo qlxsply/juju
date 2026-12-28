@@ -243,6 +243,9 @@ fn close_window(
         &label,
         settings.resource_mode == crate::config::settings::ResourceMode::Economy,
     );
+    if crate::protected::owner(&label) {
+        crate::protected::invalidate(&app, "close");
+    }
     if destroy {
         window.destroy().map_err(|error| error.to_string())?;
         if let Some(instance) = instance.as_deref() {

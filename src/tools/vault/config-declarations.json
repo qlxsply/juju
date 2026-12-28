@@ -1,0 +1,5 @@
+[
+  {"id":"lockOnBlur","name":"失焦时锁定","kind":"config","valueType":"boolean","editable":true,"default":false},
+  {"id":"lockOnMinimize","name":"最小化时锁定","kind":"config","valueType":"boolean","editable":true,"default":false},
+  {"id":"ttl","name":"剪贴板保留秒数","kind":"config","valueType":"integer","min":5,"max":20,"editable":true,"default":20}
+]

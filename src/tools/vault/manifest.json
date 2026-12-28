@@ -1,0 +1,19 @@
+{
+    "id": "vault",
+    "title": "密码本",
+    "defaultKey": "V",
+    "order": 50,
+    "settings": true,
+    "icon": "../../assets/icons/vault/64x64.png",
+    "windows": {
+        "main": {
+            "title": "密码本", "width": 1160, "height": 716,
+            "minWidth": 760, "minHeight": 500,
+            "decorations": false,
+            "capabilities": ["custom-resize"],
+            "restoreDefaultSize": true,
+            "returnToLauncher": true,
+            "ready": ["guard"]
+        }
+    }
+}

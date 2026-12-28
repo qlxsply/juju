@@ -3,6 +3,8 @@ mod config;
 mod database;
 mod filesystem;
 mod logging;
+#[cfg(windows)]
+mod protected;
 mod registry;
 mod runtime;
 mod service_error;
@@ -210,6 +212,10 @@ pub fn run() {
     );
     let mut builder = tauri::Builder::default()
         .on_window_event(|window, event| {
+            #[cfg(windows)]
+            if protected::owner(window.label()) && matches!(event, WindowEvent::Destroyed) {
+                protected::invalidate(window.app_handle(), "destroy");
+            }
             // Wry routes drops on a WebviewWindow's main webview to its window.
             if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 tool_file_transfer::record_drop(window, paths);
@@ -307,6 +313,8 @@ pub fn run() {
             tauri::plugin::Builder::<tauri::Wry>::new("webview-settings")
                 .on_webview_ready(|_webview| {
                     #[cfg(windows)]
+                    protected::install(&_webview);
+                    #[cfg(windows)]
                     configure_webview2(_webview);
                 })
                 .build(),
@@ -397,10 +405,12 @@ pub fn run() {
         .manage(background::Backgrounds::default())
         .manage(windows::resources::Resources::default())
         .manage(mysql::MysqlSessions::default())
+        .manage(protected::Documents::default())
         .manage(tool_file_transfer::ToolFileDrops::default())
         .manage(update_check::UpdateOperation::default())
         .manage(update_check::UpdateCheckState::default())
         .invoke_handler(tauri::generate_handler![
+            protected::protected_document,
             update_check::check_for_updates,
             update_check::get_update_status,
             update_check::notify_issue,
@@ -459,6 +469,7 @@ pub fn run() {
             management::report_window_readiness,
         ])
         .setup(|app| {
+            protected::start(app.handle());
             use tauri_plugin_dialog::DialogExt;
             let startup_error = |message: String| {
                 app.dialog()
@@ -538,6 +549,7 @@ pub fn run() {
         .expect("error while building juju desktop application")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                protected::invalidate(app, "exit");
                 windows::resources::stop(app);
                 logging::shutdown();
             }

@@ -22,6 +22,13 @@ pub struct FileEntry {
 }
 
 pub fn directory(app: &AppHandle, tool: &str) -> Result<PathBuf, String> {
+    if crate::protected::reserved(tool) {
+        return Err("此目录仅允许受保护文档接口访问。".into());
+    }
+    scoped_directory(app, tool)
+}
+
+pub(crate) fn scoped_directory(app: &AppHandle, tool: &str) -> Result<PathBuf, String> {
     builtin_tools::get(tool).ok_or("未知工具。")?;
     let root = file_io::canonicalize(&app.state::<DataRoot>().path).map_err(|e| e.to_string())?;
     let tools = checked_child(&root, "tools")?;

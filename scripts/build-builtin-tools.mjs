@@ -44,6 +44,18 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
         ids.add(id);
     }
     const directoryPath = dirname(path);
+    if (spec.id === "vault") {
+        const profile = JSON.parse(await readFile(join(directoryPath, "protected-document.json"), "utf8"));
+        const groups = ["tree", "labels", "highRisk", "secret", "partial", "warnings"];
+        if (profile.tool !== spec.id || profile.view !== "main" || profile.format !== "juju-vault"
+            || profile.suffix !== ".vault.json" || profile.verification !== "JUJU_VAULT_VERIFICATION_V1"
+            || !profile.reauthMultiple || !profile.optionalRoot || spec.background
+            || groups.some(key => !Array.isArray(profile[key]) || !profile[key].length
+                || profile[key].some(item => typeof item !== "string" || !item.trim()))
+            || profile.labels.length !== 3 || profile.tree.join("/") !== "group/service/account") {
+            throw new Error(`${path}: invalid protected document profile`);
+        }
+    }
     const declarationsPath = join(directoryPath, "config-declarations.json");
     let declarationText;
     try {

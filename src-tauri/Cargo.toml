@@ -45,9 +45,21 @@ notify = "8"
 sqlx = { version = "0.9.1", default-features = false, features = ["mysql", "mysql-rsa", "runtime-tokio", "tls-rustls-ring-native-roots", "chrono", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 futures-util = "0.3"
+argon2 = { version = "0.5", features = ["zeroize"] }
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+hmac = "0.12"
+getrandom = "0.3"
+zeroize = { version = "1", features = ["derive", "serde"] }
+base64 = "0.22"
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 [dev-dependencies]
-base64 = "0.22"
 minisign-verify = "0.3"
 
 [target.'cfg(windows)'.dependencies]
@@ -61,5 +73,8 @@ windows-sys = { version = "0.61.2", features = [
   "Win32_System_SystemInformation",
   "Win32_System_WindowsProgramming",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Shell",
+  "Win32_System_RemoteDesktop",
 ] }
 

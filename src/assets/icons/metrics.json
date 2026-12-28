@@ -40,5 +40,12 @@
     "width": 1017,
     "height": 1019,
     "coverage": 0.44951343536376953
+  },
+  "vault": {
+    "left": 3,
+    "top": 3,
+    "width": 1020,
+    "height": 1020,
+    "coverage": 0.4151639938354492
   }
 }

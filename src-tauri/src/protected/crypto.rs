@@ -1,0 +1,558 @@
+use super::{
+    Error, Result,
+    model::{Content, Node},
+    profile,
+};
+use argon2::{Algorithm, Argon2, Params, Version};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use chacha20poly1305::{
+    KeyInit, XChaCha20Poly1305,
+    aead::{Aead, Payload},
+};
+use hkdf::Hkdf;
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sha2::Sha256;
+use uuid::Uuid;
+use zeroize::{ZeroizeOnDrop, Zeroizing};
+
+#[derive(ZeroizeOnDrop)]
+pub struct Keys {
+    verification: [u8; 32],
+    data: [u8; 32],
+    integrity: [u8; 32],
+}
+
+pub fn random<const N: usize>() -> Result<[u8; N]> {
+    let mut bytes = [0; N];
+    getrandom::fill(&mut bytes).map_err(|_| Error::Random)?;
+    Ok(bytes)
+}
+
+pub fn encode<T: Serialize>(value: &T) -> Result<Zeroizing<Vec<u8>>> {
+    serde_json::to_vec(value)
+        .map(Zeroizing::new)
+        .map_err(|_| Error::Invalid)
+}
+
+pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    serde_json::from_slice(bytes).map_err(|_| Error::Invalid)
+}
+
+pub fn seal(key: &[u8; 32], aad: &[u8], bytes: &[u8]) -> Result<String> {
+    let nonce = random::<24>()?;
+    let encrypted = XChaCha20Poly1305::new(key.into())
+        .encrypt((&nonce).into(), Payload { msg: bytes, aad })
+        .map_err(|_| Error::Invalid)?;
+    Ok(format!(
+        "1:{}:{}",
+        STANDARD.encode(nonce),
+        STANDARD.encode(encrypted)
+    ))
+}
+
+fn bytes(value: &str) -> Result<Vec<u8>> {
+    STANDARD.decode(value).map_err(|_| Error::Invalid)
+}
+
+pub fn unseal(key: &[u8; 32], aad: &[u8], value: &str) -> Result<Zeroizing<Vec<u8>>> {
+    let (nonce, body) = value
+        .strip_prefix("1:")
+        .and_then(|s| s.split_once(':'))
+        .ok_or(Error::Invalid)?;
+    let nonce: [u8; 24] = bytes(nonce)?.try_into().map_err(|_| Error::Invalid)?;
+    XChaCha20Poly1305::new(key.into())
+        .decrypt(
+            (&nonce).into(),
+            Payload {
+                msg: &bytes(body)?,
+                aad,
+            },
+        )
+        .map(Zeroizing::new)
+        .map_err(|_| Error::Invalid)
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Header {
+    pub name: String,
+    pub icon: String,
+    pub color: String,
+}
+
+#[derive(Serialize)]
+struct AuthenticatedHeader<'a> {
+    name: &'a str,
+    icon: &'a str,
+    color: &'a str,
+    privacy: &'a str,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Kdf {
+    algorithm: String,
+    salt: String,
+    memory_ki_b: u32,
+    iterations: u32,
+    parallelism: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+struct Crypto {
+    version: u32,
+    kdf: Kdf,
+    cipher: String,
+    verification: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Hint {
+    key_version: u32,
+    value: String,
+}
+
+const HINT_KEY: &[u8; 32] = b"JuJu public hint obfuscation v01";
+
+impl Hint {
+    pub fn new(id: Uuid, text: &str) -> Result<Option<Self>> {
+        if text.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            key_version: 1,
+            value: seal(HINT_KEY, id.as_bytes(), text.as_bytes())?,
+        }))
+    }
+    pub fn read(&self, id: Uuid) -> Result<String> {
+        if self.key_version != 1 {
+            return Err(Error::Invalid);
+        }
+        let raw = unseal(HINT_KEY, id.as_bytes(), &self.value)?;
+        String::from_utf8(raw.to_vec()).map_err(|_| Error::Invalid)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    id: Uuid,
+    parent: Option<Uuid>,
+    kind: String,
+    title: String,
+    template: String,
+    created: String,
+    updated: String,
+    fields: Vec<Block>,
+    properties: String,
+}
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+struct Block {
+    id: Uuid,
+    body: String,
+}
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+struct Structure {
+    created: String,
+    updated: String,
+    records: Vec<Record>,
+    details: String,
+}
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(untagged)]
+enum Body {
+    Private(String),
+    Standard(Structure),
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct File {
+    format: String,
+    version: u32,
+    pub id: Uuid,
+    name: String,
+    icon: String,
+    color: String,
+    privacy: String,
+    pub revision: u64,
+    crypto: Crypto,
+    #[serde(default, deserialize_with = "read_hint")]
+    pub hint: Option<Hint>,
+    payload: Body,
+    integrity: String,
+}
+
+fn read_hint<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Hint>, D::Error> {
+    let raw = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(raw.map(|v| {
+        serde_json::from_value(v).unwrap_or(Hint {
+            key_version: 0,
+            value: String::new(),
+        })
+    }))
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    version: u32,
+    id: Uuid,
+    name: String,
+    icon: String,
+    color: String,
+    revision: u64,
+    payload: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hint: Option<serde_json::Value>,
+}
+
+const NONCE: usize = 24;
+const TAG: usize = 16;
+const SALT: usize = 32;
+const MAC: usize = 32;
+
+fn pack(value: &str) -> Result<Vec<u8>> {
+    let (nonce, ciphertext) = value
+        .strip_prefix("1:")
+        .and_then(|v| v.split_once(':'))
+        .ok_or(Error::Invalid)?;
+    let mut data = bytes(nonce)?;
+    if data.len() != NONCE {
+        return Err(Error::Invalid);
+    }
+    data.extend(bytes(ciphertext)?);
+    Ok(data)
+}
+
+fn unpack(data: &[u8]) -> Result<String> {
+    if data.len() < NONCE + TAG {
+        return Err(Error::Invalid);
+    }
+    Ok(format!(
+        "1:{}:{}",
+        STANDARD.encode(&data[..NONCE]),
+        STANDARD.encode(&data[NONCE..])
+    ))
+}
+
+impl Envelope {
+    fn open(self) -> Result<File> {
+        if self.version != 2 {
+            return Err(Error::Invalid);
+        }
+        let data = bytes(&self.payload)?;
+        let verification_len = NONCE + TAG + profile().verification.len();
+        if data.len() < verification_len + NONCE + TAG + SALT + MAC {
+            return Err(Error::Invalid);
+        }
+        let (sealed, tail) = data.split_at(data.len() - SALT - MAC);
+        let (salt, mac) = tail.split_at(SALT);
+        let (verification, payload) = sealed.split_at(verification_len);
+        let mut file = File::new(
+            self.id,
+            Header {
+                name: self.name,
+                icon: self.icon,
+                color: self.color,
+            },
+            "",
+        )?;
+        file.revision = self.revision;
+        file.crypto.kdf.salt = STANDARD.encode(salt);
+        file.crypto.verification = unpack(verification)?;
+        file.payload = Body::Private(unpack(payload)?);
+        file.integrity = STANDARD.encode(mac);
+        file.hint = self.hint.map(|v| Hint {
+            key_version: 1,
+            value: v
+                .as_str()
+                .and_then(|v| bytes(v).ok())
+                .and_then(|v| unpack(&v).ok())
+                .unwrap_or_default(),
+        });
+        Ok(file)
+    }
+}
+
+impl File {
+    pub fn parse(raw: &[u8]) -> Result<Self> {
+        let raw = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw);
+        #[derive(Deserialize)]
+        struct VersionTag {
+            version: u32,
+        }
+        match decode::<VersionTag>(raw)?.version {
+            2 => return decode::<Envelope>(raw)?.open(),
+            1 => {}
+            _ => return Err(Error::Invalid),
+        }
+        let file: Self = decode(raw)?;
+        let k = &file.crypto.kdf;
+        if file.version != 1
+            || file.crypto.version != 1
+            || file.format != profile().format
+            || file.crypto.cipher != "xchacha20-poly1305"
+            || k.algorithm != "argon2id"
+            || (k.memory_ki_b, k.iterations, k.parallelism) != (65536, 3, 1)
+            || bytes(&k.salt)?.len() != 32
+            || !matches!(
+                (&*file.privacy, &file.payload),
+                ("standard", Body::Standard(_)) | ("private", Body::Private(_))
+            )
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(file)
+    }
+    pub fn header(&self) -> Header {
+        Header {
+            name: self.name.clone(),
+            icon: self.icon.clone(),
+            color: self.color.clone(),
+        }
+    }
+    pub fn set_header(&mut self, header: Header) -> Result<()> {
+        if header.name.trim().is_empty()
+            || header.name.len() > 512
+            || header.icon.len() > 64
+            || header.color.len() > 32
+        {
+            return Err(Error::Input);
+        }
+        self.name = header.name;
+        self.icon = header.icon;
+        self.color = header.color;
+        Ok(())
+    }
+    pub fn new(id: Uuid, header: Header, hint: &str) -> Result<Self> {
+        let mut file = Self {
+            format: profile().format.clone(),
+            version: 2,
+            id,
+            name: String::new(),
+            icon: String::new(),
+            color: String::new(),
+            privacy: "private".into(),
+            revision: 0,
+            crypto: Crypto {
+                version: 1,
+                kdf: Kdf {
+                    algorithm: "argon2id".into(),
+                    memory_ki_b: 65536,
+                    iterations: 3,
+                    parallelism: 1,
+                    salt: String::new(),
+                },
+                cipher: "xchacha20-poly1305".into(),
+                verification: String::new(),
+            },
+            hint: Hint::new(id, hint)?,
+            payload: Body::Private(String::new()),
+            integrity: String::new(),
+        };
+        file.set_header(header)?;
+        Ok(file)
+    }
+    fn derive(&self, password: &str) -> Result<Keys> {
+        let k = &self.crypto.kdf;
+        let params = Params::new(k.memory_ki_b, k.iterations, k.parallelism, Some(32))
+            .map_err(|_| Error::Invalid)?;
+        let mut root = Zeroizing::new([0; 32]);
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+            .hash_password_into(password.as_bytes(), &bytes(&k.salt)?, root.as_mut())
+            .map_err(|_| Error::Invalid)?;
+        let hk = Hkdf::<Sha256>::new(Some(self.id.as_bytes()), root.as_ref());
+        let expand = |purpose: &[u8]| -> Result<[u8; 32]> {
+            let mut key = [0; 32];
+            hk.expand(purpose, &mut key).map_err(|_| Error::Invalid)?;
+            Ok(key)
+        };
+        Ok(Keys {
+            verification: expand(b"verification-v1")?,
+            data: expand(b"data-v1")?,
+            integrity: expand(b"integrity-v1")?,
+        })
+    }
+    pub fn reset(&mut self, password: &str) -> Result<Keys> {
+        if password.is_empty() {
+            return Err(Error::Input);
+        }
+        self.crypto.kdf.salt = STANDARD.encode(random::<32>()?);
+        self.derive(password)
+    }
+    fn mac(&self, keys: &Keys) -> Result<Hmac<Sha256>> {
+        let mut mac =
+            <Hmac<Sha256> as Mac>::new_from_slice(&keys.integrity).map_err(|_| Error::Invalid)?;
+        mac.update(&encode(&(
+            &self.format,
+            self.version,
+            self.id,
+            AuthenticatedHeader {
+                name: &self.name,
+                icon: &self.icon,
+                color: &self.color,
+                privacy: &self.privacy,
+            },
+            self.revision,
+            &self.crypto,
+            &self.payload,
+        ))?);
+        Ok(mac)
+    }
+    pub fn unlock(&self, password: &str) -> Result<Keys> {
+        let keys = self.derive(password)?;
+        let value = unseal(
+            &keys.verification,
+            self.id.as_bytes(),
+            &self.crypto.verification,
+        )
+        .map_err(|_| Error::Password)?;
+        if *value != profile().verification.as_bytes() {
+            return Err(Error::Password);
+        }
+        self.verify(&keys)?;
+        Ok(keys)
+    }
+    pub fn verify(&self, keys: &Keys) -> Result<()> {
+        self.mac(keys)?
+            .verify_slice(&bytes(&self.integrity)?)
+            .map_err(|_| Error::Invalid)
+    }
+    pub fn write(&mut self, keys: &Keys, data: &Content) -> Result<Vec<u8>> {
+        data.validate()?;
+        self.version = 2;
+        self.privacy = "private".into();
+        self.crypto.verification = seal(
+            &keys.verification,
+            self.id.as_bytes(),
+            profile().verification.as_bytes(),
+        )?;
+        self.revision = self.revision.checked_add(1).ok_or(Error::Invalid)?;
+        let mut records = Vec::new();
+        for n in &data.nodes {
+            let mut fields = Vec::new();
+            for field in &n.fields {
+                let aad = encode(&(self.version, self.id, n.parent, n.id, &n.kind, field.id))?;
+                fields.push(Block {
+                    id: field.id,
+                    body: seal(&keys.data, &aad, &encode(field)?)?,
+                });
+            }
+            let public = n.kind != profile().tree[2];
+            records.push(Record {
+                id: n.id,
+                parent: n.parent,
+                kind: n.kind.clone(),
+                title: if public {
+                    n.title.clone()
+                } else {
+                    String::new()
+                },
+                template: n.template.clone(),
+                created: n.created.clone(),
+                updated: n.updated.clone(),
+                fields,
+                properties: seal(&keys.data, n.id.as_bytes(), &encode(&(&n.title, &n.props))?)?,
+            });
+        }
+        let structure = Structure {
+            created: data.created.clone(),
+            updated: data.updated.clone(),
+            records,
+            details: seal(&keys.data, self.id.as_bytes(), data.description.as_bytes())?,
+        };
+        let ciphertext = seal(
+            &keys.data,
+            &encode(&(self.id, self.revision))?,
+            &encode(&structure)?,
+        )?;
+        let mut packed = pack(&self.crypto.verification)?;
+        packed.extend(pack(&ciphertext)?);
+        packed.extend(bytes(&self.crypto.kdf.salt)?);
+        self.payload = Body::Private(ciphertext);
+        self.integrity = STANDARD.encode(self.mac(keys)?.finalize().into_bytes());
+        packed.extend(bytes(&self.integrity)?);
+        let hint = if let Some(hint) = &mut self.hint {
+            let value = if let Ok(text) = hint.read(self.id) {
+                hint.value = seal(HINT_KEY, self.id.as_bytes(), text.as_bytes())?;
+                STANDARD.encode(pack(&hint.value)?)
+            } else {
+                String::new()
+            };
+            Some(serde_json::Value::String(value))
+        } else {
+            None
+        };
+        serde_json::to_vec(&Envelope {
+            version: self.version,
+            id: self.id,
+            name: self.name.clone(),
+            icon: self.icon.clone(),
+            color: self.color.clone(),
+            revision: self.revision,
+            payload: STANDARD.encode(packed),
+            hint,
+        })
+        .map_err(|_| Error::Invalid)
+    }
+    pub fn read(&self, keys: &Keys) -> Result<Content> {
+        self.verify(keys)?;
+        let body = match &self.payload {
+            Body::Private(text) => decode(&unseal(
+                &keys.data,
+                &encode(&(self.id, self.revision))?,
+                text,
+            )?)?,
+            Body::Standard(v) => v.clone(),
+        };
+        let mut data = Content {
+            created: body.created,
+            updated: body.updated,
+            description: String::from_utf8(
+                unseal(&keys.data, self.id.as_bytes(), &body.details)?.to_vec(),
+            )
+            .map_err(|_| Error::Invalid)?,
+            nodes: Vec::new(),
+        };
+        for r in body.records {
+            let (title, props) = decode(&unseal(&keys.data, r.id.as_bytes(), &r.properties)?)?;
+            let mut node = Node {
+                id: r.id,
+                parent: r.parent,
+                kind: r.kind,
+                title,
+                template: r.template,
+                created: r.created,
+                updated: r.updated,
+                props,
+                fields: vec![],
+            };
+            for block in r.fields {
+                let aad = encode(&(
+                    self.version,
+                    self.id,
+                    node.parent,
+                    node.id,
+                    &node.kind,
+                    block.id,
+                ))?;
+                let field: super::model::Field = decode(&unseal(&keys.data, &aad, &block.body)?)?;
+                if field.id != block.id {
+                    return Err(Error::Invalid);
+                }
+                node.fields.push(field)
+            }
+            data.nodes.push(node);
+        }
+        data.validate()?;
+        Ok(data)
+    }
+}

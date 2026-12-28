@@ -112,6 +112,17 @@ pub(crate) fn write_atomic_if_unchanged(
     contents: &[u8],
     limit: u64,
 ) -> io::Result<()> {
+    let result = verified_replace(path, expected, contents, limit, |_| Ok(()));
+    report("条件替换文件", path, result, Some(contents.len()))
+}
+
+pub(crate) fn verified_replace(
+    path: &Path,
+    expected: Option<&[u8]>,
+    contents: &[u8],
+    limit: u64,
+    verify: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     use std::io::Write;
     let parent = path
         .parent()
@@ -135,6 +146,7 @@ pub(crate) fn write_atomic_if_unchanged(
             file.write_all(contents)?;
             file.sync_all()?;
             drop(file);
+            verify(&temporary)?;
             if read_regular_limited(path, limit)?.as_deref() != expected {
                 return Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,
@@ -146,13 +158,13 @@ pub(crate) fn write_atomic_if_unchanged(
         if result.is_err() && created {
             if let Err(error) = fs::remove_file(&temporary) {
                 if error.kind() != io::ErrorKind::NotFound {
-                    log::error!("清理临时文件失败：{error}");
+                    log::error!("清理临时文件失败：{:?}", error.kind());
                 }
             }
         }
         result
     });
-    report("条件替换文件", path, result, Some(contents.len()))
+    result
 }
 
 pub(crate) fn read_regular_limited(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
