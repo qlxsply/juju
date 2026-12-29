@@ -4,7 +4,8 @@ import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type Focus
 import { registerPicker, restoringPickerFocus, showPicker } from "./picker-dismissal";
 import { beginFieldEdit, endFieldEdit } from "../../hooks/useDraftField";
 import AirDatepicker, { type AirDatepickerOptions } from "air-datepicker";
-import { CalendarDays, Clock3, X } from "lucide-react";
+import { CalendarDays, Clock3 } from "lucide-react";
+import { FieldClearButton } from "../ju/FieldClearButton";
 import {
     carrierToWallFields,
     compareModeValues,
@@ -601,8 +602,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
                     {props.mode === "time" ? <Clock3 className="ju-icon" /> : <CalendarDays className="ju-icon" />}
                 </span>
                 {actualValue && !props.disabled && !props.readOnly && !props.required && props.clearable !== false && (
-                    <button type="button" className="ju-air-picker-clear" aria-label={props.locale.startsWith("zh") ? "清空" + (props.label ?? "日期时间") : `Clear ${props.label ?? "date and time"}`}
-                        onMouseDown={(event) => event.preventDefault()}
+                    <FieldClearButton label={props.locale.startsWith("zh") ? "清空" + (props.label ?? "日期时间") : `Clear ${props.label ?? "date and time"}`}
                         onClick={() => {
                             directInputRef.current = false;
                             if (props.mode === "time") {
@@ -616,7 +616,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
                             baseline.current = null;
                             if (props.mode === "time") seedTimeRef.current?.();
                             latestProps.current.onBlur?.(null);
-                        }}><X className="ju-icon-sm" aria-hidden="true" /></button>
+                        }} />
                 )}
             </span>
             {!currentError && props.required && !actualValue && <span className="ju-air-picker-required sr-only">{localeText(props.locale).required}</span>}

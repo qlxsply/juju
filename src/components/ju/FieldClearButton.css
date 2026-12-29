@@ -1,0 +1,19 @@
+.ju-icon-button[data-field-clear] {
+    position: absolute;
+    inset-inline-end: var(--space-2);
+    bottom: calc((var(--control-height) - var(--space-6)) / 2);
+    width: var(--space-6);
+    height: var(--space-6);
+    border: 0;
+    background: var(--background);
+    color: var(--muted-foreground);
+}
+.ju-icon-button[data-field-clear] > svg {
+    width: var(--icon-size-sm);
+    height: var(--icon-size-sm);
+}
+@media (hover: hover) {
+    :not(:hover, :focus-within) > .ju-icon-button[data-field-clear] {
+        opacity: 0;
+    }
+}

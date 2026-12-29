@@ -23,7 +23,6 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -37,10 +36,8 @@ struct Profile {
     format: String,
     suffix: String,
     verification: String,
-    tree: [String; 3],
-    labels: [String; 3],
-    optional_root: bool,
-    reauth_multiple: bool,
+    account_fields: std::collections::HashMap<String, Vec<String>>,
+    statuses: Vec<String>,
     high_risk: Vec<String>,
     secret: Vec<String>,
     partial: Vec<String>,
@@ -77,7 +74,6 @@ pub enum Error {
     Protection,
     Io,
     Unknown,
-    Cancelled,
 }
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
@@ -141,19 +137,10 @@ struct Draft {
     key: Zeroizing<[u8; 32]>,
     sealed: String,
 }
-struct Transfer {
-    id: Uuid,
-    source: PathBuf,
-    raw: Vec<u8>,
-    target: PathBuf,
-    expected: Option<Vec<u8>>,
-}
 #[derive(Default)]
 struct Library {
     document: Option<Open>,
     drafts: std::collections::HashMap<Uuid, Draft>,
-    source: Option<(Uuid, PathBuf, String)>,
-    transfer: Option<Transfer>,
     failures: Option<(Uuid, String, u32)>,
 }
 #[derive(Default)]
@@ -184,8 +171,18 @@ fn load(dir: &Path, id: Uuid, expected: &str) -> Result<(File, Vec<u8>)> {
     }
     Ok((file, raw))
 }
-fn list(dir: &Path) -> Result<Value> {
-    let mut entries = Vec::new();
+const ORDER_FILE: &str = "order.json";
+fn book_order(dir: &Path) -> Result<(Vec<Uuid>, Option<String>)> {
+    let saved = tool_documents::read(dir, ORDER_FILE).map_err(|_| Error::Io)?;
+    let ids = saved
+        .text
+        .as_deref()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_default();
+    Ok((ids, saved.revision))
+}
+fn book_ids(dir: &Path, order: &[Uuid]) -> Result<Vec<Uuid>> {
+    let mut ids = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -196,12 +193,49 @@ fn list(dir: &Path) -> Result<Value> {
         else {
             continue;
         };
-        let raw = read(&entry.path()).ok();
+        ids.push(id);
+    }
+    ids.sort_by_key(|id| {
+        (
+            order.iter().position(|v| v == id).unwrap_or(usize::MAX),
+            *id,
+        )
+    });
+    ids.dedup();
+    Ok(ids)
+}
+fn reorder(dir: &Path, previous: &[Uuid], order: &[Uuid]) -> Result<()> {
+    let (saved, revision) = book_order(dir)?;
+    let mut current = book_ids(dir, &saved)?;
+    if current != previous {
+        return Err(Error::Conflict);
+    }
+    current.sort_unstable();
+    let mut requested = order.to_vec();
+    requested.sort_unstable();
+    if current != requested {
+        return Err(Error::Input);
+    }
+    let text = serde_json::to_string(order).map_err(|_| Error::Input)?;
+    tool_documents::write(dir, ORDER_FILE, &text, revision.as_deref()).map_err(|_| Error::Io)?;
+    Ok(())
+}
+fn list(dir: &Path) -> Result<Value> {
+    let mut entries = Vec::new();
+    let (order, _) = book_order(dir)?;
+    for id in book_ids(dir, &order)? {
+        let raw = read(&path(dir, id)).ok();
         let file = raw
             .as_deref()
             .and_then(|v| File::parse(v).ok())
             .filter(|f| f.id == id);
-        entries.push(json!({"id":id,"diskRevision":raw.as_deref().map(revision),"header":file.as_ref().map(File::header),"revision":file.map(|f|f.revision)}))
+        entries.push(json!({
+            "id": id,
+            "diskRevision": raw.as_deref().map(revision),
+            "header": file.as_ref().map(File::header),
+            "description": file.as_ref().and_then(|f| f.public_description.as_deref()),
+            "revision": file.map(|f| f.revision)
+        }))
     }
     Ok(entries.into())
 }
@@ -294,11 +328,13 @@ impl Open {
 )]
 pub enum Request {
     List,
-    Duplicate {
-        name: String,
-        current: Zeroizing<String>,
-        password: Zeroizing<String>,
-        repeat: Zeroizing<String>,
+    CopyText {
+        text: Zeroizing<String>,
+        ttl: u64,
+    },
+    Reorder {
+        previous: Vec<Uuid>,
+        order: Vec<Uuid>,
     },
     Create {
         header: Header,
@@ -315,16 +351,6 @@ pub enum Request {
         policy: Policy,
     },
     ResetFailures,
-    ChooseSource,
-    Inspect {
-        source: Uuid,
-        password: Zeroizing<String>,
-    },
-    Restore {
-        plan: Uuid,
-        current: Option<Zeroizing<String>>,
-        separate: bool,
-    },
     Clear {
         operation: Uuid,
     },
@@ -363,14 +389,8 @@ pub enum Request {
         header: Header,
         description: String,
     },
-    ChangeHint {
-        password: Zeroizing<String>,
-        hint: String,
-    },
-    Verify,
-    Backup,
     Rekey {
-        hint: Option<String>,
+        hint: String,
         current: Zeroizing<String>,
         password: Zeroizing<String>,
         repeat: Zeroizing<String>,
@@ -387,26 +407,6 @@ fn password_pair(first: &str, second: &str) -> Result<()> {
     }
     Ok(())
 }
-fn dialog(window: &WebviewWindow, save: bool) -> Result<PathBuf> {
-    let builder = window
-        .dialog()
-        .file()
-        .set_parent(window)
-        .add_filter("加密文档", &["json"]);
-    let selected = if save {
-        builder.blocking_save_file()
-    } else {
-        builder.blocking_pick_file()
-    };
-    let p = selected
-        .ok_or(Error::Cancelled)?
-        .into_path()
-        .map_err(|_| Error::Input)?;
-    if save && p.exists() {
-        return Err(Error::Conflict);
-    }
-    Ok(p)
-}
 impl Documents {
     fn clear(&self, app: &AppHandle, operation: Option<Uuid>) -> Result<Value> {
         Ok(self
@@ -417,8 +417,6 @@ impl Documents {
             .into())
     }
     fn close_inner(&self, app: &AppHandle, lib: &mut Library, reason: &str) {
-        lib.source = None;
-        lib.transfer = None;
         lib.failures = None;
         if let Some(open) = lib.document.take() {
             if let Ok(mut current) = self.current.lock() {
@@ -461,6 +459,12 @@ impl Documents {
             return Err(Error::Stopped);
         }
         match &request {
+            Request::CopyText { text, ttl } => {
+                if text.len() > LIMIT as usize {
+                    return Err(Error::Input);
+                }
+                return publish(text, *ttl);
+            }
             Request::Clear { operation } => return self.clear(app, Some(*operation)),
             Request::Create { policy, .. }
             | Request::Open { policy, .. }
@@ -490,6 +494,10 @@ impl Documents {
         if !valid() {
             return Err(Error::Stopped);
         }
+        if let Request::Reorder { previous, order } = &request {
+            reorder(&dir, previous, order)?;
+            return Ok(Value::Null);
+        }
         let now = chrono::Utc::now().to_rfc3339();
         let create_file = |header: Header, hint: &str, password: &str, data: &Content| {
             let id = Uuid::new_v4();
@@ -513,9 +521,7 @@ impl Documents {
         };
         match request {
             Request::ResetFailures => {
-                lib.source = None;
                 lib.failures = None;
-                lib.transfer = None;
                 return Ok(Value::Null);
             }
             Request::Create {
@@ -579,11 +585,11 @@ impl Documents {
                     }
                     result => result?,
                 };
-                file.read(&keys)?;
+                let (data, repaired) = file.read_for_open(&keys)?;
                 if !valid() {
                     return Err(Error::Stopped);
                 }
-                lib.document = Some(Open {
+                let mut opened = Open {
                     epoch,
                     instance,
                     handle: Uuid::new_v4(),
@@ -593,85 +599,11 @@ impl Documents {
                     path: path(&dir, id),
                     policy,
                     plan: None,
-                });
-            }
-            Request::ChooseSource => {
-                if lib.document.is_some() {
-                    return Err(Error::Busy);
+                };
+                if repaired {
+                    opened.persist(opened.file.clone(), &data, None, valid)?;
                 }
-                lib.source = None;
-                lib.transfer = None;
-                let source = dialog(window, false)?;
-                let raw = read(&source)?;
-                let file = File::parse(&raw)?;
-                let ticket = Uuid::new_v4();
-                lib.source = Some((ticket, source, revision(&raw)));
-                return Ok(
-                    json!({"ticket":ticket,"name":file.header().name,"revision":file.revision}),
-                );
-            }
-            Request::Inspect {
-                source: ticket,
-                password,
-            } => {
-                if lib.document.is_some() {
-                    return Err(Error::Busy);
-                }
-                lib.transfer = None;
-                let (_, source, expected_source) = lib
-                    .source
-                    .as_ref()
-                    .filter(|(id, _, _)| *id == ticket)
-                    .ok_or(Error::Stopped)?;
-                let raw = read(&source)?;
-                if revision(&raw) != *expected_source {
-                    return Err(Error::Conflict);
-                }
-                let file = File::parse(&raw)?;
-                file.read(&file.unlock(&password)?)?;
-                let target = path(&dir, file.id);
-                let expected = file_io::read_regular_limited(&target, LIMIT)?;
-                let plan = Uuid::new_v4();
-                let result = json!({"plan":plan,"name":file.header().name,"revision":file.revision,"exists":expected.is_some(),"source":source.file_name().and_then(|f|f.to_str())});
-                lib.transfer = Some(Transfer {
-                    id: plan,
-                    source: source.clone(),
-                    raw,
-                    target,
-                    expected,
-                });
-                lib.source = None;
-                return Ok(result);
-            }
-            Request::Restore {
-                plan,
-                current,
-                separate,
-            } => {
-                if lib.document.is_some() {
-                    return Err(Error::Busy);
-                }
-                let transfer = lib
-                    .transfer
-                    .as_ref()
-                    .filter(|t| t.id == plan)
-                    .ok_or(Error::Stopped)?;
-                if read(&transfer.source)? != transfer.raw {
-                    return Err(Error::Conflict);
-                }
-                let mut target = transfer.target.clone();
-                let mut expected = transfer.expected.as_deref();
-                if separate {
-                    target = dialog(window, true)?;
-                    expected = None
-                }
-                if let Some(raw) = expected {
-                    let old = File::parse(raw)?;
-                    old.read(&old.unlock(current.as_deref().ok_or(Error::Denied)?)?)?;
-                }
-                commit(&target, expected, &transfer.raw, |_| Ok(()), valid)?;
-                lib.transfer = None;
-                return Ok(Value::Null);
+                lib.document = Some(opened);
             }
             _ => {
                 let doc = lib
@@ -697,22 +629,6 @@ impl Documents {
                 let mut file = doc.file.clone();
                 let verify = |password: &str| doc.file.unlock(password).map(|_| ());
                 match request {
-                    Request::Duplicate {
-                        name,
-                        current,
-                        password,
-                        repeat,
-                    } => {
-                        verify(&current)?;
-                        password_pair(&password, &repeat)?;
-                        doc.check()?;
-                        let mut header = file.header();
-                        header.name = name;
-                        data.created = now.clone();
-                        data.updated = now;
-                        create_file(header, "", &password, &data)?;
-                        return Ok(Value::Null);
-                    }
                     Request::Search { text } => return Ok(json!(data.search(&text)?)),
                     Request::Reveal { field, password } => {
                         if let Some(password) = &password {
@@ -818,29 +734,12 @@ impl Documents {
                             );
                         }
                     }
-                    Request::Verify => return Ok(Value::Null),
-                    Request::Backup => {
-                        let target = dialog(window, true)?;
-                        doc.check()?;
-                        commit(
-                            &target,
-                            None,
-                            &doc.raw,
-                            |copy| copy.verify(&doc.keys),
-                            valid,
-                        )?;
-                        return Ok(Value::Null);
-                    }
                     Request::UpdateHeader {
                         header,
                         description,
                     } => {
                         file.set_header(header)?;
                         data.description = description
-                    }
-                    Request::ChangeHint { password, hint } => {
-                        verify(&password)?;
-                        file.hint = Hint::new(file.id, &hint)?
                     }
                     Request::Rekey {
                         hint,
@@ -850,12 +749,8 @@ impl Documents {
                     } => {
                         verify(&current)?;
                         password_pair(&password, &repeat)?;
-                        if password == current {
-                            return Err(Error::Input);
-                        }
-                        if let Some(text) = hint {
-                            file.hint = Hint::new(file.id, &text)?;
-                        }
+                        file.hint = Hint::new(file.id, &hint)?;
+                        data.updated = now;
                         self.clear(app, None)?;
                         doc.persist(file, &data, Some(&password), valid)?;
                         lib.drafts.remove(&doc.file.id);
@@ -890,8 +785,6 @@ impl Documents {
             }
         }
         lib.failures = None;
-        lib.source = None;
-        lib.transfer = None;
         *self.current.lock().map_err(|_| Error::Stopped)? =
             lib.document.as_ref().map(|doc| doc.handle);
         let doc = lib.document.as_ref().ok_or(Error::Stopped)?;
@@ -922,8 +815,7 @@ pub async fn protected_document(
     let operation = match request {
         Request::Open { .. } => "open",
         Request::Create { .. } => "create",
-        Request::Duplicate { .. } => "duplicate",
-        Request::Publish { .. } => "copy",
+        Request::Publish { .. } | Request::CopyText { .. } => "copy",
         Request::Save { .. } => "save",
         Request::Close => "close",
         Request::Rekey { .. } => "rekey",

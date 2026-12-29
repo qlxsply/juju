@@ -46,13 +46,16 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
     const directoryPath = dirname(path);
     if (spec.id === "vault") {
         const profile = JSON.parse(await readFile(join(directoryPath, "protected-document.json"), "utf8"));
-        const groups = ["tree", "labels", "highRisk", "secret", "partial", "warnings"];
+        const groups = ["statuses", "highRisk", "secret", "partial", "warnings"];
         if (profile.tool !== spec.id || profile.view !== "main" || profile.format !== "juju-vault"
             || profile.suffix !== ".vault.json" || profile.verification !== "JUJU_VAULT_VERIFICATION_V1"
-            || !profile.reauthMultiple || !profile.optionalRoot || spec.background
+            || spec.background
             || groups.some(key => !Array.isArray(profile[key]) || !profile[key].length
                 || profile[key].some(item => typeof item !== "string" || !item.trim()))
-            || profile.labels.length !== 3 || profile.tree.join("/") !== "group/service/account") {
+            || !profile.statuses.includes("正常") || !Array.isArray(profile.accountFields?.网站)
+            || Object.entries(profile.accountFields).some(([type, fields]) => !type.trim()
+                || !Array.isArray(fields) || new Set(fields).size !== fields.length
+                || fields.some(field => typeof field !== "string" || !field.trim()))) {
             throw new Error(`${path}: invalid protected document profile`);
         }
     }

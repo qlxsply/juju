@@ -72,11 +72,7 @@ export default function VaultSettings({
         </p>
       )}
       <SettingsSection title="自动锁定">
-        <SettingRow
-          kind="toggle"
-          label="失焦时锁定"
-          description="切换到其他应用会锁定密码本，并提前清除本次复制的内容。"
-        >
+        <SettingRow kind="toggle" label="失焦时锁定">
           <ToolSwitch
             label="失焦时锁定"
             checked={value.lockOnBlur}
@@ -92,11 +88,7 @@ export default function VaultSettings({
         </SettingRow>
       </SettingsSection>
       <SettingsSection title="剪贴板">
-        <SettingRow
-          kind="select"
-          label="剪贴板自动清理"
-          description="从下次复制起生效。锁定密码本时会提前清理。"
-        >
+        <SettingRow kind="select" label="剪贴板自动清理">
           <JuSelect
             ariaLabel="剪贴板自动清理"
             value={String(value.ttl)}

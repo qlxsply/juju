@@ -1,7 +1,9 @@
 import { useState } from "react";
 import {
+  JuActionIcon,
   JuButton as Button,
   JuCheckbox,
+  JuIconButton,
   JuInput,
   JuSelect,
   JuTextarea,
@@ -9,19 +11,63 @@ import {
 import type { Content, Field, Row } from "../../sdk/protected-documents";
 import { Modal } from "./Dialogs";
 import {
-  applyTemplate,
-  identities,
-  kinds,
+  entryTypes,
+  cardTypes,
+  databasePorts,
+  isSecret,
   makeField,
   options,
+  requiresEncryption,
   statuses,
-  templates,
-  validate,
 } from "./model";
 import rules from "./protected-document.json";
 import s from "./vault.module.css";
 
 export type Edit = { data: Content; id: string; fresh?: boolean };
+
+function PropertySelect({
+  label,
+  value,
+  choices,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  choices: string[];
+  onChange: (value: string) => void;
+}) {
+  const [manual, setManual] = useState(
+    () => !!value && !choices.includes(value),
+  );
+  return (
+    <>
+      <JuSelect
+        ariaLabel={label}
+        value={manual ? "other" : value}
+        options={[
+          { label: "未设置", value: "" },
+          ...options(choices),
+          { label: "其他", value: "other" },
+        ]}
+        onValueChange={(next) => {
+          setManual(next === "other");
+          onChange(next === "other" ? "" : next);
+        }}
+      />
+      {manual && (
+        <JuInput
+          label={`其他${label}`}
+          labelHidden
+          value={value}
+          autoComplete="off"
+          placeholder={`输入${label}`}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </>
+  );
+}
+
 export function Editor({
   edit,
   change,
@@ -33,447 +79,272 @@ export function Editor({
   save: () => Promise<void>;
   cancel: () => void;
 }) {
-  const [expanded, expand] = useState("");
-  const [newLabel, setLabel] = useState("");
-  const [warning, warn] = useState("");
+  const [drag, setDrag] = useState<{ id: string; target: number }>();
   const { data, id } = edit;
   const row = data.nodes.find((n) => n.id === id)!;
   const account = row.kind === "account";
-  const service = row.kind === "service";
-  const siblings = data.nodes.filter(
-    (n) => n.parent === row.parent && n.kind === row.kind && n.id !== id,
-  );
-  const related = data.nodes.filter((n) => n.parent === id);
-  const parents = data.nodes.filter(
-    (n) => n.kind === (account ? "service" : "group"),
-  );
-  const parent = parents.find((n) => n.id === row.parent);
-  const update = (patch: Partial<Row>, target = row) => {
-    const updated = { ...target, ...patch, updated: new Date().toISOString() };
-    const nodes = data.nodes.map((n) =>
-      n.id === target.id
-        ? updated
-        : updated.props.primary &&
-            updated.parent === n.parent &&
-            updated.kind === n.kind
-          ? { ...n, props: { ...n.props, primary: false } }
-          : n,
-    );
+  const title = account ? "账号" : "条目";
+  const update = (next: Row) => {
+    const updated = { ...next, updated: new Date().toISOString() };
+    const nodes = data.nodes.map((n) => (n.id === id ? updated : n));
     change({ ...edit, data: { ...data, nodes } });
   };
-  const props = (patch: Partial<Row["props"]>) =>
-    update({ props: { ...row.props, ...patch } });
   const modify = (field: Field, patch: Partial<Field>) => {
-    const fields = row.fields.map((f) =>
-      f.id === field.id
-        ? { ...f, ...patch }
-        : patch.defaultLogin
-          ? { ...f, defaultLogin: false }
-          : patch.defaultPassword
-            ? { ...f, defaultPassword: false }
-            : f,
-    );
-    update({
-      fields,
-      ...("value" in patch && field.kind === "密码"
-        ? { props: { ...row.props, passwordUpdated: new Date().toISOString() } }
-        : {}),
+    const fields = row.fields.map((f) => {
+      if (f === field) return { ...f, ...patch };
+      if (
+        field.role === "数据库类型" &&
+        patch.value &&
+        f.role === "port" &&
+        (!f.value || f.value === databasePorts[field.value ?? ""]) &&
+        Object.hasOwn(databasePorts, patch.value)
+      )
+        return { ...f, value: databasePorts[patch.value] };
+      return f;
     });
+    update({ ...row, fields });
   };
-  const append = (name: string) => {
-    if (!name.trim()) return;
-    const f = makeField(name);
-    if (row.fields.some((v) => v.defaultPassword)) f.defaultPassword = false;
-    update({ fields: [...row.fields, f] });
-    expand(f.id);
-    setLabel("");
+  const move = (from: number, to: number) => {
+    if (from === to || !row.fields[to]) return;
+    const fields = [...row.fields];
+    fields.splice(from, 1);
+    fields.splice(to, 0, row.fields[from]);
+    update({ ...row, fields });
   };
-  const submit = async () => {
-    validate(data);
-    await save();
+  const append = () => {
+    const field = makeField();
+    update({ ...row, fields: [...row.fields, field] });
+    requestAnimationFrame(() => document.getElementById(field.id)?.focus());
   };
-  const title = account ? "账号" : service ? "条目" : "分组";
   return (
     <Modal
-      wide
+      wide={account}
+      tabFields={!account}
       title={`${edit.fresh ? "新增" : "编辑"}${title}`}
       cancel={cancel}
-      submit={submit}
+      submit={save}
       label="保存"
     >
-      <div className={s.grid}>
-        <JuInput
-          label={account ? "账号用途" : `${title}名称`}
-          value={row.title}
-          onChange={(e) => update({ title: e.target.value })}
-        />
-        {(account || (service && parents.length > 0)) && (
+      {row.kind === "service" ? (
+        <>
           <JuSelect
-            label={account ? "所属条目" : "分组"}
-            value={row.parent ?? "none"}
-            options={[
-              ...(!account ? [{ label: "未分组", value: "none" }] : []),
-              ...parents.map((n) => ({ label: n.title, value: n.id })),
-            ]}
-            onValueChange={(value) =>
-              update({ parent: value === "none" ? null : value })
+            label="类型"
+            value={row.props.type}
+            options={options(entryTypes)}
+            onValueChange={(type) =>
+              update({ ...row, props: { ...row.props, type } })
             }
           />
-        )}
-        {account && (
-          <>
-            <JuSelect
-              label="模板（切换保留原字段）"
-              value={row.template}
-              options={options(Object.keys(templates))}
-              onValueChange={(value) => update(applyTemplate(row, value))}
-            />
+          <JuInput
+            label="名称"
+            required
+            value={row.props.name}
+            onChange={(e) =>
+              update({ ...row, props: { ...row.props, name: e.target.value } })
+            }
+          />
+          <JuTextarea
+            label="说明"
+            value={row.props.description}
+            onChange={(e) =>
+              update({
+                ...row,
+                props: { ...row.props, description: e.target.value },
+              })
+            }
+          />
+        </>
+      ) : (
+        <>
+          {!edit.fresh && (
             <JuSelect
               label="状态"
               value={row.props.status}
               options={options(statuses)}
-              onValueChange={(status) => props({ status })}
+              onValueChange={(status) => update({ ...row, props: { status } })}
             />
-            <JuInput
-              label="标签（逗号分隔）"
-              value={row.props.tags}
-              onChange={(e) => props({ tags: e.target.value })}
-            />
-            <div className={s.actions}>
-              <JuCheckbox
-                label="默认账号"
-                checked={row.props.primary}
-                onCheckedChange={(primary) => props({ primary })}
-              />
-              <JuCheckbox
-                label="收藏"
-                checked={row.props.favorite}
-                onCheckedChange={(favorite) => props({ favorite })}
-              />
-            </div>
-          </>
-        )}
-      </div>
-      {account && siblings.length > 0 && (
-        <>
-          {siblings.map((n) => (
-            <JuInput
-              key={n.id}
-              label="同一条目的其他账号用途"
-              value={n.title}
-              onChange={(e) => update({ title: e.target.value }, n)}
-            />
-          ))}
-          {siblings.some((n) => n.title === row.title) && (
-            <p className={s.error}>同一条目存在相同用途，请注意区分。</p>
           )}
-        </>
-      )}
-      {service && related.length > 0 && (
-        <p>更改公共信息将影响 {related.length} 个账号。</p>
-      )}
-      {account && parent && (
-        <div className={s.actions}>
-          {parent.fields
-            .filter(
-              (f) => f.display && !row.fields.some((v) => v.role === f.role),
-            )
-            .map((f) => (
-              <Button
-                key={f.id}
-                size="compact"
-                variant="outline"
-                onClick={() => append(f.role)}
-              >
-                覆盖{f.label}
-              </Button>
-            ))}
-        </div>
-      )}
-      {row.fields.map((f, i) => {
-        const set = (patch: Partial<Field>) => modify(f, patch);
-        const replace = (value: string) =>
-          set({
-            value,
-            reference: null,
-            retain: undefined,
-            display: undefined,
-          });
-        const move = (by: number) => {
-          const fields = [...row.fields];
-          fields.splice(i, 1);
-          fields.splice(i + by, 0, f);
-          update({ fields });
-        };
-        const secret =
-          f.hidden ||
-          f.reauth ||
-          f.risk ||
-          rules.secret.includes(f.kind) ||
-          rules.secret.includes(f.role);
-        const source = row.fields.find((v) => v.id === f.reference);
-        const inherited =
-          account && parent?.fields.some((v) => v.role === f.role);
-        const placeholder = f.value === null ? "已保存，留空保留原值" : "";
-        return (
-          <section
-            key={f.id}
-            className={`${s.field} ${secret ? s.sensitive : ""}`}
-          >
-            <div className={s.inline}>
-              {source ? (
-                <div>
-                  <b>{f.label}</b>
-                  <p>引用：{source.label}</p>
-                </div>
-              ) : f.kind === "布尔" || f.kind === "单选" ? (
-                <JuSelect
-                  label={f.label}
-                  value={f.value ?? ""}
-                  options={[
-                    { label: "空", value: "" },
-                    ...options(
-                      f.kind === "布尔" ? ["true", "false"] : (f.choices ?? []),
-                    ),
-                  ]}
-                  onValueChange={replace}
-                />
-              ) : f.kind === "多选" ? (
-                <div>
-                  <b>{f.label}</b>
-                  <div className={s.actions}>
-                    {f.choices?.map((c, j) => {
-                      const chosen = f.value?.split("\n").filter(Boolean) ?? [];
-                      return (
-                        <JuCheckbox
-                          key={j}
-                          label={c}
-                          checked={chosen.includes(c)}
-                          onCheckedChange={(v) =>
-                            replace(
-                              (v
-                                ? [...chosen, c]
-                                : chosen.filter((x) => x !== c)
-                              ).join("\n"),
-                            )
-                          }
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : ["多行", "密钥文本"].includes(f.kind) ? (
-                <JuTextarea
-                  label={f.label}
-                  rows={3}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={placeholder}
-                  value={f.value ?? ""}
-                  onChange={(e) => replace(e.target.value)}
-                />
-              ) : (
-                <JuInput
-                  label={f.label}
-                  autoComplete="off"
-                  spellCheck={false}
-                  type={
-                    secret
-                      ? "password"
-                      : f.kind === "日期"
-                        ? "date"
-                        : f.kind === "日期时间"
-                          ? "datetime-local"
-                          : "text"
-                  }
-                  placeholder={placeholder}
-                  value={f.value ?? ""}
-                  onChange={(e) => replace(e.target.value)}
-                />
-              )}
-              <Button
-                variant="outline"
-                onClick={() => expand(expanded === f.id ? "" : f.id)}
-              >
-                {expanded === f.id ? "收起" : "字段设置"}
-              </Button>
+          <div className={s.fields}>
+            <div className={s.columns} aria-hidden="true">
+              <span />
+              <span>名称</span>
+              <span>值（首项必填，用作账号标题）</span>
+              <span>加密</span>
             </div>
-            {expanded === f.id && (
-              <>
-                <div className={s.grid}>
-                  <JuInput
-                    label="字段名"
-                    value={f.label}
-                    onChange={(e) => set({ label: e.target.value })}
-                  />
-                  <JuSelect
-                    label="类型"
-                    value={f.kind}
-                    options={options(kinds)}
-                    onValueChange={(kind) =>
-                      set({
-                        kind,
-                        hidden: f.hidden || kind === "密码",
-                        reauth: f.reauth || kind === "密钥文本",
-                      })
-                    }
-                  />
-                  <JuSelect
-                    label="引用来源"
-                    value={f.reference ?? "none"}
-                    options={[
-                      { value: "none", label: "独立值" },
-                      ...row.fields
-                        .filter((v) => v !== f)
-                        .map((v) => ({ value: v.id, label: v.label })),
-                    ]}
-                    onValueChange={(v) =>
-                      v === "none"
-                        ? replace("")
-                        : set({ reference: v, value: null, retain: undefined })
-                    }
-                  />
-                  {(f.kind === "单选" || f.kind === "多选") && (
-                    <JuTextarea
-                      label="选项（每行一个）"
-                      value={f.choices?.join("\n") ?? ""}
-                      onChange={(e) =>
-                        set({ choices: e.target.value.split("\n") })
-                      }
+            {row.fields.map((f, i) => {
+              const fixed = f.kind === "固定";
+              const choices =
+                f.role === "卡类型"
+                  ? cardTypes
+                  : f.role === "数据库类型"
+                    ? Object.keys(databasePorts)
+                    : undefined;
+              const source = row.fields.find(
+                (other) => other.id === f.reference,
+              );
+              const secret =
+                f.hidden ||
+                f.reauth ||
+                f.risk ||
+                rules.secret.includes(f.kind) ||
+                rules.secret.includes(f.role) ||
+                isSecret(f.label);
+              const mandatory =
+                f.role !== "custom" || requiresEncryption(f.label) || !!secret;
+              const replace = (value: string) =>
+                modify(f, {
+                  value,
+                  reference: null,
+                  retain: undefined,
+                  display: undefined,
+                });
+              const multiline =
+                ["多行", "密钥文本", "多选"].includes(f.kind) ||
+                ["备注", "remark"].includes(f.label) ||
+                f.value?.includes("\n");
+              const input = {
+                label: f.label || `属性值 ${i + 1}`,
+                autoComplete: "off",
+                spellCheck: false,
+                placeholder: source
+                  ? `引用：${source.label}`
+                  : f.value === null && f.display
+                    ? "已保存"
+                    : "",
+                value: source ? "" : (f.value ?? ""),
+              };
+              return (
+                <div
+                  key={f.id}
+                  className={s.field}
+                  data-property={i}
+                  data-dragging={drag?.id === f.id}
+                  data-drop={drag?.target === i && drag.id !== f.id}
+                >
+                  <JuIconButton
+                    size="compact"
+                    data-drag-handle
+                    label={`调整${f.label}顺序`}
+                    tabIndex={-1}
+                    title="拖动排序"
+                    onPointerDown={(e) => {
+                      if (e.button !== 0 || !e.isPrimary) return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setDrag({ id: f.id, target: i });
+                    }}
+                    onPointerMove={(e) => {
+                      if (!e.currentTarget.hasPointerCapture(e.pointerId))
+                        return;
+                      const rows =
+                        e.currentTarget.parentElement?.parentElement?.querySelectorAll<HTMLElement>(
+                          "[data-property]",
+                        );
+                      if (!rows?.length) return;
+                      const target = Array.from(rows).findIndex(
+                        (el) => e.clientY < el.getBoundingClientRect().bottom,
+                      );
+                      const index = target < 0 ? rows.length - 1 : target;
+                      rows[index].scrollIntoView({ block: "nearest" });
+                      setDrag({ id: f.id, target: index });
+                    }}
+                    onPointerUp={() => {
+                      if (drag?.id === f.id) move(i, drag.target);
+                      setDrag(undefined);
+                    }}
+                    onLostPointerCapture={() => setDrag(undefined)}
+                  >
+                    <JuActionIcon name="drag" />
+                  </JuIconButton>
+                  {fixed ? (
+                    <span className={s.label}>{f.label}</span>
+                  ) : (
+                    <JuInput
+                      id={f.id}
+                      tabIndex={-1}
+                      label={`属性名称 ${i + 1}`}
+                      labelHidden
+                      value={f.label}
+                      placeholder="属性名称"
+                      autoComplete="off"
+                      onChange={(e) => {
+                        const label = e.target.value;
+                        modify(f, {
+                          label,
+                          hidden: f.hidden || isSecret(label),
+                          searchable: f.searchable && !isSecret(label),
+                          plaintext:
+                            !!f.plaintext && !requiresEncryption(label),
+                        });
+                      }}
                     />
                   )}
-                  {account && (
-                    <JuSelect
-                      label="业务角色"
-                      value={f.role}
-                      options={options([
-                        ...new Set([
-                          f.role,
-                          ...identities,
-                          "登录密码",
-                          ...rules.highRisk,
-                        ]),
-                      ])}
-                      onValueChange={(role) =>
-                        set({
-                          role,
-                          reauth: f.reauth || rules.highRisk.includes(role),
-                          hidden: f.hidden || rules.secret.includes(role),
-                          defaultPassword: false,
+                  <div
+                    data-vault-fields
+                    className={`${s.valueInput} ${secret ? s.sensitive : ""}`}
+                  >
+                    {choices && !secret && !source ? (
+                      <PropertySelect
+                        label={input.label}
+                        value={input.value}
+                        choices={choices}
+                        onChange={replace}
+                      />
+                    ) : multiline ? (
+                      <JuTextarea
+                        {...input}
+                        rows={1}
+                        onChange={(e) => replace(e.target.value)}
+                      />
+                    ) : (
+                      <JuInput
+                        {...input}
+                        labelHidden
+                        type={secret ? "password" : "text"}
+                        onClear={
+                          input.value || f.display || source
+                            ? () => replace("")
+                            : undefined
+                        }
+                        onChange={(e) => replace(e.target.value)}
+                      />
+                    )}
+                  </div>
+                  <JuCheckbox
+                    ariaLabel={`加密${f.label}`}
+                    disabled={mandatory}
+                    checked={!f.plaintext}
+                    onCheckedChange={(encrypted) =>
+                      modify(f, { plaintext: !encrypted })
+                    }
+                  />
+                  {!fixed && (
+                    <JuIconButton
+                      size="compact"
+                      label={`删除${f.label || "属性"}`}
+                      disabled={row.fields.some(
+                        (other) => other.reference === f.id,
+                      )}
+                      onClick={() =>
+                        update({
+                          ...row,
+                          fields: row.fields.filter((other) => other !== f),
                         })
                       }
-                    />
-                  )}
-                </div>
-                <div className={s.actions}>
-                  {source && (
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        source.value !== null
-                          ? replace(source.value)
-                          : set({
-                              value: null,
-                              reference: null,
-                              retain: source.id,
-                              hidden: true,
-                              reauth:
-                                f.risk ||
-                                f.reauth ||
-                                source.risk ||
-                                source.reauth,
-                              searchable: false,
-                            })
-                      }
                     >
-                      解绑并保留原值
-                    </Button>
-                  )}
-                  <Button variant="outline" onClick={() => replace("")}>
-                    {source ? "解绑并清空" : "清空"}
-                  </Button>
-                  <JuCheckbox
-                    label="隐藏"
-                    checked={f.hidden}
-                    onCheckedChange={(hidden) => set({ hidden })}
-                  />
-                  <JuCheckbox
-                    label="再次验证"
-                    checked={f.reauth}
-                    onCheckedChange={(reauth) => set({ reauth })}
-                  />
-                  {account && (
-                    <JuCheckbox
-                      label="默认登录标识"
-                      checked={f.defaultLogin}
-                      disabled={secret}
-                      onCheckedChange={(defaultLogin) => set({ defaultLogin })}
-                    />
-                  )}
-                  {account && f.role === "登录密码" && (
-                    <JuCheckbox
-                      label="默认登录密码"
-                      checked={f.defaultPassword}
-                      onCheckedChange={(defaultPassword) =>
-                        set({ defaultPassword })
-                      }
-                    />
+                      <JuActionIcon name="delete" />
+                    </JuIconButton>
                   )}
                 </div>
-                <div className={s.actions}>
-                  <Button
-                    variant="ghost"
-                    disabled={!i}
-                    onClick={() => move(-1)}
-                  >
-                    上移
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={i === row.fields.length - 1}
-                    onClick={() => move(1)}
-                  >
-                    下移
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      if (row.fields.some((v) => v.reference === f.id)) {
-                        warn("请先解除或替换引用此字段的记录。");
-                        return;
-                      }
-                      warn("");
-                      update({
-                        fields: row.fields.filter((v) => v.id !== f.id),
-                      });
-                    }}
-                  >
-                    {inherited ? "恢复继承" : "删除字段"}
-                  </Button>
-                </div>
-              </>
-            )}
-          </section>
-        );
-      })}
-      {(account || service) && (
-        <div className={s.inline}>
-          <JuInput
-            label="自定义字段"
-            placeholder="输入字段名"
-            value={newLabel}
-            onChange={(e) => setLabel(e.target.value)}
-          />
-          <Button variant="outline" onClick={() => append(newLabel)}>
-            添加字段
-          </Button>
-        </div>
-      )}
-      {warning && <p role="alert">{warning}</p>}
-      {row.fields.some((f) => f.reauth || f.risk) && (
-        <p>
-          集中保存私钥、证件号、恢复码等资料存在风险。查看或复制高风险字段时须重新验证。
-        </p>
+              );
+            })}
+          </div>
+          <div className={s.actions}>
+            <Button variant="ghost" size="compact" onClick={append}>
+              <JuActionIcon name="add" />
+              添加属性
+            </Button>
+          </div>
+        </>
       )}
     </Modal>
   );

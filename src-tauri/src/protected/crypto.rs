@@ -139,11 +139,10 @@ impl Hint {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Record {
+    #[serde(default)]
     id: Uuid,
     parent: Option<Uuid>,
     kind: String,
-    title: String,
-    template: String,
     created: String,
     updated: String,
     fields: Vec<Block>,
@@ -161,17 +160,9 @@ struct Structure {
     created: String,
     updated: String,
     records: Vec<Record>,
-    details: String,
 }
-#[derive(Serialize, Deserialize, Clone)]
-#[serde(untagged)]
-enum Body {
-    Private(String),
-    Standard(Structure),
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-#[serde(deny_unknown_fields)]
+const VERSION: u32 = 5;
+#[derive(Clone)]
 pub struct File {
     format: String,
     version: u32,
@@ -182,22 +173,11 @@ pub struct File {
     privacy: String,
     pub revision: u64,
     crypto: Crypto,
-    #[serde(default, deserialize_with = "read_hint")]
     pub hint: Option<Hint>,
-    payload: Body,
+    payload: String,
+    public_values: Vec<String>,
+    pub public_description: Option<String>,
     integrity: String,
-}
-
-fn read_hint<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> std::result::Result<Option<Hint>, D::Error> {
-    let raw = Option::<serde_json::Value>::deserialize(deserializer)?;
-    Ok(raw.map(|v| {
-        serde_json::from_value(v).unwrap_or(Hint {
-            key_version: 0,
-            value: String::new(),
-        })
-    }))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -210,6 +190,10 @@ struct Envelope {
     color: String,
     revision: u64,
     payload: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    public_values: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hint: Option<serde_json::Value>,
 }
@@ -245,7 +229,7 @@ fn unpack(data: &[u8]) -> Result<String> {
 
 impl Envelope {
     fn open(self) -> Result<File> {
-        if self.version != 2 {
+        if self.version != VERSION {
             return Err(Error::Invalid);
         }
         let data = bytes(&self.payload)?;
@@ -265,10 +249,13 @@ impl Envelope {
             },
             "",
         )?;
+        file.version = self.version;
+        file.public_values = self.public_values;
+        file.public_description = self.description;
         file.revision = self.revision;
         file.crypto.kdf.salt = STANDARD.encode(salt);
         file.crypto.verification = unpack(verification)?;
-        file.payload = Body::Private(unpack(payload)?);
+        file.payload = unpack(payload)?;
         file.integrity = STANDARD.encode(mac);
         file.hint = self.hint.map(|v| Hint {
             key_version: 1,
@@ -285,32 +272,7 @@ impl Envelope {
 impl File {
     pub fn parse(raw: &[u8]) -> Result<Self> {
         let raw = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw);
-        #[derive(Deserialize)]
-        struct VersionTag {
-            version: u32,
-        }
-        match decode::<VersionTag>(raw)?.version {
-            2 => return decode::<Envelope>(raw)?.open(),
-            1 => {}
-            _ => return Err(Error::Invalid),
-        }
-        let file: Self = decode(raw)?;
-        let k = &file.crypto.kdf;
-        if file.version != 1
-            || file.crypto.version != 1
-            || file.format != profile().format
-            || file.crypto.cipher != "xchacha20-poly1305"
-            || k.algorithm != "argon2id"
-            || (k.memory_ki_b, k.iterations, k.parallelism) != (65536, 3, 1)
-            || bytes(&k.salt)?.len() != 32
-            || !matches!(
-                (&*file.privacy, &file.payload),
-                ("standard", Body::Standard(_)) | ("private", Body::Private(_))
-            )
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(file)
+        decode::<Envelope>(raw)?.open()
     }
     pub fn header(&self) -> Header {
         Header {
@@ -335,7 +297,7 @@ impl File {
     pub fn new(id: Uuid, header: Header, hint: &str) -> Result<Self> {
         let mut file = Self {
             format: profile().format.clone(),
-            version: 2,
+            version: VERSION,
             id,
             name: String::new(),
             icon: String::new(),
@@ -355,7 +317,9 @@ impl File {
                 verification: String::new(),
             },
             hint: Hint::new(id, hint)?,
-            payload: Body::Private(String::new()),
+            payload: String::new(),
+            public_values: Vec::new(),
+            public_description: None,
             integrity: String::new(),
         };
         file.set_header(header)?;
@@ -405,6 +369,8 @@ impl File {
             &self.crypto,
             &self.payload,
         ))?);
+        mac.update(&encode(&self.public_values)?);
+        mac.update(&encode(&self.public_description)?);
         Ok(mac)
     }
     pub fn unlock(&self, password: &str) -> Result<Keys> {
@@ -428,8 +394,8 @@ impl File {
     }
     pub fn write(&mut self, keys: &Keys, data: &Content) -> Result<Vec<u8>> {
         data.validate()?;
-        self.version = 2;
-        self.privacy = "private".into();
+        self.public_values.clear();
+        self.public_description = (!data.description.is_empty()).then(|| data.description.clone());
         self.crypto.verification = seal(
             &keys.verification,
             self.id.as_bytes(),
@@ -441,33 +407,30 @@ impl File {
             let mut fields = Vec::new();
             for field in &n.fields {
                 let aad = encode(&(self.version, self.id, n.parent, n.id, &n.kind, field.id))?;
+                let mut stored = field.clone();
+                if stored.plaintext {
+                    self.public_values
+                        .push(stored.value.take().ok_or(Error::Invalid)?);
+                }
                 fields.push(Block {
                     id: field.id,
-                    body: seal(&keys.data, &aad, &encode(field)?)?,
+                    body: seal(&keys.data, &aad, &encode(&stored)?)?,
                 });
             }
-            let public = n.kind != profile().tree[2];
             records.push(Record {
                 id: n.id,
                 parent: n.parent,
                 kind: n.kind.clone(),
-                title: if public {
-                    n.title.clone()
-                } else {
-                    String::new()
-                },
-                template: n.template.clone(),
                 created: n.created.clone(),
                 updated: n.updated.clone(),
                 fields,
-                properties: seal(&keys.data, n.id.as_bytes(), &encode(&(&n.title, &n.props))?)?,
+                properties: seal(&keys.data, n.id.as_bytes(), &encode(&n.props)?)?,
             });
         }
         let structure = Structure {
             created: data.created.clone(),
             updated: data.updated.clone(),
             records,
-            details: seal(&keys.data, self.id.as_bytes(), data.description.as_bytes())?,
         };
         let ciphertext = seal(
             &keys.data,
@@ -477,7 +440,7 @@ impl File {
         let mut packed = pack(&self.crypto.verification)?;
         packed.extend(pack(&ciphertext)?);
         packed.extend(bytes(&self.crypto.kdf.salt)?);
-        self.payload = Body::Private(ciphertext);
+        self.payload = ciphertext;
         self.integrity = STANDARD.encode(self.mac(keys)?.finalize().into_bytes());
         packed.extend(bytes(&self.integrity)?);
         let hint = if let Some(hint) = &mut self.hint {
@@ -499,37 +462,39 @@ impl File {
             color: self.color.clone(),
             revision: self.revision,
             payload: STANDARD.encode(packed),
+            public_values: self.public_values.clone(),
+            description: self.public_description.clone(),
             hint,
         })
         .map_err(|_| Error::Invalid)
     }
     pub fn read(&self, keys: &Keys) -> Result<Content> {
+        let (data, repaired) = self.read_for_open(keys)?;
+        if repaired {
+            return Err(Error::Invalid);
+        }
+        Ok(data)
+    }
+    pub fn read_for_open(&self, keys: &Keys) -> Result<(Content, bool)> {
         self.verify(keys)?;
-        let body = match &self.payload {
-            Body::Private(text) => decode(&unseal(
-                &keys.data,
-                &encode(&(self.id, self.revision))?,
-                text,
-            )?)?,
-            Body::Standard(v) => v.clone(),
-        };
+        let body: Structure = decode(&unseal(
+            &keys.data,
+            &encode(&(self.id, self.revision))?,
+            &self.payload,
+        )?)?;
         let mut data = Content {
             created: body.created,
             updated: body.updated,
-            description: String::from_utf8(
-                unseal(&keys.data, self.id.as_bytes(), &body.details)?.to_vec(),
-            )
-            .map_err(|_| Error::Invalid)?,
+            description: self.public_description.clone().unwrap_or_default(),
             nodes: Vec::new(),
         };
+        let mut public_values = self.public_values.iter();
         for r in body.records {
-            let (title, props) = decode(&unseal(&keys.data, r.id.as_bytes(), &r.properties)?)?;
+            let props = decode(&unseal(&keys.data, r.id.as_bytes(), &r.properties)?)?;
             let mut node = Node {
                 id: r.id,
                 parent: r.parent,
                 kind: r.kind,
-                title,
-                template: r.template,
                 created: r.created,
                 updated: r.updated,
                 props,
@@ -544,15 +509,83 @@ impl File {
                     &node.kind,
                     block.id,
                 ))?;
-                let field: super::model::Field = decode(&unseal(&keys.data, &aad, &block.body)?)?;
+                let mut field: super::model::Field =
+                    decode(&unseal(&keys.data, &aad, &block.body)?)?;
                 if field.id != block.id {
                     return Err(Error::Invalid);
+                }
+                if field.plaintext {
+                    field.value = Some(public_values.next().ok_or(Error::Invalid)?.clone());
                 }
                 node.fields.push(field)
             }
             data.nodes.push(node);
         }
+        if public_values.next().is_some() {
+            return Err(Error::Invalid);
+        }
+        // 先用原始标识完成全部认证，再补齐 UUID，避免更改字段认证上下文。
+        let mut repaired = false;
+        let mut service_id = None;
+        for node in &mut data.nodes {
+            if node.id.is_nil() {
+                node.id = Uuid::new_v4();
+                repaired = true;
+                if node.kind == "service" && service_id.replace(node.id).is_some() {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        if let Some(id) = service_id {
+            for node in &mut data.nodes {
+                if node.parent == Some(Uuid::nil()) {
+                    node.parent = Some(id);
+                }
+            }
+        }
         data.validate()?;
-        Ok(data)
+        Ok((data, repaired))
     }
+}
+
+#[test]
+fn missing_record_ids_are_repaired_once_after_authentication() {
+    use serde_json::json;
+    let mut file = File::new(
+        Uuid::new_v4(),
+        Header {
+            name: "样本".into(),
+            icon: "书".into(),
+            color: "#168578".into(),
+        },
+        "",
+    )
+    .unwrap();
+    let keys = file.reset("fixture").unwrap();
+    let nil = Uuid::nil();
+    let record = |kind: &str, parent: Option<Uuid>, props: serde_json::Value| {
+        json!({"kind":kind,"parent":parent,"created":"","updated":"","fields":[],
+            "properties":seal(&keys.data,nil.as_bytes(),&encode(&props).unwrap()).unwrap()})
+    };
+    let body = json!({"created":"","updated":"","records":[
+        record("service",None,json!({"type":"网站","name":"同名","description":""})),
+        record("account",Some(nil),json!({"status":"正常"})),
+        record("account",Some(nil),json!({"status":"正常"}))
+    ]});
+    file.payload = seal(
+        &keys.data,
+        &encode(&(file.id, file.revision)).unwrap(),
+        &encode(&body).unwrap(),
+    )
+    .unwrap();
+    file.integrity = STANDARD.encode(file.mac(&keys).unwrap().finalize().into_bytes());
+    let (data, repaired) = file.read_for_open(&keys).unwrap();
+    assert!(repaired);
+    assert_ne!(data.nodes[1].id, data.nodes[2].id);
+    for account in &data.nodes[1..] {
+        assert_eq!(account.parent, Some(data.nodes[0].id));
+    }
+    let raw = file.write(&keys, &data).unwrap();
+    let reopened = File::parse(&raw).unwrap();
+    assert!(reopened.read(&keys).unwrap() == data);
 }

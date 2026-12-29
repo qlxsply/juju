@@ -31,7 +31,7 @@ export function JuMessageIcon({ fieldId, messages, hiddenLabel = false }: {
                 </button>
             </PopoverTrigger>
             <PopoverPortal>
-                <PopoverContent className="ju-validation-popover" sideOffset={6} align="start" onOpenAutoFocus={(event) => event.preventDefault()}>
+                <PopoverContent className="ju-validation-popover" side="right" align="center" sideOffset={6} collisionPadding={8} onOpenAutoFocus={(event) => event.preventDefault()}>
                     <JuScrollArea label={`${label}信息`}>
                         {messages.length === 1 ? <p>{messages[0].text}</p> : <ul>{messages.map((message, index) => <li key={`${message.level}-${index}`}>{message.text}</li>)}</ul>}
                     </JuScrollArea>

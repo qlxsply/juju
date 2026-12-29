@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import {
-  BookLock,
-  UserRound,
-  Layers,
-  Globe,
-  Server,
-  AppWindow,
-} from "lucide-react";
+import { UserRound, Layers } from "lucide-react";
 import {
   JuButton as Button,
+  JuBadge,
+  JuScrollArea,
   JuIconButton,
   JuActionIcon,
   JuContextMenu,
@@ -26,6 +21,7 @@ import {
   type Entry,
   type Field,
   type Row,
+  type Service,
   type Receipt,
   type ClipEvent,
   type Selection,
@@ -40,86 +36,35 @@ import {
 import { defaults, policyOf, message } from "./model";
 import { readPreferences } from "./preferences";
 import { Editor, type Edit } from "./Editor";
-import {
-  newRow,
-  applyTemplate,
-  duplicate,
-  templates,
-  validate,
-  identities,
-} from "./model";
+import { newService, newAccount, rowName, validate } from "./model";
+import { useVaultKeyboard } from "./keyboard";
+import { Books } from "./Books";
+import { useRowDrag } from "./useRowDrag";
+import { ServiceList } from "./ServiceList";
+import { selectionClipboard } from "./selection";
 import s from "./vault.module.css";
 
 const cleanupWarning = "剪贴板可能仍含敏感内容，请手动清除";
-const readable = (row: Row) => row.title || row.template || "无用途";
 type Dialog = Command | "delete" | "deleteConfirm" | "draft" | "unsaved";
-type BookAction = "update" | "duplicate" | "rekey";
-const bookActions = (open: (cmd: BookAction) => void): JuMenuAction[] => [
-  { label: "编辑密码本", onClick: () => open("update") },
-  { label: "修改主密码", onClick: () => open("rekey") },
-  { label: "复制密码本", onClick: () => open("duplicate") },
-];
-const pinnedFirst = (a: Row, b: Row) =>
-  Number(b.props.pinned) - Number(a.props.pinned);
-function EntryMark({ row }: { row: Row }) {
-  const address = row.fields.some((f) => f.role === "网址" && f.display);
-  const host = row.fields.some((f) => f.role === "主机" && f.display);
-  const Icon = address ? Globe : host ? Server : AppWindow;
-  return (
-    <span
-      className={s.mark}
-      data-kind={address ? "web" : host ? "host" : "app"}
-    >
-      <Icon size={18} aria-hidden />
-    </span>
-  );
-}
 type Clip = Receipt & { deadline: number };
 
 function RowTools({
   row,
-  siblings: rows,
   edit,
   copy,
-  duplicateRow,
-  toggle,
-  move,
   remove,
 }: {
   row: Row;
-  siblings: Row[];
   edit: () => void;
   copy: () => void;
-  duplicateRow: () => void;
-  toggle: (key: "favorite" | "pinned") => void;
-  move: (direction: number) => void;
   remove: () => void;
 }) {
   const label = row.kind === "account" ? "账号" : "条目";
-  const siblings = rows.filter((n) => n.props.pinned === row.props.pinned);
   const actions: JuMenuAction[] = [
     {
-      label: row.kind === "account" ? "复制本账号明文" : "复制条目明文",
-      onClick: copy,
-    },
-    {
-      label: `复制${label}为副本`,
-      onClick: duplicateRow,
-    },
-    ...(["favorite", "pinned"] as const).map((key, i) => ({
-      label: `${row.props[key] ? "取消" : ""}${i ? "置顶" : "收藏"}`,
-      separator: i === 0,
-      onClick: () => toggle(key),
-    })),
-    {
-      label: "上移",
-      disabled: siblings[0] === row,
-      onClick: () => move(-1),
-    },
-    {
-      label: "下移",
-      disabled: siblings.at(-1) === row,
-      onClick: () => move(1),
+      label: `编辑${label}`,
+      icon: <JuActionIcon name="edit" />,
+      onClick: edit,
     },
     {
       label: `删除${label}`,
@@ -129,14 +74,14 @@ function RowTools({
     },
   ];
   return (
-    <div className={s.tools}>
+    <div className={s.tools} data-row-tools>
       <JuIconButton
         size="compact"
-        label={`编辑${label}`}
-        title={`编辑${label}`}
-        onClick={edit}
+        label={`复制${label}全部内容`}
+        title={`复制${label}全部内容`}
+        onClick={copy}
       >
-        <JuActionIcon name="edit" />
+        <JuActionIcon name="copy" />
       </JuIconButton>
       <JuContextMenu trigger="click" actions={actions}>
         <JuIconButton
@@ -152,23 +97,17 @@ function RowTools({
 }
 function FieldList({
   row,
-  service,
   visible,
   display,
   copy,
 }: {
   row: Row;
-  service: Row;
   visible?: { id: string; value: string };
   display: (f: Field) => void;
   copy: (f: Field) => void;
 }) {
-  const fields = row.fields.filter(
-    (f) =>
-      f.display && !(row.kind === "service" && f.role === "环境" && f.value),
-  );
-  if (!fields.length)
-    return row.kind === "account" ? <p>尚未填写账号资料</p> : null;
+  const fields = row.fields.filter((f) => f.display);
+  if (!fields.length) return null;
   return (
     <div className={s.values}>
       {fields.map((f) => {
@@ -178,16 +117,12 @@ function FieldList({
           <div
             className={s.cell}
             key={f.id}
-            data-wide={["多行", "密钥文本"].includes(f.kind)}
+            data-wide={["备注", "remark"].includes(f.label)}
           >
             <div className={s.text}>
               <small>
                 {f.label}
                 {f.risk ? " · 需验证" : ""}
-                {row.kind === "account" &&
-                service?.fields.some((v) => v.role === f.role && v.display)
-                  ? " · 覆盖"
-                  : ""}
               </small>
               <div className={s.value}>{shown ? visible.value : f.display}</div>
             </div>
@@ -217,10 +152,11 @@ function FieldList({
 }
 
 export default function Vault() {
+  useVaultKeyboard();
   const phase = useWindowPhase();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [entry, selectEntry] = useState<Entry>();
-  const [afterOpen, setAfterOpen] = useState<BookAction>();
+  const [sorting, setSorting] = useState(false);
   const [doc, setDoc] = useState<Opened>();
   const [settings, configure] = useState(defaults);
   const [dialog, setDialog] = useState<Dialog>();
@@ -234,23 +170,20 @@ export default function Vault() {
   const [visible, show] = useState<{ id: string; value: string }>();
   const [pw, password] = useState("");
   const [busy, working] = useState(false);
-  const [draftState, staged] = useState("");
   const generation = useRef(0);
   const focus = useRef(0);
   const sequence = useRef(0);
   const queue = useRef(Promise.resolve());
   const closePending = useRef<((ok: boolean) => void) | null>(null);
   const nodes = doc?.data.nodes ?? [];
-  const services = nodes.filter((n) => n.kind === "service").sort(pinnedFirst);
+  const services = nodes.filter((n) => n.kind === "service");
   const accounts = nodes.filter((n) => n.kind === "account");
   const current = nodes.find((n) => n.id === selected) ?? services[0];
   const service =
     current?.kind === "service"
       ? current
       : services.find((n) => n.id === current?.parent);
-  const related = accounts
-    .filter((n) => n.parent === service?.id)
-    .sort(pinnedFirst);
+  const related = accounts.filter((n) => n.parent === service?.id);
   const refresh = useCallback(
     () =>
       api.list().then((list) => {
@@ -276,7 +209,6 @@ export default function Vault() {
     sequence.current++;
     focus.current++;
     setDoc(undefined);
-    setAfterOpen(undefined);
     select("");
     setScope(undefined);
     setDialog(undefined);
@@ -284,20 +216,12 @@ export default function Vault() {
     show(undefined);
     requestReveal(undefined);
     password("");
-    staged("");
     notify("");
     void refresh().catch(refreshError);
   }, [refresh, refreshError]);
   function opened(value: Opened) {
     setDoc(value);
-    setDialog(
-      value.draftAvailable
-        ? "draft"
-        : dialog === "open"
-          ? afterOpen
-          : undefined,
-    );
-    setAfterOpen(undefined);
+    setDialog(value.draftAvailable ? "draft" : undefined);
     if (value.hintDamaged) notify("辅助提示损坏，未影响打开。");
   }
   async function closeBook() {
@@ -309,14 +233,17 @@ export default function Vault() {
     show(undefined);
     select(id);
   }
-  function recordCopy(receipt: Receipt) {
+  const recordCopy = useCallback((receipt: Receipt) => {
     tick(receipt.deadline - receipt.remainingMs);
     setClip({ ...receipt, deadline: receipt.deadline });
     notify("");
-  }
-  async function copyField(f: Field) {
-    if (!doc || !f.display) return;
-    const selection = { field: f.id, excludeHighRisk: false };
+  }, []);
+  useEffect(
+    () => selectionClipboard(settings.ttl, recordCopy, refreshError),
+    [settings.ttl, recordCopy, refreshError],
+  );
+  async function copy(selection: Selection) {
+    if (!doc) return;
     const start = generation.current;
     const plan = await api.prepare(doc, selection);
     if (start !== generation.current) return;
@@ -324,7 +251,8 @@ export default function Vault() {
       setScope(selection);
       return;
     }
-    recordCopy(await api.publish(doc, plan.plan, false, settings.ttl));
+    const receipt = await api.publish(doc, plan.plan, false, settings.ttl);
+    if (start === generation.current) recordCopy(receipt);
   }
   async function display(f: Field, verified?: string) {
     if (!doc) return;
@@ -354,20 +282,10 @@ export default function Vault() {
     queue.current = work.catch(() => {});
     return work.then(() => seq);
   }
-  function change(next: Edit) {
-    setEdit(next);
-    staged("正在暂存");
-    void stage(next.data, next.id).then(
-      (seq) => {
-        if (seq === sequence.current) staged("草稿已加密暂存");
-      },
-      () => staged("草稿尚未暂存"),
-    );
-  }
   async function save(data: Content, id: string) {
     if (!doc) return;
     const token = generation.current;
-    validate(data);
+    validate(data, edit?.id);
     const seq = await stage(data, id || undefined);
     if (seq !== sequence.current) throw Error("编辑内容已变化，请重新保存。");
     const next = await api.save(doc, seq);
@@ -376,55 +294,44 @@ export default function Vault() {
     setEdit(undefined);
     setDialog(undefined);
     choose(id);
-    staged("");
     notify("已保存");
   }
   async function discard() {
     await queue.current;
     if (doc) await api.discard(doc);
     setEdit(undefined);
-    staged("");
     setDialog(undefined);
   }
-  function add(kind: string, parent: string | null) {
+  function add(parent?: Service) {
     if (!doc) return;
-    let row = newRow(kind, parent);
-    if (kind === "account") row = applyTemplate(row, Object.keys(templates)[0]);
+    const row = parent ? newAccount(parent) : newService();
     setEdit({
       id: row.id,
       data: { ...doc.data, nodes: [...nodes, row] },
       fresh: true,
     });
   }
-  function move(row: Row, direction: number) {
-    if (!doc) return;
-    const siblings = nodes.filter(
-      (n) =>
-        n.kind === row.kind &&
-        (row.kind === "service" || n.parent === row.parent) &&
-        n.props.pinned === row.props.pinned,
+  function swap(row: Row, next: Row) {
+    if (!doc || row === next || row.parent !== next.parent) return;
+    void run(() =>
+      save(
+        {
+          ...doc.data,
+          nodes: nodes.map((n) =>
+            n.id === row.id ? next : n.id === next.id ? row : n,
+          ),
+        },
+        row.id,
+      ),
     );
-    const next = siblings[siblings.indexOf(row) + direction];
-    if (next)
-      void run(() =>
-        save(
-          {
-            ...doc.data,
-            nodes: nodes.map((n) => (n === row ? next : n === next ? row : n)),
-          },
-          row.id,
-        ),
-      );
   }
   async function remove() {
     if (!current || !doc) return;
-    const changed = nodes
-      .filter(
-        (n) =>
-          n !== current &&
-          !(current.kind === "service" && n.parent === current.id),
-      )
-      .map((n) => (n.parent === current.id ? { ...n, parent: null } : n));
+    const changed = nodes.filter(
+      (n) =>
+        n.id !== current.id &&
+        !(current.kind === "service" && n.parent === current.id),
+    );
     await save(
       { ...doc.data, nodes: changed },
       current.kind === "account" ? (current.parent ?? "") : "",
@@ -501,9 +408,6 @@ export default function Vault() {
         );
       },
     );
-    const prevent = (e: Event) => e.preventDefault();
-    const block = ["copy", "cut", "dragstart", "contextmenu"];
-    block.forEach((name) => document.addEventListener(name, prevent, true));
     function blur() {
       focus.current++;
       show(undefined);
@@ -513,9 +417,6 @@ export default function Vault() {
     return () => {
       stop();
       window.removeEventListener("blur", blur);
-      block.forEach((name) =>
-        document.removeEventListener(name, prevent, true),
-      );
     };
   }, []);
   useEffect(() => {
@@ -557,101 +458,18 @@ export default function Vault() {
       return true;
     }),
   );
-  useEffect(() => {
-    function key(e: KeyboardEvent) {
-      if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey) return;
-      const k = e.key.toLowerCase();
-      if (e.ctrlKey && k === "l" && doc) {
-        e.preventDefault();
-        if (dialog || scope || reveal || busy || e.repeat) return;
-        if (edit) setDialog("unsaved");
-        else void run(closeBook);
-        return;
-      }
-      if (dialog || scope || reveal || busy) return;
-      if (edit) {
-        if (e.ctrlKey && k === "s") {
-          e.preventDefault();
-          void run(() => save(edit.data, edit.id));
-        }
-        return;
-      }
-      if (
-        e.key === "Delete" &&
-        current &&
-        e.target instanceof HTMLElement &&
-        e.target.closest("[data-rows]")
-      ) {
-        e.preventDefault();
-        setDialog("delete");
-        return;
-      }
-      if (
-        !e.ctrlKey ||
-        (e.target instanceof HTMLElement &&
-          e.target.closest("input,textarea,[contenteditable=true]"))
-      )
-        return;
-      if (k === "n") {
-        if (doc) add("service", null);
-        else setDialog("create");
-      } else if (!doc) return;
-      else if (k === "e" && current)
-        setEdit({ id: current.id, data: doc.data });
-      else if (
-        (k === "u" || (k === "c" && e.shiftKey)) &&
-        current?.kind === "account"
-      ) {
-        const choices = current.fields.filter(
-          (f) =>
-            f.display &&
-            (k === "u" ? identities.includes(f.role) : f.role === "登录密码"),
-        );
-        const target =
-          choices.find((f) =>
-            k === "u" ? f.defaultLogin : f.defaultPassword,
-          ) ?? (choices.length === 1 ? choices[0] : undefined);
-        if (target) void run(() => copyField(target));
-        else notify("请在详情选择要复制的字段或设置默认项。");
-      } else return;
-      e.preventDefault();
-    }
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  });
-  function requestOpen(item: Entry, action?: BookAction) {
+  function requestOpen(item: Entry) {
     selectEntry(item);
-    setAfterOpen(action);
     setDialog("open");
   }
+  const accountDrag = useRowDrag(related, busy, swap);
   function toolsFor(row: Row) {
     if (!doc) return null;
     return (
       <RowTools
         row={row}
-        siblings={row.kind === "account" ? related : services}
         edit={() => setEdit({ data: doc.data, id: row.id })}
-        copy={() => setScope({ root: row.id, excludeHighRisk: false })}
-        duplicateRow={() => {
-          const d = duplicate(doc.data, row);
-          setEdit({ data: d.data, id: d.row.id, fresh: true });
-        }}
-        toggle={(key) =>
-          void run(() =>
-            save(
-              {
-                ...doc.data,
-                nodes: nodes.map((n) =>
-                  n === row
-                    ? { ...n, props: { ...n.props, [key]: !n.props[key] } }
-                    : n,
-                ),
-              },
-              row.id,
-            ),
-          )
-        }
-        move={(direction) => move(row, direction)}
+        copy={() => void run(() => copy({ root: row.id }))}
         remove={() => {
           choose(row.id);
           setDialog("delete");
@@ -662,18 +480,16 @@ export default function Vault() {
   const fieldActions = {
     visible,
     display: (f: Field) => void run(() => display(f)),
-    copy: (f: Field) => void run(() => copyField(f)),
+    copy: (f: Field) => void run(() => copy({ field: f.id })),
   };
   const bookMenu: JuMenuAction[] = [
-    ...bookActions(setDialog),
-    { label: "修改提示", onClick: () => setDialog("hint") },
+    { label: "编辑密码本", onClick: () => setDialog("update") },
+    { label: "修改主密码", onClick: () => setDialog("rekey") },
     {
       label: "复制整本明文",
       separator: true,
-      onClick: () => setScope({ excludeHighRisk: false }),
+      onClick: () => void run(() => copy({ whole: true })),
     },
-    { label: "检查完整性", onClick: () => setDialog("verify") },
-    { label: "备份加密文件", onClick: () => setDialog("backup") },
     {
       label: "删除密码本",
       danger: true,
@@ -681,150 +497,61 @@ export default function Vault() {
       onClick: () => setDialog("remove"),
     },
   ];
-  const environment = service?.fields.find((f) => f.role === "环境" && f.value);
+  async function reorder(next: Entry[]) {
+    if (sorting) return;
+    setSorting(true);
+    const previous = entries.map((e) => e.id);
+    setEntries(next);
+    try {
+      await api.reorder(
+        previous,
+        next.map((e) => e.id),
+      );
+      notify("");
+    } catch (error) {
+      setEntries(entries);
+      refreshError(error);
+      await refresh().catch(refreshError);
+    } finally {
+      setSorting(false);
+    }
+  }
   return (
     <main className={s.window}>
       {!doc ? (
         <section className={s.home}>
-          <header className={s.header}>
-            <div>
-              <h1>我的密码本</h1>
-              <p>本地加密存储 · 打开时验证各自的主密码</p>
-            </div>
-          </header>
-          <div className={s.actions}>
-            <Button onClick={() => setDialog("create")}>
-              <JuActionIcon name="add" />
-              新建密码本
-            </Button>
-            <Button variant="outline" onClick={() => setDialog("inspect")}>
-              打开文件 / 恢复备份
-            </Button>
-          </div>
-          <div className={s.books}>
-            {!entries.length && (
-              <div className={s.empty}>
-                <BookLock size={44} />
-                <h2>还没有密码本</h2>
-                <p>
-                  {isDesktop()
-                    ? "为个人、家庭或工作分别创建密码本。"
-                    : "请在 Windows 桌面端创建和打开密码本。"}
-                </p>
-              </div>
-            )}
-            {entries.map((item) => (
-              <div key={item.id} className={s.bookRow}>
-                <button
-                  className={s.book}
-                  disabled={!item.header}
-                  onClick={() => requestOpen(item)}
-                >
-                  <span
-                    className={s.icon}
-                    style={{ backgroundColor: item.header?.color }}
-                  >
-                    {item.header?.icon}
-                  </span>
-                  <div>
-                    <strong>
-                      {item.header?.name ?? "文件损坏或版本不支持"}
-                    </strong>
-                    <p>
-                      {item.header
-                        ? `修订 ${item.revision}`
-                        : "保留原件，请从备份恢复"}
-                    </p>
-                  </div>
-                  {item.header && <span>打开</span>}
-                </button>
-                {item.header && (
-                  <JuContextMenu
-                    trigger="click"
-                    actions={bookActions((cmd) => requestOpen(item, cmd))}
-                  >
-                    <JuIconButton
-                      label={`管理${item.header.name}`}
-                      title="管理密码本"
-                    >
-                      <JuActionIcon name="more" />
-                    </JuIconButton>
-                  </JuContextMenu>
-                )}
-              </div>
-            ))}
-          </div>
+          <Books
+            entries={entries}
+            sorting={sorting}
+            open={requestOpen}
+            create={() => setDialog("create")}
+            reorder={reorder}
+          />
         </section>
       ) : (
         <div className={s.workspace}>
           <aside className={s.rail}>
             <div className={s.railHead}>
               <h2>
-                条目 <small>{services.length}</small>
+                条目 <JuBadge>{services.length}</JuBadge>
               </h2>
-              <Button size="compact" onClick={() => add("service", null)}>
+              <Button size="compact" onClick={() => add()}>
                 <JuActionIcon name="add" />
                 新增条目
               </Button>
             </div>
-            <nav
-              className={s.list}
-              data-rows
-              aria-label="条目列表"
-              onKeyDown={(e) => {
-                if (
-                  e.defaultPrevented ||
-                  e.nativeEvent.isComposing ||
-                  !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)
-                )
-                  return;
-                const buttons = Array.from(
-                  e.currentTarget.querySelectorAll("button"),
-                );
-                const index = buttons.findIndex((b) => b === e.target);
-                const next =
-                  e.key === "Home"
-                    ? 0
-                    : e.key === "End"
-                      ? buttons.length - 1
-                      : index + (e.key === "ArrowDown" ? 1 : -1);
-                e.preventDefault();
-                if (services[next]) {
-                  choose(services[next].id);
-                  buttons[next].focus();
-                }
+            <ServiceList
+              services={services}
+              selected={service}
+              busy={busy}
+              choose={choose}
+              swap={swap}
+              tools={toolsFor}
+              copyText={async (text) => {
+                if (!api.copyText) throw Error("剪贴板不可用");
+                recordCopy(await api.copyText(text, settings.ttl));
               }}
-            >
-              {!services.length && <p className={s.placeholder}>暂无条目</p>}
-              {services.map((row) => {
-                const count = accounts.filter(
-                  (a) => a.parent === row.id,
-                ).length;
-                const detail = row.fields.find(
-                  (f) => f.role === "环境" && f.display,
-                )?.display;
-                return (
-                  <button
-                    key={row.id}
-                    aria-current={row === service}
-                    tabIndex={row === service ? 0 : -1}
-                    onClick={() => choose(row.id)}
-                    onFocus={() => choose(row.id)}
-                  >
-                    <EntryMark row={row} />
-                    <span className={s.text}>
-                      <strong>{row.title}</strong>
-                      <small>
-                        {detail ? `${detail} · ` : ""}
-                        {count} 个账号
-                      </small>
-                    </span>
-                    {row.props.pinned && <small>置顶</small>}
-                    {row.props.favorite && <JuActionIcon name="favorite" />}
-                  </button>
-                );
-              })}
-            </nav>
+            />
             <div className={s.bookBar}>
               <JuContextMenu trigger="click" actions={bookMenu}>
                 <Button variant="ghost" size="compact">
@@ -841,60 +568,36 @@ export default function Vault() {
               </Button>
             </div>
           </aside>
-          <section className={s.detail} key={service?.id}>
+          <JuScrollArea
+            as="section"
+            label="账号列表"
+            tabIndex={-1}
+            className={s.detail}
+            key={service?.id}
+          >
             {!service ? (
               <div className={s.empty}>
                 <Layers size={40} />
                 <h2>添加第一个条目</h2>
-                <p>一个条目可以是网站、服务器、软件或 App，支持多个账号。</p>
               </div>
             ) : (
               <>
-                <div className={s.summary}>
-                  <div className={s.titleRow}>
-                    <h1>{service.title}</h1>
-                    {environment && (
-                      <button
-                        className={s.badge}
-                        title="复制环境"
-                        aria-label="复制环境"
-                        onClick={() => void run(() => copyField(environment))}
-                      >
-                        {environment.display}
-                      </button>
-                    )}
-                    {toolsFor(service)}
-                  </div>
-                  <FieldList
-                    row={service}
-                    service={service}
-                    {...fieldActions}
-                  />
-                </div>
                 <div className={s.sectionHead}>
                   <h2>
-                    账号 <small>{related.length}</small>
+                    账号 <JuBadge>{related.length}</JuBadge>
                   </h2>
-                  <Button
-                    size="compact"
-                    onClick={() => add("account", service.id)}
-                  >
+                  <Button size="compact" onClick={() => add(service)}>
                     <JuActionIcon name="add" />
                     新增账号
                   </Button>
                 </div>
-                {!related.length && (
-                  <div className={s.noAccounts}>
-                    <UserRound size={28} />
-                    <p>暂无账号，点击「新增账号」添加登录信息。</p>
-                  </div>
-                )}
                 {related.map((row, index) => (
                   <article
                     className={s.card}
                     key={row.id}
                     data-rows
-                    aria-label={readable(row)}
+                    aria-label={rowName(row)}
+                    {...accountDrag.item(index)}
                     onFocus={() => {
                       if (current !== row) choose(row.id);
                     }}
@@ -902,34 +605,27 @@ export default function Vault() {
                       if (current !== row) choose(row.id);
                     }}
                   >
-                    <div className={s.titleRow}>
+                    <div className={s.titleRow} {...accountDrag.handle(index)}>
                       <span className={s.avatar}>
                         <UserRound size={16} />
                       </span>
-                      <h3>{row.title || `账号 ${index + 1}`}</h3>
-                      {row.props.primary && (
-                        <span className={s.badge}>默认</span>
-                      )}
+                      <h3>{rowName(row)}</h3>
                       {row.props.status && row.props.status !== "正常" && (
-                        <span className={s.badge}>{row.props.status}</span>
+                        <JuBadge>{row.props.status}</JuBadge>
                       )}
-                      {row.props.pinned && <small>置顶</small>}
-                      {row.props.favorite && <JuActionIcon name="favorite" />}
                       {toolsFor(row)}
                     </div>
-                    {row.props.tags && <p>{row.props.tags}</p>}
-                    <FieldList row={row} service={service} {...fieldActions} />
+                    <FieldList row={row} {...fieldActions} />
                   </article>
                 ))}
               </>
             )}
-          </section>
+          </JuScrollArea>
         </div>
       )}
       <footer className={s.footer} role="status">
         <span>
-          {draftState ||
-            status ||
+          {status ||
             (busy
               ? "处理中…"
               : doc
@@ -1006,12 +702,10 @@ export default function Vault() {
             dialog === "delete" ? setDialog("deleteConfirm") : remove()
           }
         >
-          将删除「{readable(current)}」，无法撤销。
-          {current.kind === "group"
-            ? "组内条目将移至未分组。"
-            : current.kind === "service"
-              ? `关联账号：${related.map(readable).join("、") || "无"}`
-              : ""}
+          将删除「{doc && rowName(current)}」，无法撤销。
+          {current.kind === "service" && related.length > 0
+            ? `同时删除该条目的 ${related.length} 个账号。`
+            : ""}
         </Modal>
       ) : dialog &&
         dialog !== "draft" &&
@@ -1038,7 +732,7 @@ export default function Vault() {
       {edit && dialog !== "unsaved" && (
         <Editor
           edit={edit}
-          change={change}
+          change={setEdit}
           save={() => save(edit.data, edit.id)}
           cancel={() => void run(discard)}
         />

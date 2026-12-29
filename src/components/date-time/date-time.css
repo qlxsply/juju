@@ -7,27 +7,6 @@
 .ju-date-range-display.is-disabled { color: var(--disabled-foreground); }
 .ju-date-range-display svg { flex: none; color: var(--muted-foreground); }
 .ju-date-range-display.is-disabled svg { color: var(--disabled-foreground); }
-.ju-air-picker-clear {
-    position: absolute;
-    top: 50%;
-    right: var(--space-2);
-    display: grid;
-    width: 24px;
-    height: 24px;
-    transform: translateY(-50%);
-    place-items: center;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: var(--background);
-    color: var(--muted-foreground);
-    cursor: pointer;
-    opacity: 0;
-}
-.ju-air-picker-control:hover .ju-air-picker-clear,
-.ju-air-picker-control:focus-within .ju-air-picker-clear { opacity: 1; }
-@media (hover: none) {
-    .ju-air-picker-clear { opacity: 1; }
-}
 .ju-air-picker-input[readonly]:not(.ju-field-readonly-control, :disabled) { cursor: pointer; }
 .ju-air-picker-input:disabled { cursor: not-allowed; }
 .ju-air-picker-icon { position: absolute; top: 50%; right: var(--space-2); display: grid; width: 24px; height: 24px; transform: translateY(-50%); place-items: center; color: var(--muted-foreground); pointer-events: none; }

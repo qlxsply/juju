@@ -7,7 +7,11 @@ import { JuIconButton } from "./JuIconButton";
 import { JuScrollArea } from "./JuScrollArea";
 import { JuText } from "./JuText";
 
-export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?: 0 | -1 }) {
+export function JuOverflowText({ text, tabIndex = 0, copyText = writeClipboardText }: {
+    text: string;
+    tabIndex?: 0 | -1;
+    copyText?: (text: string) => Promise<void>;
+}) {
     const textRef = useRef<HTMLSpanElement>(null);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const pinned = useRef(false);
@@ -39,7 +43,7 @@ export function JuOverflowText({ text, tabIndex = 0 }: { text: string; tabIndex?
     };
     const copy = async () => {
         try {
-            await writeClipboardText(text);
+            await copyText(text);
             setMessage("已复制");
         } catch {
             setMessage("复制失败，请手动选择文本复制");

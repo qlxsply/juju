@@ -14,6 +14,9 @@
 .ju-input::placeholder {
     color: var(--muted-foreground);
 }
+.ju-input:has(+ [data-field-clear]) {
+    padding-inline-end: var(--space-10);
+}
 
 .ju-field-readonly-control:not(:disabled) {
     --ju-field-background: var(--surface);

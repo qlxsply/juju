@@ -19,8 +19,6 @@ pub struct Node {
     pub id: Uuid,
     pub parent: Option<Uuid>,
     pub kind: String,
-    pub title: String,
-    pub template: String,
     pub created: String,
     pub updated: String,
     pub props: Properties,
@@ -28,14 +26,17 @@ pub struct Node {
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct Properties {
-    pub favorite: bool,
-    pub pinned: bool,
-    pub primary: bool,
-    pub status: String,
-    pub tags: String,
-    pub password_updated: String,
+#[serde(untagged, deny_unknown_fields)]
+pub enum Properties {
+    Service {
+        #[serde(rename = "type")]
+        entry_type: String,
+        name: String,
+        description: String,
+    },
+    Account {
+        status: String,
+    },
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +47,8 @@ pub struct Field {
     pub role: String,
     pub kind: String,
     pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plaintext: bool,
     pub reference: Option<Uuid>,
     pub hidden: bool,
     pub reauth: bool,
@@ -124,30 +127,26 @@ impl Content {
         let rules = profile();
         let mut ids = HashSet::new();
         let kinds: HashMap<_, _> = self.nodes.iter().map(|n| (n.id, &n.kind)).collect();
-        let mut primary = HashSet::new();
-        let mut counts = HashMap::new();
         for n in &self.nodes {
-            if !ids.insert(n.id) || n.fields.len() > 256 {
+            if n.id.is_nil() || !ids.insert(n.id) || n.fields.len() > 256 {
                 return Err(Error::Input);
             }
-            let index = rules
-                .tree
-                .iter()
-                .position(|kind| kind == &n.kind)
-                .ok_or(Error::Input)?;
-            match (index, n.parent) {
-                (0, None) => {}
-                (1, None) if rules.optional_root => {}
-                (i, Some(parent)) if i > 0 && kinds.get(&parent) == Some(&&rules.tree[i - 1]) => {}
+            match (&*n.kind, n.parent, &n.props) {
+                (
+                    "service",
+                    None,
+                    Properties::Service {
+                        entry_type, name, ..
+                    },
+                ) if n.fields.is_empty()
+                    && rules.account_fields.contains_key(entry_type)
+                    && (editing || !name.trim().is_empty()) => {}
+                ("account", Some(parent), Properties::Account { status })
+                    if kinds
+                        .get(&parent)
+                        .is_some_and(|kind| kind.as_str() == "service")
+                        && rules.statuses.contains(status) => {}
                 _ => return Err(Error::Input),
-            }
-            if index == 2 {
-                *counts.entry(n.parent).or_insert(0) += 1;
-                if n.props.primary && !primary.insert(n.parent) {
-                    return Err(Error::Input);
-                }
-            } else if !editing && n.title.trim().is_empty() {
-                return Err(Error::Input);
             }
             if n.fields.iter().filter(|f| f.default_login).count() > 1
                 || n.fields.iter().filter(|f| f.default_password).count() > 1
@@ -162,25 +161,39 @@ impl Content {
                 {
                     return Err(Error::Input);
                 }
-                n.effective(f)?;
+                let policy = n.effective(f)?;
+                if f.plaintext
+                    && (f.role != "custom"
+                        || f.reference.is_some()
+                        || policy.masked
+                        || policy.partial
+                        || f.default_login
+                        || f.default_password)
+                {
+                    return Err(Error::Denied);
+                }
                 if f.default_password && !profile().secret.contains(&f.role) {
                     return Err(Error::Input);
                 }
             }
         }
-        if !editing
-            && self
-                .nodes
-                .iter()
-                .any(|n| n.title.trim().is_empty() && counts.get(&n.parent).is_some_and(|v| *v > 1))
-        {
-            return Err(Error::Input);
-        }
         Ok(())
     }
     pub fn merge(&mut self, original: &Content, saved: &Content) -> Result<()> {
         let mut retained = Vec::new();
+        if self.description != saved.description {
+            return Err(Error::Input);
+        }
         for node in &mut self.nodes {
+            if let Properties::Account { status } = &node.props {
+                if let Some(old) = saved.nodes.iter().find(|n| n.id == node.id) {
+                    if old.parent != node.parent {
+                        return Err(Error::Input);
+                    }
+                } else if status != "正常" {
+                    return Err(Error::Input);
+                }
+            }
             for f in &mut node.fields {
                 if let Some(source) = f.retain.take() {
                     let old = original
@@ -204,6 +217,16 @@ impl Content {
             }
         }
         self.check(true)?;
+        for node in self.nodes.iter().filter(|n| n.kind == "account") {
+            // 旧账号可能没有首项；只在新增或修改该账号时要求补齐。
+            if saved.nodes.iter().any(|old| old == node) {
+                continue;
+            }
+            let first = node.fields.first().ok_or(Error::Input)?;
+            if node.effective(first)?.value.trim().is_empty() {
+                return Err(Error::Input);
+            }
+        }
         for (id, old) in retained {
             let new = self.resolve(id)?;
             if old.risk && !new.risk
@@ -268,9 +291,16 @@ impl Content {
         let text = text.to_lowercase();
         let mut hits = Vec::new();
         for node in &self.nodes {
-            let mut hit = [&node.title, &node.template, &node.props.tags]
-                .iter()
-                .any(|s| s.to_lowercase().contains(&text));
+            let mut hit = match &node.props {
+                Properties::Service {
+                    entry_type,
+                    name,
+                    description,
+                } => [name, entry_type, description]
+                    .iter()
+                    .any(|s| s.to_lowercase().contains(&text)),
+                Properties::Account { .. } => false,
+            };
             for f in &node.fields {
                 let e = node.effective(f)?;
                 hit |= e.search && e.value.to_lowercase().contains(&text);
@@ -286,11 +316,10 @@ impl Content {
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Selection {
+    #[serde(default)]
+    pub whole: bool,
     pub field: Option<Uuid>,
     pub root: Option<Uuid>,
-    pub include_nodes: Option<Vec<Uuid>>,
-    pub include_fields: Option<Vec<Uuid>>,
-    pub exclude_high_risk: bool,
 }
 
 #[derive(Default, Serialize)]
@@ -305,22 +334,29 @@ pub struct Summary {
     pub reauth: bool,
 }
 
+fn property_line(text: &mut String, label: &str, value: &str) {
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    for part in [label, "：", value] {
+        for ch in part.chars() {
+            match ch {
+                '\r' => text.push_str("\\r"),
+                '\n' => text.push_str("\\n"),
+                _ => text.push(ch),
+            }
+        }
+    }
+}
+
 impl Content {
     pub fn copy(&self, scope: &Selection, mut output: Option<&mut String>) -> Result<Summary> {
         let rules = profile();
-        if scope.field.is_some()
-            && (scope.root.is_some()
-                || scope.include_fields.is_some()
-                || scope.include_nodes.is_some()
-                || scope.exclude_high_risk)
-            || scope.include_nodes.as_ref().is_some_and(Vec::is_empty)
-            || scope.include_fields.as_ref().is_some_and(Vec::is_empty)
-            || scope.root.is_some_and(|id| {
-                !self
-                    .nodes
-                    .iter()
-                    .any(|n| n.id == id && n.kind != rules.tree[0])
-            })
+        if scope.whole != (scope.field.is_none() && scope.root.is_none())
+            || scope.field.is_some() && scope.root.is_some()
+            || scope
+                .root
+                .is_some_and(|id| !self.nodes.iter().any(|n| n.id == id))
             || scope.field.is_some_and(|id| self.resolve(id).is_err())
         {
             return Err(Error::Input);
@@ -340,87 +376,55 @@ impl Content {
         let root = self.nodes.iter().find(|n| Some(n.id) == scope.root);
         let whole = scope.field.is_none() && root.is_none();
         let single = scope.field.is_some();
-        let mut selected = HashSet::new();
-        if scope.include_nodes.is_some() || scope.include_fields.is_some() {
-            for node in &self.nodes {
-                if node.kind == rules.tree[2]
-                    && scope
-                        .include_nodes
-                        .as_ref()
-                        .is_some_and(|ids| !ids.contains(&node.id))
-                {
-                    continue;
-                }
-                if scope
-                    .include_fields
-                    .as_ref()
-                    .map_or(node.kind == rules.tree[2], |ids| {
-                        node.fields.iter().any(|f| ids.contains(&f.id))
-                    })
-                {
-                    selected.insert(node.id);
-                    if let Some(parent) = node.parent {
-                        selected.insert(parent);
+        let account_only = root.is_some_and(|n| n.kind == "account");
+        let mut found = false;
+        let mut visit = |node: &Node| -> Result<()> {
+            match &node.props {
+                Properties::Service {
+                    entry_type,
+                    name,
+                    description,
+                } => {
+                    summary.services += 1;
+                    if !single && !account_only {
+                        found = true;
+                        if let Some(text) = output.as_deref_mut() {
+                            if !text.is_empty() {
+                                text.push('\n')
+                            }
+                            property_line(text, "条目", name);
+                            property_line(text, "类型", entry_type);
+                            property_line(text, "说明", description);
+                        }
                     }
                 }
-            }
-            for service in self.nodes.iter().filter(|n| n.kind == rules.tree[1]) {
-                if selected.contains(&service.id)
-                    && let Some(group) = service.parent
-                {
-                    selected.insert(group);
-                }
-            }
-            if selected.is_empty() {
-                return Err(Error::Input);
-            }
-        }
-        let mut found = false;
-        let mut visit = |node: &Node, level: usize| -> Result<()> {
-            if level == 1 {
-                summary.services += 1
-            }
-            if level == 2 {
-                summary.accounts += 1;
-                if rules.warnings.contains(&node.props.status) {
-                    *summary
-                        .warnings
-                        .entry(node.props.status.clone())
-                        .or_default() += 1
-                }
-            }
-            if !single && let Some(text) = output.as_deref_mut() {
-                if !text.is_empty() {
-                    text.push('\n')
-                }
-                if !node.title.is_empty() {
-                    text.push_str(&format!("{}：{}\n", rules.labels[level], node.title))
-                }
-                if level == 2 {
-                    for (key, value) in [("状态", &node.props.status), ("标签", &node.props.tags)]
-                    {
-                        if !value.is_empty() {
-                            text.push_str(&format!("{key}：{value}\n"))
+                Properties::Account { status } => {
+                    summary.accounts += 1;
+                    if rules.warnings.contains(status) {
+                        *summary.warnings.entry(status.clone()).or_default() += 1;
+                    }
+                    if !single {
+                        found = true;
+                        if let Some(text) = output.as_deref_mut() {
+                            if !account_only {
+                                text.push('\n');
+                            }
+                            property_line(text, "状态", status);
                         }
                     }
                 }
             }
             for f in &node.fields {
-                if single && scope.field != Some(f.id)
-                    || scope
-                        .include_fields
-                        .as_ref()
-                        .is_some_and(|ids| !ids.contains(&f.id))
-                {
+                if single && scope.field != Some(f.id) {
                     continue;
                 }
                 let effective = node.effective(f)?;
-                if effective.value.is_empty() || scope.exclude_high_risk && effective.risk {
+                if single && effective.value.is_empty() {
                     continue;
                 }
                 found = true;
                 summary.fields += 1;
-                summary.high_risk += usize::from(effective.risk);
+                summary.high_risk += usize::from(effective.risk && !effective.value.is_empty());
                 if let Some(text) = output.as_deref_mut() {
                     if effective.value.contains('\0')
                         || effective.value.len().saturating_add(text.len()) > super::LIMIT as usize
@@ -430,80 +434,29 @@ impl Content {
                     if single {
                         text.push_str(effective.value)
                     } else {
-                        text.push_str(&f.label);
-                        if level == 2
-                            && self
-                                .nodes
-                                .iter()
-                                .find(|n| Some(n.id) == node.parent)
-                                .is_some_and(|n| n.fields.iter().any(|other| other.role == f.role))
-                        {
-                            text.push_str("（覆盖）");
-                        }
-                        text.push('：');
-                        if effective.value.contains('\n') {
-                            text.push_str("\n  ");
-                            text.push_str(&effective.value.replace('\n', "\n  "))
-                        } else {
-                            text.push_str(effective.value)
-                        }
-                        text.push('\n');
+                        property_line(text, &f.label, effective.value);
                     }
                 }
             }
             Ok(())
         };
-        let mut ordered: Vec<_> = self.nodes.iter().collect();
-        ordered.sort_by_key(|n| !n.props.pinned);
-        for group in self
-            .nodes
-            .iter()
-            .filter(|n| n.kind == rules.tree[0])
-            .map(Some)
-            .chain(std::iter::once(None))
-        {
-            if let Some(g) = group {
-                if !whole && !path.contains(&g.id)
-                    || !selected.is_empty() && !selected.contains(&g.id)
-                {
-                    continue;
-                }
-                visit(g, 0)?;
+        for service in self.nodes.iter().filter(|n| n.kind == "service") {
+            if !whole && !path.contains(&service.id) {
+                continue;
             }
-            for service in ordered
-                .iter()
-                .copied()
-                .filter(|n| n.kind == rules.tree[1] && n.parent == group.map(|g| g.id))
-            {
-                if !whole && !path.contains(&service.id)
-                    || !selected.is_empty() && !selected.contains(&service.id)
-                {
+            visit(service)?;
+            for item in self.nodes.iter().filter(|n| n.parent == Some(service.id)) {
+                if (single || account_only) && !path.contains(&item.id) {
                     continue;
                 }
-                visit(service, 1)?;
-                for item in ordered
-                    .iter()
-                    .copied()
-                    .filter(|n| n.parent == Some(service.id))
-                {
-                    if (single || root.is_some_and(|n| n.kind == rules.tree[2]))
-                        && !path.contains(&item.id)
-                    {
-                        continue;
-                    }
-                    if !selected.is_empty() && !selected.contains(&item.id) {
-                        continue;
-                    }
-                    visit(item, 2)?;
-                }
+                visit(item)?;
             }
         }
         if !found {
             return Err(Error::Input);
         }
-        summary.confirm = !single || !summary.warnings.is_empty();
-        summary.reauth =
-            whole || summary.high_risk > 0 || rules.reauth_multiple && summary.accounts > 1;
+        summary.reauth = !whole && summary.high_risk > 0;
+        summary.confirm = summary.reauth || (single && !summary.warnings.is_empty());
         Ok(summary)
     }
 }

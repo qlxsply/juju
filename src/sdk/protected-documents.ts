@@ -9,6 +9,7 @@ export interface Header {
 }
 export interface Entry {
   id: string;
+  description: string | null;
   header: Header | null;
   revision: number | null;
   diskRevision: string | null;
@@ -17,20 +18,13 @@ export interface Policy {
   lockOnBlur: boolean;
   lockOnMinimize: boolean;
 }
-export interface Properties {
-  favorite: boolean;
-  pinned: boolean;
-  primary: boolean;
-  status: string;
-  tags: string;
-  passwordUpdated: string;
-}
 export interface Field {
   id: string;
   label: string;
   role: string;
   kind: string;
   value: string | null;
+  plaintext?: boolean;
   reference: string | null;
   hidden: boolean;
   reauth: boolean;
@@ -42,17 +36,23 @@ export interface Field {
   risk?: boolean;
   choices?: string[];
 }
-export interface Row {
+interface BaseRow {
   id: string;
-  parent: string | null;
-  kind: string;
-  title: string;
-  template: string;
   created: string;
   updated: string;
-  props: Properties;
   fields: Field[];
 }
+export interface Service extends BaseRow {
+  kind: "service";
+  parent: null;
+  props: { type: string; name: string; description: string };
+}
+export interface Account extends BaseRow {
+  kind: "account";
+  parent: string;
+  props: { status: string };
+}
+export type Row = Service | Account;
 export interface Content {
   created: string;
   updated: string;
@@ -69,13 +69,10 @@ export interface Opened {
   hintDamaged: boolean;
   data: Content;
 }
-export interface Selection {
-  root?: string;
-  field?: string;
-  includeNodes?: string[];
-  includeFields?: string[];
-  excludeHighRisk: boolean;
-}
+export type Selection =
+  | { root: string; field?: never; whole?: never }
+  | { field: string; root?: never; whole?: never }
+  | { whole: true; field?: never; root?: never };
 export interface Plan {
   plan: string;
   summary: {
@@ -97,16 +94,9 @@ export interface Receipt {
 function timestamp(receipt: Omit<Receipt, "deadline">): Receipt {
   return { ...receipt, deadline: Date.now() + receipt.remainingMs };
 }
-export interface Transfer {
-  plan: string;
-  name: string;
-  source: string;
-  revision: number;
-  exists: boolean;
-}
 export type ClipEvent = { operation: string; state: string };
 const messages: Record<string, string> = {
-  input: "请检查填写内容、字段引用和默认项。",
+  input: "请检查条目和账号属性。",
   denied: "此操作需要重新验证，或会降低字段保护。",
   password: "主密码错误或验证信息已损坏。",
   invalid: "文件格式不支持或内容已损坏，已停止操作。",
@@ -117,7 +107,6 @@ const messages: Record<string, string> = {
   protection: "剪贴板保护不可用，未发布明文。",
   io: "文件操作失败，请检查空间和目录权限。",
   unknown: "提交结果不明，请重新打开文件核实，勿重复写入。",
-  cancelled: "已取消。",
 };
 export class DocumentError extends Error {
   constructor(readonly code: string) {
@@ -173,6 +162,8 @@ function changes(data: Content) {
 }
 export const documents = {
   list: () => (isDesktop() ? call<Entry[]>("list") : Promise.resolve([])),
+  reorder: (previous: string[], order: string[]) =>
+    call<void>("reorder", { previous, order }),
   open: (entry: Entry, password: string, policy: Policy) =>
     call<Opened | { failed: true; hint: string | null }>("open", {
       id: entry.id,
@@ -198,13 +189,6 @@ export const documents = {
     }),
   resetFailures: () => call<void>("resetFailures"),
   close: (doc: Opened) => call<void>("close", {}, doc),
-  duplicate: (
-    doc: Opened,
-    name: string,
-    current: string,
-    password: string,
-    repeat: string,
-  ) => call<void>("duplicate", { name, current, password, repeat }, doc),
   policy: (doc: Opened, policy: Policy) =>
     call<void>("policy", { policy }, doc),
   search: (doc: Opened, text: string) =>
@@ -224,28 +208,24 @@ export const documents = {
   discard: (doc: Opened) => call<void>("discardDraft", {}, doc),
   update: (doc: Opened, header: Header, description: string) =>
     call<Opened>("updateHeader", { header, description }, doc),
-  hint: (doc: Opened, password: string, hint: string) =>
-    call<Opened>("changeHint", { password, hint }, doc),
   rekey: (
     doc: Opened,
     current: string,
     password: string,
     repeat: string,
-    hint?: string,
+    hint: string,
   ) => call<void>("rekey", { current, password, repeat, hint }, doc),
   remove: (doc: Opened, password: string) =>
     call<void>("remove", { password, confirmed: true }, doc),
-  verify: (doc: Opened) => call<void>("verify", {}, doc),
-  backup: (doc: Opened) => call<void>("backup", {}, doc),
-  chooseSource: () =>
-    call<{ ticket: string; name: string; revision: number }>("chooseSource"),
-  inspect: (source: string, password: string) =>
-    call<Transfer>("inspect", { source, password }),
-  restore: (plan: string, current: string, separate: boolean) =>
-    call<void>("restore", { plan, current, separate }),
   prepare: (doc: Opened, selection: Selection) =>
     call<Plan>("prepare", { selection }, doc),
   cancel: (doc: Opened) => call<void>("cancel", {}, doc),
+  copyText: isDesktop()
+    ? (text: string, ttl: number) =>
+        call<Omit<Receipt, "deadline">>("copyText", { text, ttl }).then(
+          timestamp,
+        )
+    : undefined,
   publish: (
     doc: Opened,
     plan: string,

@@ -2,6 +2,7 @@ import "./JuInput.css";
 import { useId, type InputHTMLAttributes } from "react";
 import { InputPrimitive } from "../ui/input";
 import { JuMessageIcon } from "./JuMessageIcon";
+import { FieldClearButton } from "./FieldClearButton";
 import { validationMessages } from "./validation";
 
 interface JuInputProps extends Omit<
@@ -9,6 +10,7 @@ interface JuInputProps extends Omit<
     "className" | "style"
 > {
     label: string;
+    onClear?: () => void;
     onCancelEdit?: (initial: string) => void;
     labelHidden?: boolean;
     hint?: string;
@@ -20,6 +22,7 @@ interface JuInputProps extends Omit<
 
 export function JuInput({
     label,
+    onClear,
     labelHidden = false,
     hint,
     warning,
@@ -50,6 +53,13 @@ export function JuInput({
                 className={isReadOnly ? "ju-input ju-field-readonly-control" : "ju-input"}
                 id={inputId}
             />
+            {onClear && !props.disabled && !props.readOnly && (
+                <FieldClearButton label={`清空${label}`}
+                    onClick={(event) => {
+                        event.currentTarget.parentElement?.querySelector("input")?.focus();
+                        onClear();
+                    }} />
+            )}
         </div>
     );
 }

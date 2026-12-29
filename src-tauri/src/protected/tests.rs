@@ -16,7 +16,6 @@ fn sample() -> Content {
     let first = Uuid::new_v4();
     let second = Uuid::new_v4();
     let source = Uuid::new_v4();
-    let props = json!({"favorite":false,"pinned":false,"primary":false,"status":"停用","tags":"","passwordUpdated":""});
     let field = |id: Uuid, label: &str, value: Option<&str>, reference: Option<Uuid>| {
         json!({
             "id":id,"label":label,"role":label,"kind":"单行","value":value,"reference":reference,
@@ -24,11 +23,10 @@ fn sample() -> Content {
         })
     };
     serde_json::from_value(json!({
-        "created":"now","updated":"now","description":"描述","nodes":[
-            {"id":first,"parent":null,"kind":"service","title":"测试平台","template":"","created":"","updated":"","props":props,
-                "fields":[field(Uuid::new_v4(),"端口",Some("0"),None)]},
-            {"id":second,"parent":first,"kind":"account","title":"测试用途","template":"自定义","created":"","updated":"","props":props,
-                "fields":[field(source,"私钥",Some("  000\n中文  "),None),field(Uuid::new_v4(),"引用",None,Some(source)),field(Uuid::new_v4(),"空格",Some("   "),None)]}
+        "created":"now","updated":"now","description":"","nodes":[
+            {"id":first,"parent":null,"kind":"service","created":"","updated":"","props":{"type":"自定义","name":"测试平台","description":"测试说明"},"fields":[]},
+            {"id":second,"parent":first,"kind":"account","created":"","updated":"","props":{"status":"停用"},
+                "fields":[field(source,"私钥",Some("  000\n中文  "),None),field(Uuid::new_v4(),"引用",None,Some(source)),field(Uuid::new_v4(),"空格",Some("   "),None),field(Uuid::new_v4(),"端口",Some("0"),None)]}
         ]
     })).unwrap()
 }
@@ -66,7 +64,7 @@ fn privacy_and_repeated_writes() {
     ] {
         assert!(!text.contains(marker));
     }
-    for hidden in ["测试用途", "中文", "样例提示", "私钥", "描述", "虚构密码"] {
+    for hidden in ["测试说明", "中文", "样例提示", "私钥", "描述", "虚构密码"] {
         assert!(!text.contains(hidden))
     }
     let parsed = File::parse(&[b"\xef\xbb\xbf".as_slice(), &raw].concat()).unwrap();
@@ -78,6 +76,58 @@ fn privacy_and_repeated_writes() {
     );
     assert!(file.read(&keys).unwrap() == data);
 }
+#[test]
+fn public_description_is_authenticated() {
+    let (mut parsed, keys) = create();
+    let mut data = sample();
+    data.description = "公开说明".into();
+    data.nodes[1].fields[3].role = "custom".into();
+    data.nodes[1].fields[3].plaintext = true;
+    let raw = parsed.write(&keys, &data).unwrap();
+    let opened = File::parse(&raw).unwrap();
+    assert_eq!(opened.public_description.as_deref(), Some("公开说明"));
+    assert!(opened.read(&keys).unwrap() == data);
+    let tampered = std::str::from_utf8(&raw)
+        .unwrap()
+        .replace("公开说明", "修改");
+    assert!(
+        File::parse(tampered.as_bytes())
+            .unwrap()
+            .read(&keys)
+            .is_err()
+    );
+}
+
+#[test]
+fn explicit_public_values_are_authenticated_and_reversible() {
+    let (mut file, keys) = create();
+    let mut data = sample();
+    data.nodes[1].fields[3].plaintext = true;
+    assert!(data.validate().is_err());
+    data.nodes[1].fields[3].role = "custom".into();
+    data.nodes[1].fields[3].value = Some("visible-test".into());
+    let raw = file.write(&keys, &data).unwrap();
+    let text = std::str::from_utf8(&raw).unwrap();
+    assert!(text.contains("visible-test") && !text.contains("中文"));
+    let mut parsed = File::parse(&raw).unwrap();
+    assert!(parsed.read(&keys).unwrap() == data);
+    let modified = text.replace("visible-test", "changed");
+    assert!(
+        File::parse(modified.as_bytes())
+            .unwrap()
+            .read(&keys)
+            .is_err()
+    );
+    data.nodes[1].fields[3].plaintext = false;
+    let private = parsed.write(&keys, &data).unwrap();
+    assert!(
+        !std::str::from_utf8(&private)
+            .unwrap()
+            .contains("visible-test")
+    );
+    assert!(File::parse(&private).unwrap().read(&keys).unwrap() == data);
+}
+
 #[test]
 fn short_password_round_trip() {
     let (mut file, _) = create();
@@ -141,6 +191,41 @@ fn rekey_and_independent_copies() {
     assert!(File::parse(&raw).unwrap().read(&old).unwrap() == data)
 }
 #[test]
+fn direct_copy_keeps_account_scope_and_entry_order() {
+    let mut data = sample();
+    let mut scope = Selection {
+        whole: false,
+        root: Some(data.nodes[1].id),
+        field: None,
+    };
+    assert!(data.copy(&scope, None).unwrap().reauth);
+    data.nodes[1].fields.drain(..2);
+    data.nodes[1].fields[0].value = Some("第一行\n第二行".into());
+    data.nodes[1].fields[1].value = Some(String::new());
+    let mut other = data.nodes[1].clone();
+    other.id = Uuid::new_v4();
+    other.fields.clear();
+    other.props = model::Properties::Account {
+        status: "正常".into(),
+    };
+    data.nodes.push(other);
+    let mut text = String::new();
+    let summary = data.copy(&scope, Some(&mut text)).unwrap();
+    assert!(!summary.confirm && !summary.reauth);
+    assert_eq!(text, "状态：停用\n空格：第一行\\n第二行\n端口：");
+    text.clear();
+    scope.root = Some(data.nodes[0].id);
+    let summary = data.copy(&scope, Some(&mut text)).unwrap();
+    assert!(!summary.confirm && !summary.reauth);
+    assert_eq!(
+        text,
+        "条目：测试平台\n类型：自定义\n说明：测试说明\n\n状态：停用\n空格：第一行\\n第二行\n端口：\n\n状态：正常"
+    );
+    scope.field = Some(data.nodes[1].fields[0].id);
+    assert!(data.copy(&scope, None).is_err());
+}
+
+#[test]
 fn selection_and_protected_reference() {
     let mut data = sample();
     let id = data.nodes[1].fields[1].id;
@@ -148,11 +233,9 @@ fn selection_and_protected_reference() {
     assert!(data.search("中文").unwrap().is_empty());
     assert!(!data.projection().unwrap().to_string().contains("中文"));
     let mut selection = Selection {
+        whole: false,
         root: None,
         field: Some(id),
-        exclude_high_risk: false,
-        include_nodes: None,
-        include_fields: None,
     };
     let mut text = String::new();
     let summary = data.copy(&selection, Some(&mut text)).unwrap();
@@ -160,22 +243,29 @@ fn selection_and_protected_reference() {
     assert_eq!(summary.fields, 1);
     assert_eq!(text, "  000\n中文  ");
     selection.field = None;
-    selection.exclude_high_risk = true;
+    selection.whole = true;
     text.clear();
     let summary = data.copy(&selection, Some(&mut text)).unwrap();
-    assert!(summary.reauth && summary.confirm);
-    assert_eq!(summary.fields, 2);
-    assert!(text.contains("端口：0") && !text.contains("中文"));
-    selection.include_fields = Some(vec![data.nodes[0].fields[0].id]);
-    let summary = data.copy(&selection, None).unwrap();
-    assert_eq!(
-        (summary.services, summary.accounts, summary.fields),
-        (1, 0, 1)
-    );
+    assert!(!summary.confirm && !summary.reauth);
+    assert_eq!(summary.fields, 4);
+    assert!(text.contains("中文") && text.contains("端口：0"));
+    assert!(data.nodes.iter().all(|n| !text.contains(&n.id.to_string())));
     data.nodes[1].fields[0].reference = Some(id);
     data.nodes[1].fields[0].value = None;
     assert!(data.validate().is_err())
 }
+#[test]
+fn account_title_follows_first_field_and_rejects_blank_edits() {
+    let saved = sample();
+    let mut edited = saved.clone();
+    edited.nodes[1].fields.swap(0, 2);
+    assert_eq!(edited.merge(&saved, &saved), Err(Error::Input));
+    edited.nodes[1].fields[0].value = Some("0".into());
+    edited.merge(&saved, &saved).unwrap();
+    edited.nodes[1].fields.clear();
+    assert_eq!(edited.merge(&saved, &saved), Err(Error::Input));
+}
+
 #[test]
 fn no_downgrade_through_retained_value() {
     let original = sample();
@@ -190,6 +280,63 @@ fn no_downgrade_through_retained_value() {
         Err(Error::Denied)
     ));
 }
+#[test]
+fn book_order_persists_and_rejects_stale_or_duplicate_ids() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../scripts/local")
+        .join(Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut ids = [Uuid::new_v4(), Uuid::new_v4()];
+    ids.sort();
+    for id in ids {
+        std::fs::write(path(&dir, id), b"fixture").unwrap();
+    }
+    let next = [ids[1], ids[0]];
+    reorder(&dir, &ids, &next).unwrap();
+    assert_eq!(list(&dir).unwrap()[0]["id"], json!(next[0]));
+    assert!(matches!(reorder(&dir, &ids, &next), Err(Error::Conflict)));
+    assert!(matches!(
+        reorder(&dir, &next, &[ids[1]; 2]),
+        Err(Error::Input)
+    ));
+    for id in ids {
+        assert_eq!(read(&path(&dir, id)).unwrap(), b"fixture");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn service_and_account_properties_are_separate() {
+    use model::Properties;
+    let saved = sample();
+    let mut data = saved.clone();
+    let mut new_account = data.nodes[1].clone();
+    new_account.id = Uuid::new_v4();
+    new_account.fields.truncate(1);
+    new_account.fields[0].id = Uuid::new_v4();
+    data.nodes.push(new_account);
+    assert!(data.merge(&saved, &saved).is_err());
+    data.nodes[2].props = Properties::Account {
+        status: "正常".into(),
+    };
+    data.merge(&saved, &saved).unwrap();
+    let (mut file, keys) = create();
+    let raw = file.write(&keys, &data).unwrap();
+    assert!(File::parse(&raw).unwrap().read(&keys).unwrap() == data);
+    let mut text = String::new();
+    let selection = Selection {
+        whole: false,
+        root: Some(data.nodes[0].id),
+        field: None,
+    };
+    let summary = data.copy(&selection, Some(&mut text)).unwrap();
+    assert_eq!(summary.accounts, 2);
+    assert!(text.contains("说明：测试说明") && text.contains("\n\n状态：正常"));
+    let fields = std::mem::take(&mut data.nodes[1].fields);
+    data.nodes[0].fields = fields;
+    assert!(data.validate().is_err());
+}
+
 #[test]
 fn verified_commit_keeps_original_on_error() {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"))

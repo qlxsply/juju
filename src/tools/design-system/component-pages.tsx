@@ -155,6 +155,7 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                     capabilities: [
                         "提供带标签的单行输入，支持必填、只读、禁用和原生输入属性。",
                         "通过 JuMessageIcon 展示提示、警告、错误和成功状态。",
+                        "传入 onClear 后，悬停或聚焦时显示与日期选择器共用的清空按钮，禁用或只读时隐藏。",
                     ],
                 },
             },
@@ -175,6 +176,7 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                     capabilities: [
                         "从普通或分组的选项列表单选，支持键盘操作、禁用单项或禁用整个选择器。",
                         "支持由 value 控制选中值，或通过 defaultValue 指定初始选项。",
+                        "选项可通过 swatch 在名称前展示色块。",
                     ],
                 },
             },
@@ -214,6 +216,7 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                     name: "JuMessageIcon", source: "src/components/ju/JuMessageIcon.tsx",
                     capabilities: [
                         "根据提示、警告、错误和成功消息选择对应图标，多条消息按优先级决定图标样式。",
+                        "消息与图标垂直居中，优先在右侧显示，空间不足时移到左侧。",
                         "点击图标查看说明，消息也可通过 aria-describedby 与表单字段关联。",
                     ],
                 },
@@ -355,6 +358,7 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                     capabilities: [
                         "宽度不足时单行截断文本或链接，宽度足够时直接显示完整内容。",
                         "截断后可用鼠标或键盘打开完整内容，并复制全文。",
+                        "使用 copyText 可接入页面自己的剪贴板写入和清理策略。",
                     ],
                 },
             },

@@ -1,5 +1,6 @@
 import showcase from "./showcase.module.css";
 import { useEffect, useRef, useState } from "react";
+import { writeClipboardText } from "../../sdk/system/clipboard";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { LayerPortal } from "../../components/ui/layer-portal";
 import { useTimeContext } from "../../components/date-time/time-context";
@@ -190,12 +191,17 @@ export function TextExamples() {
 }
 
 export function InputExamples() {
+    const [text, setText] = useState("示例文本");
     return <>
         <ShowcaseExample title="普通输入" description="输入单行文字；字段的补充说明可从提示图标查看。">
             <JuInput label="名称" placeholder="输入名称" hint="名称仅用于本地显示" />
         </ShowcaseExample>
         <ShowcaseExample title="必填输入" code="required" description="用于提交前必须填值的字段。">
             <JuInput label="必填输入" placeholder="请输入" required />
+        </ShowcaseExample>
+        <ShowcaseExample title="清空输入" code="onClear" description="悬停或聚焦时显示与日期选择器相同的清空按钮。清空后焦点回到输入框。">
+            <JuInput label="可清空输入" value={text} onChange={(event) => setText(event.target.value)}
+                onClear={text ? () => setText("") : undefined} />
         </ShowcaseExample>
         <ShowcaseExample title="只读输入" code="readOnly" description="浅色底和标签旁的「只读」标记表示内容可选择和复制，但不能修改。">
             <JuInput label="应用名称" value="JuJu Desktop" readOnly />
@@ -245,6 +251,12 @@ export function SelectExamples() {
             <JuSelect label="分组选项" placeholder="请选择" groups={[
                 { label: "常用工具", options: [{ value: "toto", label: "ToTo" }, { value: "other", label: "不可用选项", disabled: true }] },
                 { label: "数据工具", options: [{ value: "json", label: "JSON" }] },
+            ]} />
+        </ShowcaseExample>
+        <ShowcaseExample title="预置颜色" code="options[].swatch" description="选项和当前值同时显示色块与名称。">
+            <JuSelect label="颜色" defaultValue="teal" options={[
+                { value: "teal", label: "青竹", swatch: "#168578" },
+                { value: "blue", label: "海蓝", swatch: "#2563eb" },
             ]} />
         </ShowcaseExample>
         <ShowcaseExample title="禁用选择器" code="disabled" description="整个选择器不可用，不能打开选项列表。">
@@ -325,8 +337,8 @@ export function OverflowTextExamples() {
         <ShowcaseExample title="长文本" description="内容超出宽度时截断，可展开或复制全文。">
             <div className={showcase.overflowDemoWidth}><JuOverflowText text="这是超出单元格宽度的长文本，可以展开查看和复制完整内容。" /></div>
         </ShowcaseExample>
-        <ShowcaseExample title="长链接" description="没有空格的长文本也会截断，可复制完整链接。">
-            <div className={showcase.overflowDemoWidth}><JuOverflowText text="https://example.com/design-system/components/overflow-text?source=workbench" /></div>
+        <ShowcaseExample title="长链接" code="copyText" description="可指定复制全文时使用的剪贴板写入函数。">
+            <div className={showcase.overflowDemoWidth}><JuOverflowText copyText={writeClipboardText} text="https://example.com/design-system/components/overflow-text?source=workbench" /></div>
         </ShowcaseExample>
         <ShowcaseExample title="在表格中使用" description="不增加列宽，也能从单元格展开查看完整备注。" wide>
             <JuList label="溢出文本示例表格" columns={[

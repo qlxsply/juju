@@ -10,6 +10,7 @@ import { validationMessages } from "./validation";
 export interface JuSelectOption {
     value: string;
     label: string;
+    swatch?: string;
     disabled?: boolean;
 }
 
@@ -104,6 +105,9 @@ export function JuSelect({
             if (match) { setActiveValue(match.value); setOpen(true); }
         }
     };
+    const optionLabel = (option: JuSelectOption) => option.swatch
+        ? <span className="ju-select-color"><span aria-hidden="true" style={{ backgroundColor: option.swatch }} />{option.label}</span>
+        : option.label;
     const renderOption = (option: JuSelectOption, index: number) => (
         <div key={option.value} id={`${id}-option-${index}`} data-option-index={index}
             role="option" aria-selected={option.value === selectedValue} aria-disabled={option.disabled || undefined}
@@ -111,7 +115,7 @@ export function JuSelect({
             data-disabled={option.disabled ? "" : undefined} className="ju-select-item"
             onPointerMove={(event) => { if (event.pointerType !== "touch" && !option.disabled) setActiveValue(option.value); }}
             onPointerDown={(event) => { if (event.pointerType === "mouse") event.preventDefault(); }}
-            onClick={() => select(option)}>{option.label}</div>
+            onClick={() => select(option)}>{optionLabel(option)}</div>
     );
     return <div className="ju-field">
         {(label || messages.length > 0) && <div className="ju-field-heading">
@@ -126,7 +130,7 @@ export function JuSelect({
                     aria-required={required || undefined} aria-expanded={open} aria-controls={open ? `${id}-listbox` : undefined}
                     aria-activedescendant={open && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
                     aria-haspopup="listbox" disabled={disabled} className="ju-select-trigger" id={id} onKeyDown={onKeyDown}>
-                    <span className={selected ? undefined : "ju-select-placeholder"}>{selected?.label ?? placeholder}</span>
+                    <span className={selected ? undefined : "ju-select-placeholder"}>{selected ? optionLabel(selected) : placeholder}</span>
                     <ChevronDown className="ju-select-chevron ju-icon" aria-hidden="true" />
                 </button>
             </PopoverTrigger>
