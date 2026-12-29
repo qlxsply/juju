@@ -267,6 +267,32 @@ fn account_title_follows_first_field_and_rejects_blank_edits() {
 }
 
 #[test]
+fn card_visibility_is_independent_of_file_encryption() {
+    let mut data = sample();
+    let f = &mut data.nodes[1].fields[3];
+    f.role = "登录密码".into();
+    f.label = "密码".into();
+    f.hidden = true;
+    assert!(data.projection().unwrap()["nodes"][1]["fields"][3]["value"].is_null());
+    let mut next = data.clone();
+    let f = &mut next.nodes[1].fields[3];
+    f.hidden = false;
+    f.value = None;
+    f.retain = Some(f.id);
+    next.merge(&data, &data).unwrap();
+    let view = next.projection().unwrap();
+    assert_eq!(view["nodes"][1]["fields"][3]["display"], "0");
+    assert_eq!(view["nodes"][1]["fields"][0]["hidden"], true);
+    next.nodes[1].fields[3].plaintext = true;
+    assert!(next.validate().is_err());
+    let f = &mut next.nodes[1].fields[3];
+    f.label = "备注".into();
+    f.role = "custom".into();
+    f.hidden = true;
+    next.validate().unwrap();
+    assert!(next.projection().unwrap()["nodes"][1]["fields"][3]["value"].is_null());
+}
+#[test]
 fn no_downgrade_through_retained_value() {
     let original = sample();
     let mut edited = original.clone();

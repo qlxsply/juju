@@ -168,8 +168,9 @@ export function Editor({
             <div className={s.columns} aria-hidden="true">
               <span />
               <span>名称</span>
-              <span>值（首项必填，用作账号标题）</span>
-              <span>加密</span>
+              <span>值</span>
+              <span>保存加密</span>
+              <span>隐藏</span>
             </div>
             {row.fields.map((f, i) => {
               const fixed = f.kind === "固定";
@@ -182,15 +183,22 @@ export function Editor({
               const source = row.fields.find(
                 (other) => other.id === f.reference,
               );
-              const secret =
-                f.hidden ||
+              const forcedHidden = !!(
                 f.reauth ||
                 f.risk ||
+                rules.highRisk.includes(f.label) ||
+                source?.hidden
+              );
+              const secret =
+                forcedHidden ||
                 rules.secret.includes(f.kind) ||
                 rules.secret.includes(f.role) ||
                 isSecret(f.label);
               const mandatory =
-                f.role !== "custom" || requiresEncryption(f.label) || !!secret;
+                f.role !== "custom" ||
+                !!source ||
+                requiresEncryption(f.label) ||
+                !!secret;
               const replace = (value: string) =>
                 modify(f, {
                   value,
@@ -316,6 +324,12 @@ export function Editor({
                     onCheckedChange={(encrypted) =>
                       modify(f, { plaintext: !encrypted })
                     }
+                  />
+                  <JuCheckbox
+                    ariaLabel={`隐藏${f.label}`}
+                    checked={forcedHidden || f.hidden}
+                    disabled={forcedHidden}
+                    onCheckedChange={(hidden) => modify(f, { hidden })}
                   />
                   {!fixed && (
                     <JuIconButton

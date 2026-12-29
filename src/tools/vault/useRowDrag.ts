@@ -1,11 +1,6 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent,
-  type MouseEvent,
-} from "react";
+import { useRef, useState, type PointerEvent, type MouseEvent } from "react";
 import type { Row } from "../../sdk/protected-documents";
+import { captureDrag } from "../../sdk/operation";
 
 function rowAt(e: PointerEvent) {
   return document
@@ -35,21 +30,6 @@ export function useRowDrag<T extends Row>(
     origin.current = null;
     setDrag(undefined);
   }
-  useEffect(() => {
-    function escape(event: KeyboardEvent) {
-      if (
-        event.key === "Escape" &&
-        origin.current &&
-        !event.isComposing &&
-        !event.defaultPrevented
-      ) {
-        event.preventDefault();
-        cancel();
-      }
-    }
-    window.addEventListener("keydown", escape, true);
-    return () => window.removeEventListener("keydown", escape, true);
-  }, []);
   return {
     item(index: number) {
       const row = rows[index];
@@ -97,7 +77,11 @@ export function useRowDrag<T extends Row>(
             view,
             id: row.id,
           };
-          e.target.setPointerCapture(e.pointerId);
+          captureDrag(
+            e.target instanceof HTMLElement ? e.target : e.currentTarget,
+            e.pointerId,
+            cancel,
+          );
         },
         onPointerMove(e: PointerEvent) {
           const start = origin.current;

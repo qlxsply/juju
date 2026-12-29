@@ -264,13 +264,9 @@
   color: var(--muted-foreground);
 }
 .avatar {
-  display: grid;
-  place-items: center;
   flex: none;
-  color: var(--primary);
-  background: color-mix(in srgb, currentColor 10%, var(--background));
-  width: var(--control-height-sm);
-  height: var(--control-height-sm);
+  width: var(--space-3);
+  height: var(--space-3);
   border-radius: 50%;
 }
 .text {
@@ -311,7 +307,6 @@
 }
 .titleRow h3 {
   min-width: 0;
-  overflow-wrap: anywhere;
   font-size: var(--font-size-lg);
   line-height: var(--line-height-control);
   font-weight: var(--font-weight-semibold);
@@ -329,30 +324,63 @@
 .values {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-1) var(--space-4);
 }
 .cell {
   min-width: 0;
-  gap: var(--space-0-5);
-  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: min(80px, 32%) minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+}
+.cell small {
+  min-width: 0;
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  padding-inline: var(--space-2);
+  text-align: center;
+  line-height: var(--control-height-sm);
 }
 .cell[data-wide="true"],
 .cell:only-child {
   grid-column: 1/-1;
 }
 .value {
-  margin-top: var(--space-1);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-height-sm);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  user-select: none;
   color: var(--foreground);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-emphasis);
   line-height: var(--line-height-control);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+}
+.value:hover,
+.value:focus-visible {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+.value > svg {
+  flex: none;
+  color: var(--muted-foreground);
+}
+.value:not(:has(> svg))::after {
+  content: "";
+  flex: 0 0 var(--icon-size);
+}
+.value > :global(.ju-overflow-text) {
+  flex: 1;
+  user-select: none;
+  white-space: nowrap;
 }
 .card {
   background: var(--background);
   border: var(--border-default);
   border-radius: var(--radius-md);
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   margin-bottom: var(--space-2);
 }
 .card:hover,
@@ -384,6 +412,7 @@
   box-shadow: inset 0 var(--border-width) var(--border);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-control);
 }
 .footer span {
   overflow: hidden;
@@ -401,7 +430,7 @@
 .field {
   display: grid;
   grid-template-columns:
-    var(--icon-button-size-sm) 120px minmax(0, 1fr) var(--space-10)
+    var(--icon-button-size-sm) 112px minmax(0, 1fr) 56px var(--space-10)
     var(--icon-button-size-sm);
   align-items: center;
   gap: var(--space-2);
@@ -413,7 +442,7 @@
   font-size: var(--font-size-sm);
   color: var(--muted-foreground);
 }
-.columns span:last-child,
+.columns span:nth-child(n + 4),
 .field :global(.ju-choice-row) {
   justify-self: center;
 }

@@ -72,7 +72,7 @@ struct Effective<'a> {
     value: &'a str,
     risk: bool,
     masked: bool,
-    partial: bool,
+    sensitive: bool,
     search: bool,
 }
 
@@ -88,7 +88,7 @@ impl Node {
             value: "",
             risk: false,
             masked: false,
-            partial: false,
+            sensitive: false,
             search: true,
         };
         let mut seen = HashSet::new();
@@ -102,9 +102,10 @@ impl Node {
                     .any(|r| r == &current.role || r == &current.kind || r == &current.label)
             };
             flags.risk |= current.reauth || matches(&rules.high_risk);
-            flags.masked |= flags.risk || current.hidden || matches(&rules.secret);
-            flags.partial |= matches(&rules.partial);
-            flags.search &= current.searchable && !flags.masked;
+            flags.masked |= flags.risk || current.hidden;
+            let secret = matches(&rules.secret);
+            flags.sensitive |= flags.risk || secret || matches(&rules.partial);
+            flags.search &= current.searchable && !flags.masked && !secret;
             if let Some(target) = current.reference {
                 current = self
                     .fields
@@ -165,8 +166,7 @@ impl Content {
                 if f.plaintext
                     && (f.role != "custom"
                         || f.reference.is_some()
-                        || policy.masked
-                        || policy.partial
+                        || policy.sensitive
                         || f.default_login
                         || f.default_password)
                 {
@@ -184,7 +184,7 @@ impl Content {
         if self.description != saved.description {
             return Err(Error::Input);
         }
-        for node in &mut self.nodes {
+        for (node_index, node) in self.nodes.iter_mut().enumerate() {
             if let Properties::Account { status } = &node.props {
                 if let Some(old) = saved.nodes.iter().find(|n| n.id == node.id) {
                     if old.parent != node.parent {
@@ -194,7 +194,7 @@ impl Content {
                     return Err(Error::Input);
                 }
             }
-            for f in &mut node.fields {
+            for (field_index, f) in node.fields.iter_mut().enumerate() {
                 if let Some(source) = f.retain.take() {
                     let old = original
                         .nodes
@@ -212,7 +212,7 @@ impl Content {
                         return Err(Error::Input);
                     }
                     f.value = Some(policy.value.to_owned());
-                    retained.push((f.id, policy));
+                    retained.push((node_index, field_index, previous, policy));
                 }
             }
         }
@@ -227,12 +227,19 @@ impl Content {
                 return Err(Error::Input);
             }
         }
-        for (id, old) in retained {
-            let new = self.resolve(id)?;
+        for (node_index, field_index, previous, old) in retained {
+            let node = &self.nodes[node_index];
+            let field = &node.fields[field_index];
+            let new = node.effective(field)?;
+            let same_field = previous.id == field.id
+                && previous.role == field.role
+                && previous.kind == field.kind
+                && previous.searchable == field.searchable;
+            let unhide = same_field && previous.hidden && !field.hidden;
             if old.risk && !new.risk
-                || old.masked && !new.masked
-                || old.partial && !new.partial && !new.masked
-                || !old.search && new.search
+                || old.sensitive && !new.sensitive
+                || !same_field && !previous.plaintext && field.plaintext
+                || !unhide && (old.masked && !new.masked || !old.search && new.search)
             {
                 return Err(Error::Denied);
             }
@@ -264,23 +271,13 @@ impl Content {
                     String::new()
                 } else if e.masked {
                     "••••••••".to_owned()
-                } else if e.partial {
-                    let mut chars = e.value.chars();
-                    if e.value.chars().count() < 4 {
-                        "••••".to_owned()
-                    } else {
-                        format!(
-                            "{}•••{}",
-                            chars.next().unwrap_or_default(),
-                            chars.next_back().unwrap_or_default()
-                        )
-                    }
                 } else {
                     e.value.to_owned()
                 };
-                if e.masked || e.partial {
+                if e.masked {
                     view["value"] = serde_json::Value::Null
                 }
+                view["hidden"] = e.masked.into();
                 view["display"] = display.into();
                 view["risk"] = e.risk.into();
             }

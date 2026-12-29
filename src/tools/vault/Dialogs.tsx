@@ -79,7 +79,7 @@ export function Modal({
       const first = body.current?.querySelector<HTMLElement>(
         `${tabField}, input[type="password"]`,
       );
-      first?.focus();
+      first?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, []);

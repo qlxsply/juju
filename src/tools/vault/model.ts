@@ -67,7 +67,7 @@ export function makeField(label = "", entryType?: string): Field {
           ? "登录密码"
           : label,
     kind: entryType ? "固定" : "单行",
-    hidden: password,
+    hidden: password || isSecret(label),
     reauth: card && password,
     searchable: !password,
     value: "",

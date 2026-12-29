@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState, useCallback } from "react";
-import { UserRound, Layers } from "lucide-react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { Layers } from "lucide-react";
 import {
   JuButton as Button,
   JuBadge,
   JuScrollArea,
+  JuOverflowText,
   JuIconButton,
   JuActionIcon,
   JuContextMenu,
   type JuMenuAction,
 } from "../../components/ju";
 import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
+import { useOperation } from "../../sdk/operation";
 import { useWindowPhase } from "../../sdk/windows/lifecycle";
 import { isDesktop, onAppEvent } from "../../sdk/windows/host";
 import {
@@ -45,8 +47,10 @@ import { selectionClipboard } from "./selection";
 import s from "./vault.module.css";
 
 const cleanupWarning = "剪贴板可能仍含敏感内容，请手动清除";
+const windowsDefaultDoubleClickMs = 500;
+const goldenAngle = 180 * (3 - Math.sqrt(5));
 type Dialog = Command | "delete" | "deleteConfirm" | "draft" | "unsaved";
-type Clip = Receipt & { deadline: number };
+type Clip = Receipt & { field?: string };
 
 function RowTools({
   row,
@@ -62,12 +66,17 @@ function RowTools({
   const label = row.kind === "account" ? "账号" : "条目";
   const actions: JuMenuAction[] = [
     {
-      label: `编辑${label}`,
+      label: "编辑",
       icon: <JuActionIcon name="edit" />,
       onClick: edit,
     },
     {
-      label: `删除${label}`,
+      label: "复制",
+      icon: <JuActionIcon name="copy" />,
+      onClick: copy,
+    },
+    {
+      label: "删除",
       danger: true,
       separator: true,
       onClick: remove,
@@ -75,14 +84,6 @@ function RowTools({
   ];
   return (
     <div className={s.tools} data-row-tools>
-      <JuIconButton
-        size="compact"
-        label={`复制${label}全部内容`}
-        title={`复制${label}全部内容`}
-        onClick={copy}
-      >
-        <JuActionIcon name="copy" />
-      </JuIconButton>
       <JuContextMenu trigger="click" actions={actions}>
         <JuIconButton
           size="compact"
@@ -95,16 +96,97 @@ function RowTools({
     </div>
   );
 }
+function FieldValue({
+  field,
+  copied,
+  shown,
+  display,
+  copy,
+  copyFull,
+}: {
+  field: Field;
+  copied: boolean;
+  shown?: string;
+  display: () => void;
+  copy: () => Promise<void>;
+  copyFull: () => Promise<void>;
+}) {
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function cancel() {
+    clearTimeout(pending.current);
+  }
+  useEffect(() => cancel, []);
+  const hint = field.hidden ? "单击显示或隐藏，双击复制明文" : "双击复制明文";
+  return (
+    <div
+      className={s.value}
+      role="button"
+      tabIndex={-1}
+      aria-label={`${field.label}，${copied ? "已复制" : hint}`}
+      title={hint}
+      onBlur={cancel}
+      onClickCapture={(e) => {
+        if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target))
+          return;
+        if (field.hidden) {
+          e.stopPropagation();
+          e.currentTarget.focus({ preventScroll: true });
+          cancel();
+          if (e.detail === 1) {
+            const target = e.currentTarget;
+            pending.current = setTimeout(() => {
+              if (document.hasFocus() && document.activeElement === target)
+                display();
+            }, windowsDefaultDoubleClickMs);
+          }
+        }
+      }}
+      onDoubleClickCapture={(e) => {
+        if (
+          e.button !== 0 ||
+          !(e.target instanceof Node) ||
+          !e.currentTarget.contains(e.target)
+        )
+          return;
+        cancel();
+        e.stopPropagation();
+        void copy();
+      }}
+    >
+      <JuOverflowText
+        key={shown === undefined ? "normal" : "revealed"}
+        tabIndex={-1}
+        text={shown ?? field.display ?? ""}
+        copyText={copyFull}
+      />
+      {copied ? (
+        <JuActionIcon name="success" color="var(--success)" />
+      ) : (
+        field.hidden && (
+          <JuActionIcon
+            name={shown === undefined ? "showPassword" : "hidePassword"}
+          />
+        )
+      )}
+    </div>
+  );
+}
 function FieldList({
   row,
+  copiedField,
   visible,
   display,
   copy,
+  copyText,
+  copyFull,
 }: {
   row: Row;
+  copiedField?: string;
   visible?: { id: string; value: string };
   display: (f: Field) => void;
-  copy: (f: Field) => void;
+  copy: (f: Field) => Promise<void>;
+  copyFull: (f: Field) => Promise<void>;
+  copyText: (text: string) => Promise<void>;
 }) {
   const fields = row.fields.filter((f) => f.display);
   if (!fields.length) return null;
@@ -112,38 +194,27 @@ function FieldList({
     <div className={s.values}>
       {fields.map((f) => {
         const shown = visible?.id === f.id;
-        const action = shown ? "隐藏" : "查看";
         return (
           <div
             className={s.cell}
             key={f.id}
             data-wide={["备注", "remark"].includes(f.label)}
           >
-            <div className={s.text}>
-              <small>
-                {f.label}
-                {f.risk ? " · 需验证" : ""}
-              </small>
-              <div className={s.value}>{shown ? visible.value : f.display}</div>
-            </div>
-            {f.value === null && (
-              <JuIconButton
-                size="compact"
-                label={action + f.label}
-                title={action + f.label}
-                onClick={() => display(f)}
-              >
-                <JuActionIcon name={shown ? "hidePassword" : "showPassword"} />
-              </JuIconButton>
-            )}
-            <JuIconButton
-              size="compact"
-              label={`复制${f.label}`}
-              title={`复制${f.label}`}
-              onClick={() => copy(f)}
-            >
-              <JuActionIcon name="copy" />
-            </JuIconButton>
+            <small>
+              <JuOverflowText
+                text={f.label + (f.risk ? " · 需验证" : "")}
+                tabIndex={-1}
+                copyText={copyText}
+              />
+            </small>
+            <FieldValue
+              field={f}
+              copied={copiedField === f.id}
+              shown={shown ? visible.value : undefined}
+              display={() => display(f)}
+              copy={() => copy(f)}
+              copyFull={() => copyFull(f)}
+            />
           </div>
         );
       })}
@@ -177,20 +248,42 @@ export default function Vault() {
   const closePending = useRef<((ok: boolean) => void) | null>(null);
   const nodes = doc?.data.nodes ?? [];
   const services = nodes.filter((n) => n.kind === "service");
-  const accounts = nodes.filter((n) => n.kind === "account");
   const current = nodes.find((n) => n.id === selected) ?? services[0];
   const service =
     current?.kind === "service"
       ? current
       : services.find((n) => n.id === current?.parent);
-  const related = accounts.filter((n) => n.parent === service?.id);
-  const refresh = useCallback(
+  const serviceId = service?.id;
+  const related = useMemo(
     () =>
-      api.list().then((list) => {
-        setEntries(list);
-      }),
-    [],
+      (doc?.data.nodes ?? [])
+        .filter((n) => n.kind === "account")
+        .filter((n) => n.parent === serviceId),
+    [doc, serviceId],
   );
+  const hues = useMemo(
+    () =>
+      new Map(
+        [...related]
+          .sort(
+            (a, b) =>
+              a.created.localeCompare(b.created) || a.id.localeCompare(b.id),
+          )
+          .map((row, i) => [row.id, (218 + i * goldenAngle) % 360]),
+      ),
+    [related],
+  );
+  const loadingList = useRef<Promise<Entry[]> | null>(null);
+  const refresh = useCallback(async () => {
+    const pending = api.list();
+    loadingList.current = pending;
+    try {
+      const list = await pending;
+      if (loadingList.current === pending) setEntries(list);
+    } finally {
+      if (loadingList.current === pending) loadingList.current = null;
+    }
+  }, []);
   const refreshError = useCallback((e: unknown) => notify(message(e)), []);
   const run = async (fn: () => Promise<void>) => {
     if (busy) return;
@@ -228,16 +321,29 @@ export default function Vault() {
     if (doc) await api.close(doc);
     reset();
   }
+  useOperation({
+    active: !!doc && !edit && !dialog && !scope && !reveal,
+    cancel: () => run(closeBook),
+  });
   function choose(id: string) {
     focus.current++;
     show(undefined);
     select(id);
   }
-  const recordCopy = useCallback((receipt: Receipt) => {
+  const recordCopy = useCallback((receipt: Receipt, field?: string) => {
     tick(receipt.deadline - receipt.remainingMs);
-    setClip({ ...receipt, deadline: receipt.deadline });
+    setClip({ ...receipt, field });
     notify("");
   }, []);
+  useEffect(() => {
+    if (!clip?.field) return;
+    const timer = setTimeout(() => {
+      setClip((current) =>
+        current === clip ? { ...clip, field: undefined } : current,
+      );
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [clip]);
   useEffect(
     () => selectionClipboard(settings.ttl, recordCopy, refreshError),
     [settings.ttl, recordCopy, refreshError],
@@ -252,7 +358,7 @@ export default function Vault() {
       return;
     }
     const receipt = await api.publish(doc, plan.plan, false, settings.ttl);
-    if (start === generation.current) recordCopy(receipt);
+    if (start === generation.current) recordCopy(receipt, selection.field);
   }
   async function display(f: Field, verified?: string) {
     if (!doc) return;
@@ -294,7 +400,7 @@ export default function Vault() {
     setEdit(undefined);
     setDialog(undefined);
     choose(id);
-    notify("已保存");
+    notify("");
   }
   async function discard() {
     await queue.current;
@@ -374,12 +480,13 @@ export default function Vault() {
   useEffect(() => {
     if (!doc) return;
     let live = true;
+    const session = generation.current;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const sync = async () => {
       try {
         await api.policy(doc, policyOf(settings));
       } catch (e) {
-        if (!live) return;
+        if (!live || generation.current !== session) return;
         if (e instanceof DocumentError && e.code === "busy") {
           retry = setTimeout(sync, 500);
         } else refreshError(e);
@@ -426,10 +533,13 @@ export default function Vault() {
   }, [visible]);
   useEffect(() => {
     if (!doc) return;
-    const stop = onProtectedEvent<{ documentHandle: string }>(
+    const stop = onProtectedEvent<{ documentHandle: string; reason: string }>(
       "protected:closed",
       (event) => {
-        if (event.documentHandle === doc.documentHandle) {
+        if (
+          event.reason !== "manual" &&
+          event.documentHandle === doc.documentHandle
+        ) {
           reset();
           resolveClose(true);
         }
@@ -459,8 +569,15 @@ export default function Vault() {
     }),
   );
   function requestOpen(item: Entry) {
-    selectEntry(item);
-    setDialog("open");
+    void run(async () => {
+      const pending = loadingList.current;
+      const latest = pending
+        ? (await pending).find((e) => e.id === item.id)
+        : item;
+      if (!latest?.header) throw Error("密码本已变更，请重新选择。");
+      selectEntry(latest);
+      setDialog("open");
+    });
   }
   const accountDrag = useRowDrag(related, busy, swap);
   function toolsFor(row: Row) {
@@ -477,10 +594,17 @@ export default function Vault() {
       />
     );
   }
+  async function copyText(text: string) {
+    if (!api.copyText) throw Error("剪贴板不可用");
+    recordCopy(await api.copyText(text, settings.ttl));
+  }
   const fieldActions = {
+    copiedField: clip?.field,
+    copyText,
     visible,
     display: (f: Field) => void run(() => display(f)),
-    copy: (f: Field) => void run(() => copy({ field: f.id })),
+    copy: (f: Field) => run(() => copy({ field: f.id })),
+    copyFull: (f: Field) => copy({ field: f.id }),
   };
   const bookMenu: JuMenuAction[] = [
     { label: "编辑密码本", onClick: () => setDialog("update") },
@@ -547,10 +671,7 @@ export default function Vault() {
               choose={choose}
               swap={swap}
               tools={toolsFor}
-              copyText={async (text) => {
-                if (!api.copyText) throw Error("剪贴板不可用");
-                recordCopy(await api.copyText(text, settings.ttl));
-              }}
+              copyText={copyText}
             />
             <div className={s.bookBar}>
               <JuContextMenu trigger="click" actions={bookMenu}>
@@ -606,16 +727,35 @@ export default function Vault() {
                     }}
                   >
                     <div className={s.titleRow} {...accountDrag.handle(index)}>
-                      <span className={s.avatar}>
-                        <UserRound size={16} />
-                      </span>
-                      <h3>{rowName(row)}</h3>
+                      <span
+                        className={s.avatar}
+                        aria-hidden
+                        style={{
+                          backgroundColor: `hsl(${hues.get(row.id)} 65% 54%)`,
+                        }}
+                      />
+                      <h3>
+                        <JuOverflowText
+                          text={rowName(row)}
+                          copyText={copyText}
+                          tabIndex={-1}
+                        />
+                      </h3>
                       {row.props.status && row.props.status !== "正常" && (
                         <JuBadge>{row.props.status}</JuBadge>
                       )}
                       {toolsFor(row)}
                     </div>
-                    <FieldList row={row} {...fieldActions} />
+                    <FieldList
+                      key={
+                        scope?.field &&
+                        row.fields.some((f) => f.id === scope.field)
+                          ? "confirm"
+                          : "view"
+                      }
+                      row={row}
+                      {...fieldActions}
+                    />
                   </article>
                 ))}
               </>
@@ -626,11 +766,7 @@ export default function Vault() {
       <footer className={s.footer} role="status">
         <span>
           {status ||
-            (busy
-              ? "处理中…"
-              : doc
-                ? `修订 ${doc.revision} · 已保存`
-                : `${entries.length} 本`)}
+            (doc ? `修订 ${doc.revision} · 已保存` : `${entries.length} 本`)}
         </span>
         {clip && (
           <>
@@ -748,7 +884,7 @@ export default function Vault() {
           }}
           done={(receipt) => {
             setScope(undefined);
-            recordCopy(receipt);
+            recordCopy(receipt, scope.field);
           }}
         />
       )}
