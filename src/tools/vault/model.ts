@@ -1,6 +1,7 @@
 import rules from "./protected-document.json";
 import type { Content, Field, Row, Project, Account } from "./domain/types";
-import type { Policy } from "../../sdk/protected-documents";
+import { DocumentError, type Policy } from "../../sdk/protected-documents";
+import { isSecret } from "./domain/fields";
 
 export type Preferences = Policy & { ttl: number };
 export const defaults: Preferences = {
@@ -11,7 +12,9 @@ export const defaults: Preferences = {
 export function policyOf({ lockOnBlur, lockOnMinimize }: Preferences): Policy {
   return { lockOnBlur, lockOnMinimize };
 }
+export const passwordError = "主密码错误或验证信息已损坏。";
 export function message(e: unknown) {
+  if (e instanceof DocumentError && e.code === "password") return passwordError;
   return e instanceof Error ? e.message : "操作失败。";
 }
 export const entryTypes = Object.keys(rules.accountFields);
@@ -28,14 +31,6 @@ export const databasePorts: Record<string, string> = {
 export const cardTypes = ["储蓄卡", "公积金卡", "社保卡", "信用卡", "预付卡"];
 export const options = (values: string[]) =>
   values.map((value) => ({ label: value, value }));
-
-export function isSecret(label: string) {
-  return (
-    rules.secret.includes(label) ||
-    rules.highRisk.includes(label) ||
-    /密码|密钥|口令|卡号|password|token|secret|api.?key/i.test(label)
-  );
-}
 
 export function makeField(label = "", entryType?: string): Field {
   const login = ["账号", "username"].includes(label);

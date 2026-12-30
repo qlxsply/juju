@@ -8,6 +8,7 @@ import {
 } from "../../../sdk/protected-documents";
 import type {
   Content,
+  Edit,
   Entry,
   Header,
   Opened,
@@ -19,10 +20,10 @@ import {
   displayContent,
   requireValue,
   resolve,
-  search,
   type Values,
 } from "../domain/content";
 import { currentFormat, identify } from "../storage/registry";
+import { validate } from "../model";
 import { filename, list, reorder } from "../storage/library";
 import type { Codec, Decoded, VaultFormat } from "../storage/types";
 
@@ -34,9 +35,7 @@ interface Session {
   saved: Decoded;
   resumed?: Values;
   draft?: {
-    sequence: number;
-    editing: string | null;
-    raw: string;
+    editing: string;
     values: Decoded;
   };
 }
@@ -153,20 +152,18 @@ async function open(entry: Entry, password: string, policy: Policy) {
       requireValue(
         draft &&
           typeof draft === "object" &&
-          "sequence" in draft &&
-          typeof draft.sequence === "number" &&
           "editing" in draft &&
-          (typeof draft.editing === "string" || draft.editing === null) &&
+          typeof draft.editing === "string" &&
           "raw" in draft &&
           typeof draft.raw === "string",
         "invalid",
       );
-      s.draft = {
-        sequence: draft.sequence,
-        editing: draft.editing,
-        raw: draft.raw,
-        values: await codec.decode(draft.raw),
-      };
+      const values = await codec.decode(draft.raw);
+      requireValue(
+        values.data.nodes.some((row) => row.id === draft.editing),
+        "invalid",
+      );
+      s.draft = { editing: draft.editing, values };
     }
     const result = await activate(s);
     opened = true;
@@ -203,11 +200,6 @@ export const documents = {
   },
   close: (doc: Opened) => close(owner(doc)),
   policy: (doc: Opened, policy: Policy) => session(doc).host.policy(policy),
-  async search(doc: Opened, text: string) {
-    const s = session(doc);
-    await s.host.check();
-    return search(s.saved, text);
-  },
   async reveal(doc: Opened, id: string, password?: string) {
     const s = session(doc);
     const { source, risk } = resolve(s.saved, id);
@@ -218,34 +210,42 @@ export const documents = {
     await s.host.check();
     return s.codec.reveal(source);
   },
-  async stage(doc: Opened, data: Content, sequence: number, editing?: string) {
+  async saveEdit(doc: Opened, { data, id }: Edit) {
     const s = session(doc);
-    requireValue(!s.draft || sequence > s.draft.sequence, "conflict");
+    requireValue(data.nodes.some((row) => row.id === id));
+    validate(data, id);
     const next = await prepare(
       s.codec,
       s.saved.header,
       merge(data, s.saved, s.resumed),
     );
-    const meta = { sequence, editing: editing ?? null };
     const sealed = await s.codec.wrap(
-      JSON.stringify({ ...meta, raw: next.raw }),
+      JSON.stringify({ editing: id, raw: next.raw }),
     );
     await session(doc).host.cache(sealed);
-    s.draft = { ...meta, ...next };
-  },
-  async save(doc: Opened, sequence: number) {
-    const s = session(doc);
-    requireValue(s.draft?.sequence === sequence, "conflict");
-    await commit(s, s.draft.raw, s.draft.values, doc.diskRevision);
+    s.draft = { editing: id, values: next.values };
+    await commit(s, next.raw, next.values, doc.diskRevision);
     return snapshot(s);
   },
-  async resume(doc: Opened) {
+  async change(doc: Opened, data: Content) {
+    const s = session(doc);
+    requireValue(!s.draft, "conflict");
+    validate(data);
+    const next = await prepare(s.codec, s.saved.header, merge(data, s.saved));
+    await commit(s, next.raw, next.values, doc.diskRevision);
+    return snapshot(s);
+  },
+  async resume(doc: Opened): Promise<Edit> {
     const s = session(doc);
     await s.host.check();
     requireValue(s.draft, "conflict");
-    const { sequence, editing, values } = s.draft;
+    const { editing, values } = s.draft;
     s.resumed = values;
-    return { data: displayContent(values), sequence, editing };
+    return {
+      data: displayContent(values),
+      id: editing,
+      fresh: !doc.data.nodes.some((row) => row.id === editing),
+    };
   },
   async discard(doc: Opened) {
     const s = session(doc);

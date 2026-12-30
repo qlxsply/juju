@@ -134,7 +134,9 @@ pub fn watch(app: &AppHandle) {
                     }
                     continue;
                 };
-                if let Some(window) = app.get_webview_window(OWNER) {
+                if let Some(window) =
+                    registration::window_label().and_then(|label| app.get_webview_window(label))
+                {
                     if policy.lock_on_minimize && window.is_minimized().unwrap_or(false) {
                         invalidate(&app, "minimize")
                     } else if policy.lock_on_blur && !window.is_focused().unwrap_or(true) {

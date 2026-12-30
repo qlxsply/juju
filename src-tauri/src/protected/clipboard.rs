@@ -127,10 +127,7 @@ impl Clipboard {
         ttl: u64,
         valid: impl Fn() -> bool,
     ) -> Result<serde_json::Value> {
-        if text.is_empty()
-            || text.contains('\0')
-            || !matches!(ttl, 5 | 10 | 15 | 20)
-            || text.len() > super::LIMIT as usize
+        if text.is_empty() || text.contains('\0') || ttl == 0 || text.len() > super::LIMIT as usize
         {
             return Err(Error::Input);
         }

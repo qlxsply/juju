@@ -18,7 +18,7 @@ export function Modal({
   label = "确认",
   wide = false,
   tabFields = false,
-  extra,
+  discard,
 }: {
   title: string;
   cancel: () => void;
@@ -27,7 +27,7 @@ export function Modal({
   label?: string;
   wide?: boolean;
   tabFields?: boolean;
-  extra?: ReactNode;
+  discard?: () => Promise<void>;
 }) {
   const [error, setError] = useState("");
   const body = useRef<HTMLDivElement>(null);
@@ -47,17 +47,22 @@ export function Modal({
         new CustomEvent("juju:show-validation", { detail: messageId }),
       );
   }, [error, messageId]);
-  const [busy, setBusy] = useState(false);
-  const run = async () => {
-    if (busy) return;
-    setBusy(true);
+  const running = useRef(false);
+  const [action, setAction] = useState<"submit" | "discard">();
+  const busy = action !== undefined;
+  const run = async (choice: "submit" | "discard") => {
+    if (running.current) return;
+    running.current = true;
+    setAction(choice);
     setError("");
     try {
-      await submit();
+      if (choice === "discard") await discard?.();
+      else await submit();
     } catch (e) {
       setError(message(e));
     } finally {
-      setBusy(false);
+      running.current = false;
+      setAction(undefined);
     }
   };
   return (
@@ -72,15 +77,28 @@ export function Modal({
       open
       className={wide ? s.wide : undefined}
       onOpenChange={(open) => {
-        if (!open && !busy) cancel();
+        if (!open && !running.current) cancel();
       }}
       footer={
         <>
-          {extra}
+          {discard && (
+            <JuButton
+              variant="destructive"
+              disabled={busy}
+              loading={action === "discard"}
+              onClick={() => void run("discard")}
+            >
+              放弃并关闭
+            </JuButton>
+          )}
           <JuButton variant="outline" disabled={busy} onClick={cancel}>
             取消
           </JuButton>
-          <JuButton loading={busy} disabled={busy} onClick={() => void run()}>
+          <JuButton
+            loading={action === "submit"}
+            disabled={busy}
+            onClick={() => void run("submit")}
+          >
             {label}
           </JuButton>
         </>
@@ -88,6 +106,8 @@ export function Modal({
     >
       <div
         ref={body}
+        inert={busy}
+        aria-busy={busy}
         className={s.stack}
         data-vault-fields={tabFields || undefined}
       >

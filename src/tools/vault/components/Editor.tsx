@@ -9,20 +9,17 @@ import {
   JuSelect,
   JuTextarea,
 } from "../../../components/ju";
-import type { Content, Field, Row } from "../domain/types";
+import type { Edit, Field, Row } from "../domain/types";
 import { Modal } from "./Dialogs";
 import {
   entryTypes,
   cardTypes,
   databasePorts,
-  isSecret,
   makeField,
   options,
 } from "../model";
-import rules from "../protected-document.json";
+import { isSecret, isSecretField } from "../domain/fields";
 import s from "../vault.module.css";
-
-export type Edit = { data: Content; id: string; fresh?: boolean };
 
 function PropertySelect({
   label,
@@ -175,12 +172,7 @@ export function Editor({
               const source = row.fields.find(
                 (other) => other.id === f.reference,
               );
-              const secret =
-                f.reauth ||
-                f.risk ||
-                rules.secret.includes(f.kind) ||
-                rules.secret.includes(f.role) ||
-                isSecret(f.label);
+              const secret = isSecretField(f);
               const replace = (value: string) =>
                 modify(f, {
                   value,

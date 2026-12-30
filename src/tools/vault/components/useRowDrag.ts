@@ -1,29 +1,51 @@
 import { useRef, useState, type PointerEvent, type MouseEvent } from "react";
-import type { Row } from "../domain/types";
+import type { Row, RowMove } from "../domain/types";
 import { captureDrag } from "../../../sdk/operation";
 
-function rowAt(e: PointerEvent) {
-  return document
-    .elementFromPoint(e.clientX, e.clientY)
-    ?.closest<HTMLElement>("[data-vault-row]")?.dataset.vaultRow;
+interface DragOrigin {
+  pointer: number;
+  y: number;
+  scroll: number;
+  view: Element;
+  gap: number;
+  id: string;
 }
 
-export function useRowDrag<T extends Row>(
-  rows: T[],
+function insertionAt(
+  e: PointerEvent,
+  { view, gap }: DragOrigin,
+  rows: Row[],
+  index: number,
+): RowMove | undefined {
+  const hit = document.elementFromPoint(e.clientX, e.clientY);
+  if (!hit || !view.contains(hit)) return;
+  const anchor =
+    hit.closest<HTMLElement>("[data-vault-row]") ??
+    document
+      .elementFromPoint(e.clientX, e.clientY - gap)
+      ?.closest<HTMLElement>("[data-vault-row]");
+  const target = anchor?.dataset.vaultRow;
+  if (!anchor || !target) return;
+  const to = rows.findIndex((row) => row.id === target);
+  if (to < 0 || to === index) return;
+  const rect = anchor.getBoundingClientRect();
+  const middle = rect.top + rect.height / 2;
+  const before = e.clientY < middle || (e.clientY === middle && to < index);
+  const slot = before ? to : to + 1;
+  if (slot === index || slot === index + 1) return;
+  return { from: rows[index].id, target, side: before ? "before" : "after" };
+}
+
+export function useRowDrag(
+  rows: Row[],
   busy: boolean,
-  swap: (from: T, to: T) => void,
+  moveRow: (move: RowMove) => void,
 ) {
-  const origin = useRef<{
-    pointer: number;
-    y: number;
-    scroll: number;
-    view: Element;
-    id: string;
-  } | null>(null);
+  const origin = useRef<DragOrigin | null>(null);
   const moved = useRef(false);
   const [drag, setDrag] = useState<{
     from: string;
-    to?: string;
+    move?: RowMove;
     offset: number;
   }>();
   function cancel() {
@@ -37,7 +59,7 @@ export function useRowDrag<T extends Row>(
       return {
         "data-vault-row": row.id,
         "data-dragging": active,
-        "data-drop": !active && drag?.to === row.id,
+        "data-drop": drag?.move?.target === row.id ? drag.move.side : undefined,
         style: active
           ? { transform: `translateY(${drag.offset}px)` }
           : undefined,
@@ -69,12 +91,14 @@ export function useRowDrag<T extends Row>(
           )
             return;
           const view = e.currentTarget.closest(".ju-scroll-viewport");
-          if (!view) return;
+          const item = e.currentTarget.closest("[data-vault-row]");
+          if (!view || !item) return;
           origin.current = {
             pointer: e.pointerId,
             y: e.clientY,
             scroll: view.scrollTop,
             view,
+            gap: parseFloat(getComputedStyle(item).marginBottom),
             id: row.id,
           };
           captureDrag(
@@ -97,22 +121,17 @@ export function useRowDrag<T extends Row>(
           if (e.clientY > rect.bottom) view.scrollTop += 16;
           setDrag({
             from: row.id,
-            to: rowAt(e),
+            move: insertionAt(e, start, rows, index),
             offset: dy + view.scrollTop - start.scroll,
           });
         },
         onPointerUp(e: PointerEvent) {
-          if (origin.current?.pointer !== e.pointerId) return;
-          const id = rowAt(e);
-          const target = rows.find((n) => n.id === id);
-          if (
-            !busy &&
-            moved.current &&
-            target &&
-            origin.current.id === row.id &&
-            target.id !== row.id
-          )
-            swap(row, target);
+          const start = origin.current;
+          if (!start || start.pointer !== e.pointerId) return;
+          if (!busy && moved.current && start.id === row.id) {
+            const move = insertionAt(e, start, rows, index);
+            if (move) moveRow(move);
+          }
           cancel();
         },
         onPointerCancel: cancel,

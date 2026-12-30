@@ -135,6 +135,7 @@ export default function Counter() {
 
 - **前端发现**：[metadata.ts](../src/tools/metadata.ts) 通过 `?launcher` 读取 Vite 提取的摘要；[builtins.ts](../src/tools/builtins.ts) 读取完整清单、配置声明和图标，使用 `import.meta.glob` 延迟加载工具和设置。工具 `ui.tsx` 默认导出组件，多视图按 `view` 分派，见 [ToTo 入口](../src/tools/toto/ui.tsx)。
 - **构建校验**：[build-builtin-tools.mjs](../scripts/build-builtin-tools.mjs) 校验标识、入口、图标、配置、快捷键和后台依赖。`--check` 只验证；`pnpm build` 在 TypeScript 和 Vite 构建前执行该检查。
+- **工具专属校验**：工具目录可提供 `validate-build.mjs` 并导出 `validateBuild(spec)`。构建和 `--check` 都会在 Node.js 中调用它。只读取工具声明，校验失败时抛出错误，见[密码本示例](../src/tools/vault/validate-build.mjs)。
 - **宿主注册**：[build.rs](../src-tauri/build.rs) 调用同一脚本，在 Cargo `OUT_DIR` 中生成 `builtin_tools.rs`、`config_declarations.json`、`tool_capabilities.json` 和各后台包。构建时合并 [应用权限](../src-tauri/capabilities/)；运行时由 [builtin_tools.rs](../src-tauri/src/registry/builtin_tools.rs) 解析清单。生成文件无需提交。
 
 | 要求 | 清单或文件 |
@@ -340,6 +341,7 @@ defineBackground(event => {
 | [runtime](../src-tauri/src/runtime/) | 渠道、路径、托盘、启停、退出和更新 |
 | [config](../src-tauri/src/config/) | 声明协调、修订号、设置事务和快捷键 |
 | [filesystem](../src-tauri/src/filesystem/)、[database](../src-tauri/src/database/) | 工具目录、文件与外部输入、数据库会话和证书 |
+| [protected](../src-tauri/src/protected/) | 受保护文档句柄、密钥、条件提交和敏感剪贴板。允许调用的工具、窗口和配置校验见[宿主注册](../src-tauri/src/registry/protected.rs)，文件格式由工具管理。 |
 | [background](../src-tauri/src/background/)、[system](../src-tauri/src/system/) | QuickJS、异步 I/O、时钟、节假日 |
 | [logging](../src-tauri/src/logging/) | 日志策略、追踪上下文和写入 |
 

@@ -12,7 +12,7 @@ import {
 import type rules from "../protected-document.json";
 import { useRowDrag } from "./useRowDrag";
 import { JuScrollArea, JuOverflowText } from "../../../components/ju";
-import type { Project } from "../domain/types";
+import type { Project, RowMove } from "../domain/types";
 import s from "../vault.module.css";
 
 const entryIcons: Record<string, LucideIcon> = {
@@ -35,7 +35,7 @@ export function ProjectList({
   selected,
   busy,
   choose,
-  swap,
+  moveRow,
   tools,
   copyText,
 }: {
@@ -43,11 +43,11 @@ export function ProjectList({
   selected?: Project;
   busy: boolean;
   choose: (id: string) => void;
-  swap: (from: Project, to: Project) => void;
+  moveRow: (move: RowMove) => void;
   tools: (row: Project) => ReactNode;
   copyText: (text: string) => Promise<void>;
 }) {
-  const drag = useRowDrag(projects, busy, swap);
+  const drag = useRowDrag(projects, busy, moveRow);
   return (
     <JuScrollArea className={s.scroll} tabIndex={-1}>
       <nav className={s.list} data-rows aria-label="项目列表">

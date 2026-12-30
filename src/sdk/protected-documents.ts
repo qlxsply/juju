@@ -21,7 +21,7 @@ export type ClipEvent = {
   state: "cleared" | "replaced" | "cleanupFailed";
 };
 const messages: Record<string, string> = {
-  password: "主密码错误或验证信息已损坏。",
+  password: "密码错误或验证信息已损坏。",
   input: "输入内容无效。",
   denied: "操作未获授权。",
   invalid: "文件格式不支持或内容已损坏，已停止操作。",

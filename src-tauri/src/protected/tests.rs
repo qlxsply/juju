@@ -1,14 +1,31 @@
 use super::*;
 #[test]
 fn tool_policy_uses_registered_settings_and_checks_enabled() {
+    assert!(owner("builtin:vault:main"));
+    assert!(!owner("builtin:vault:main:1"));
+    assert!(!owner("builtin:json:main"));
+    assert!(reserved("vault"));
+    assert!(!reserved("json"));
     let mut config = json!({"toolEnabled":true,"lockOnBlur":false,"lockOnMinimize":false,"ttl":20});
-    let (policy, ttl) = Policy::parse_settings(config.clone()).unwrap();
+    let (policy, ttl) = registration::parse_settings(config.clone()).unwrap();
     assert!(!policy.lock_on_blur && !policy.lock_on_minimize);
     assert_eq!(ttl, 20);
-    config["ttl"] = json!(21);
-    assert!(Policy::parse_settings(config.clone()).is_err());
+    for seconds in [5, 10, 15, 20] {
+        config["ttl"] = json!(seconds);
+        assert_eq!(
+            registration::parse_settings(config.clone()).unwrap().1,
+            seconds
+        );
+    }
+    for seconds in [0, 6, 21] {
+        config["ttl"] = json!(seconds);
+        assert!(registration::parse_settings(config.clone()).is_err());
+    }
     config["toolEnabled"] = json!(false);
-    assert!(matches!(Policy::parse_settings(config), Err(Error::Denied)));
+    assert!(matches!(
+        registration::parse_settings(config),
+        Err(Error::Denied)
+    ));
 }
 #[test]
 fn conditional_commit_preserves_original() {

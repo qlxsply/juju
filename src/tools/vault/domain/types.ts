@@ -44,11 +44,21 @@ export interface Account extends BaseRow {
   props: { status: "正常" | "弃用" | "注销" };
 }
 export type Row = Project | Account;
+export interface RowMove {
+  from: string;
+  target: string;
+  side: "before" | "after";
+}
 export interface Content {
   created: string;
   updated: string;
   description: string;
   nodes: Row[];
+}
+export interface Edit {
+  data: Content;
+  id: string;
+  fresh?: boolean;
 }
 export interface Opened {
   formatVersion: number;

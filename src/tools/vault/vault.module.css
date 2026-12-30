@@ -258,9 +258,24 @@
   box-shadow: var(--shadow-popover);
   opacity: 0.85;
 }
-.card[data-drop="true"],
-.project[data-drop="true"] {
-  border-color: var(--primary);
+:is(.card, .project)[data-drop] {
+  position: relative;
+}
+:is(.card, .project)[data-drop]::after {
+  content: "";
+  position: absolute;
+  z-index: var(--z-sticky-header);
+  pointer-events: none;
+  inset-inline: 0;
+  height: 2px;
+  border-radius: var(--radius-md);
+  background: var(--primary);
+}
+:is(.card, .project)[data-drop="before"]::after {
+  top: calc(-1 * var(--border-width));
+}
+:is(.card, .project)[data-drop="after"]::after {
+  bottom: calc(-1 * var(--border-width));
 }
 .mark {
   flex: none;

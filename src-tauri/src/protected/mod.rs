@@ -5,8 +5,10 @@ mod lifecycle;
 #[cfg(test)]
 mod tests;
 
+use crate::registry::protected as registration;
 use crate::{filesystem::tool_documents, window_operations::WindowOperations};
 pub use lifecycle::{install, invalidate, start};
+pub(crate) use registration::{owner, reserved};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -22,15 +24,6 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const LIMIT: u64 = 16 * 1024 * 1024;
-// 授权名单仅限定调用窗口和工具目录。文件格式由调用方管理。
-const TOOL: &str = "vault";
-const OWNER: &str = "builtin:vault:main";
-pub fn reserved(tool: &str) -> bool {
-    tool == TOOL
-}
-pub fn owner(label: &str) -> bool {
-    label == OWNER
-}
 type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -62,29 +55,6 @@ impl From<std::io::Error> for Error {
 pub struct Policy {
     lock_on_blur: bool,
     lock_on_minimize: bool,
-}
-impl Policy {
-    fn stored(app: &AppHandle) -> Result<(Self, u64)> {
-        use crate::config::{config_store::ConfigFile, unified_config::UnifiedConfig};
-        let (values, _) = app
-            .state::<UnifiedConfig>()
-            .read_tool(ConfigFile::Settings, TOOL)
-            .map_err(|_| Error::Io)?;
-        Self::parse_settings(values)
-    }
-    fn parse_settings(values: Value) -> Result<(Self, u64)> {
-        if values["toolEnabled"] != true {
-            return Err(Error::Denied);
-        }
-        let ttl = values["ttl"]
-            .as_u64()
-            .filter(|n| matches!(n, 5 | 10 | 15 | 20))
-            .ok_or(Error::Input)?;
-        Ok((
-            serde_json::from_value(values).map_err(|_| Error::Input)?,
-            ttl,
-        ))
-    }
 }
 struct Open {
     epoch: u64,
@@ -162,9 +132,11 @@ impl Documents {
             .into())
     }
     fn close_inner(&self, app: &AppHandle, lib: &mut Library, reason: &str) {
-        if let Some(open) = lib.document.take() {
+        if let Some(open) = lib.document.take()
+            && let Some(label) = registration::window_label()
+        {
             let _ = app.emit_to(
-                OWNER,
+                label,
                 "protected:closed",
                 json!({"documentHandle":open.handle,"reason":reason}),
             );
@@ -183,7 +155,7 @@ impl Documents {
         let app = window.app_handle();
         let valid = || self.epoch.load(Ordering::Acquire) == epoch;
         let publish = |text: &str, ttl: u64| {
-            if ttl > Policy::stored(app)?.1 {
+            if !registration::allowed_ttl(ttl) || ttl > registration::settings(app)?.1 {
                 return Err(Error::Input);
             }
             let hwnd = window.hwnd().map_err(|_| Error::Stopped)?.0;
@@ -202,7 +174,7 @@ impl Documents {
             Request::Clear { operation } => return self.clear(app, *operation),
             Request::CopyText { text, ttl } => return publish(text, *ttl),
             Request::Begin { policy, .. } | Request::Policy { policy }
-                if *policy != Policy::stored(app)?.0 =>
+                if *policy != registration::settings(app)?.0 =>
             {
                 return Err(Error::Conflict);
             }
@@ -220,7 +192,8 @@ impl Documents {
             self.clear(app, None)?;
             return Ok(Value::Null);
         }
-        let dir = tool_documents::scoped_directory(app, TOOL).map_err(|_| Error::Io)?;
+        let dir =
+            tool_documents::scoped_directory(app, registration::TOOL).map_err(|_| Error::Io)?;
         match &request {
             Request::List => return files::list(&dir),
             Request::Read { name } => return files::read(&files::path(&dir, name)?),

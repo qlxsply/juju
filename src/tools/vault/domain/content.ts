@@ -1,6 +1,6 @@
 import { DocumentError } from "../../../sdk/protected-documents";
 import type { Source } from "../../../sdk/crypto";
-import rules from "../protected-document.json";
+import { classification } from "./fields";
 import type { Content, Field, Row, Selection } from "./types";
 
 export interface Values {
@@ -20,13 +20,11 @@ export function effective(row: Row, field: Field) {
   for (;;) {
     requireValue(!seen.has(current.id));
     seen.add(current.id);
-    const matches = (list: string[]) =>
-      [current.label, current.kind, current.role].some((s) => list.includes(s));
-    risk ||= current.reauth || matches(rules.highRisk);
+    const policy = classification(current);
+    risk ||= policy.risk;
     hidden ||= current.hidden;
-    const secret = matches(rules.secret);
-    sensitive ||= risk || secret || matches(rules.partial);
-    search = search && current.searchable && !hidden && !risk && !secret;
+    sensitive ||= risk || policy.secret || policy.partial;
+    search = search && current.searchable && !hidden && !risk && !policy.secret;
     if (!current.reference)
       return { field: current, risk, hidden, sensitive, search };
     const next = row.fields.find((f) => f.id === current.reference);
@@ -157,20 +155,4 @@ export function copyParts(values: Values, selection: Selection): Source[] {
   }
   requireValue(parts.length);
   return parts;
-}
-export function search(values: Values, text: string) {
-  const contains = (s: string) => s.toLowerCase().includes(text.toLowerCase());
-  return values.data.nodes
-    .filter((row) =>
-      row.kind === "project"
-        ? Object.values(row.props).some(contains)
-        : row.fields.some((f) => {
-            const info = effective(row, f);
-            const source = values.sources.get(info.field.id);
-            return (
-              info.search && typeof source === "string" && contains(source)
-            );
-          }),
-    )
-    .map((n) => n.id);
 }

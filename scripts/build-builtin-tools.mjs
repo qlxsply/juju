@@ -1,6 +1,6 @@
 import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { validateManifest } from "./tool-manifest.mjs";
 import { resolveToolIcon } from "./tool-icon.mjs";
@@ -44,19 +44,9 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
         ids.add(id);
     }
     const directoryPath = dirname(path);
-    if (spec.id === "vault") {
-        const profile = JSON.parse(await readFile(join(directoryPath, "protected-document.json"), "utf8"));
-        const groups = ["highRisk", "secret", "partial"];
-        if (!spec.windows?.main || profile.suffix !== ".vault.json"
-            || spec.background
-            || groups.some(key => !Array.isArray(profile[key]) || !profile[key].length
-                || profile[key].some(item => typeof item !== "string" || !item.trim()))
-            || !Array.isArray(profile.accountFields?.网站)
-            || Object.entries(profile.accountFields).some(([type, fields]) => !type.trim()
-                || !Array.isArray(fields) || new Set(fields).size !== fields.length
-                || fields.some(field => typeof field !== "string" || !field.trim()))) {
-            throw new Error(`${path}: invalid protected document profile`);
-        }
+    if ((await readdir(directoryPath)).includes("validate-build.mjs")) {
+        const { validateBuild } = await import(pathToFileURL(join(directoryPath, "validate-build.mjs")).href);
+        await validateBuild(globalThis.structuredClone(spec));
     }
     const declarationsPath = join(directoryPath, "config-declarations.json");
     let declarationText;

@@ -3,7 +3,7 @@ import { JuButton, JuDialog, JuTooltip } from "../../../components/ju";
 import { Password } from "../components/Dialogs";
 import type { Entry, Opened } from "../domain/types";
 import { documents } from "../session/documents";
-import { policyOf, message, type Preferences } from "../model";
+import { policyOf, message, passwordError, type Preferences } from "../model";
 import s from "../vault.module.css";
 export function UnlockDialog({
   entry,
@@ -36,7 +36,7 @@ export function UnlockDialog({
       if ("failed" in result) {
         password("");
         setHint(result.hint ?? "");
-        setError("主密码错误或验证信息已损坏。");
+        setError(passwordError);
       } else done(result);
     } catch (e) {
       setError(message(e));

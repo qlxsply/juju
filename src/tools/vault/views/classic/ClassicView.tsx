@@ -9,7 +9,7 @@ import {
   JuScrollArea,
   type JuMenuAction,
 } from "../../../../components/ju";
-import type { Project, Account, Row } from "../../domain/types";
+import type { Project, Account, Row, RowMove } from "../../domain/types";
 import { FieldList } from "../../components/FieldList";
 import { rowName } from "../../model";
 import { useRowDrag } from "../../components/useRowDrag";
@@ -23,7 +23,7 @@ export function ClassicView({
   current,
   busy,
   choose,
-  swap,
+  moveRow,
   toolsFor,
   add,
   close,
@@ -36,7 +36,7 @@ export function ClassicView({
   current?: Row;
   busy: boolean;
   choose: (id: string) => void;
-  swap: (a: Row, b: Row) => void;
+  moveRow: (move: RowMove) => void;
   toolsFor: (row: Row) => ReactNode;
   add: (parent?: Project) => void;
   close: () => void;
@@ -57,7 +57,7 @@ export function ClassicView({
     [related],
   );
 
-  const accountDrag = useRowDrag(related, busy, swap);
+  const accountDrag = useRowDrag(related, busy, moveRow);
 
   return (
     <div className={s.workspace}>
@@ -76,7 +76,7 @@ export function ClassicView({
           selected={project}
           busy={busy}
           choose={choose}
-          swap={swap}
+          moveRow={moveRow}
           tools={toolsFor}
           copyText={copyText}
         />
