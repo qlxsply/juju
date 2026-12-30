@@ -34,7 +34,7 @@ export function effective(row: Row, field: Field) {
     current = next;
   }
 }
-export function project({ data, sources }: Values): Content {
+export function displayContent({ data, sources }: Values): Content {
   const view = structuredClone(data);
   for (const row of view.nodes)
     for (const f of row.fields) {
@@ -131,9 +131,9 @@ export function copyParts(values: Values, selection: Selection): Source[] {
   const nodes = values.data.nodes;
   const parts: Source[] = [];
   function append(row: Row) {
-    if (row.kind === "service") {
+    if (row.kind === "project") {
       parts.push(
-        `条目：${row.props.name}\n类型：${row.props.type}\n说明：${row.props.description}`,
+        `项目：${row.props.name}\n类型：${row.props.type}\n说明：${row.props.description}`,
       );
       for (const child of nodes)
         if (child.parent === row.id) {
@@ -150,7 +150,7 @@ export function copyParts(values: Values, selection: Selection): Source[] {
     }
   }
   for (const n of nodes) {
-    if (selection.whole ? n.kind === "service" : n.id === selection.root) {
+    if (selection.whole ? n.kind === "project" : n.id === selection.root) {
       if (parts.length) parts.push("\n\n--------------------------------\n\n");
       append(n);
     }
@@ -162,7 +162,7 @@ export function search(values: Values, text: string) {
   const contains = (s: string) => s.toLowerCase().includes(text.toLowerCase());
   return values.data.nodes
     .filter((row) =>
-      row.kind === "service"
+      row.kind === "project"
         ? Object.values(row.props).some(contains)
         : row.fields.some((f) => {
             const info = effective(row, f);

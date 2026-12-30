@@ -16,7 +16,7 @@ import type {
 import {
   copyParts,
   merge,
-  project,
+  displayContent,
   requireValue,
   resolve,
   search,
@@ -60,7 +60,7 @@ function snapshot(s: Session): Opened {
   return {
     id: s.id,
     header: { ...s.saved.header },
-    data: project(s.saved),
+    data: displayContent(s.saved),
     formatVersion: s.format.version,
     documentHandle: s.host.handle,
     diskRevision: s.host.revision,
@@ -245,7 +245,7 @@ export const documents = {
     requireValue(s.draft, "conflict");
     const { sequence, editing, values } = s.draft;
     s.resumed = values;
-    return { data: project(values), sequence, editing };
+    return { data: displayContent(values), sequence, editing };
   },
   async discard(doc: Opened) {
     const s = session(doc);

@@ -92,7 +92,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.serviceMain button,
+.projectMain button,
 .stack,
 .window,
 .description {
@@ -191,8 +191,8 @@
 .titleRow,
 .tools,
 .cell,
-.service,
-.serviceMain {
+.project,
+.projectMain {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -221,14 +221,14 @@
 .list {
   padding: 0 var(--space-2);
 }
-.service {
+.project {
   padding-right: var(--space-1);
   gap: var(--space-1);
   margin-bottom: var(--space-2);
   border-radius: var(--radius-md);
   border: var(--border-width) solid transparent;
 }
-.serviceMain {
+.projectMain {
   flex: 1;
   min-width: 0;
   min-height: calc(56px - 2 * var(--border-width));
@@ -236,21 +236,21 @@
   cursor: pointer;
   touch-action: pan-x;
 }
-.serviceMain button {
+.projectMain button {
   display: block;
   text-align: left;
   width: 100%;
 }
-.service:hover {
+.project:hover {
   background: var(--surface);
 }
-.service:has([aria-current="true"]) {
+.project:has([aria-current="true"]) {
   background: color-mix(in srgb, var(--primary) 10%, var(--background));
   border-color: color-mix(in srgb, var(--primary) 20%, transparent);
   color: var(--primary);
 }
 .card[data-dragging="true"],
-.service[data-dragging="true"] {
+.project[data-dragging="true"] {
   position: relative;
   pointer-events: none;
   z-index: var(--z-raised);
@@ -259,7 +259,7 @@
   opacity: 0.85;
 }
 .card[data-drop="true"],
-.service[data-drop="true"] {
+.project[data-drop="true"] {
   border-color: var(--primary);
 }
 .mark {

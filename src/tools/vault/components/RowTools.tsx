@@ -19,7 +19,7 @@ export function RowTools({
   changeStatus: (status: "弃用" | "注销") => void;
   remove: () => void;
 }) {
-  const label = row.kind === "account" ? "账号" : "条目";
+  const label = row.kind === "account" ? "账号" : "项目";
   const actions: JuMenuAction[] = [
     { label: "编辑", onClick: edit },
     { label: "复制", onClick: copy },

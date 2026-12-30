@@ -17,7 +17,7 @@ import {
   type Entry,
   type Field,
   type Row,
-  type Service,
+  type Project,
   type Selection,
 } from "./domain/types";
 import { BookDialog, type Command } from "./library/BookDialog";
@@ -26,7 +26,7 @@ import { Modal, Password } from "./components/Dialogs";
 import { defaults, policyOf, message } from "./model";
 import { readPreferences } from "./preferences";
 import { Editor, type Edit } from "./components/Editor";
-import { newService, newAccount, rowName, validate } from "./model";
+import { newProject, newAccount, rowName, validate } from "./model";
 import { useVaultKeyboard } from "./session/keyboard";
 import { Books } from "./library/Books";
 import { useClipboard, cleanupWarning } from "./session/useClipboard";
@@ -56,19 +56,19 @@ export default function Vault() {
   const queue = useRef(Promise.resolve());
   const closePending = useRef<((ok: boolean) => void) | null>(null);
   const nodes = doc?.data.nodes ?? [];
-  const services = nodes.filter((n) => n.kind === "service");
-  const current = nodes.find((n) => n.id === selected) ?? services[0];
-  const service =
-    current?.kind === "service"
+  const projects = nodes.filter((n) => n.kind === "project");
+  const current = nodes.find((n) => n.id === selected) ?? projects[0];
+  const project =
+    current?.kind === "project"
       ? current
-      : services.find((n) => n.id === current?.parent);
-  const serviceId = service?.id;
+      : projects.find((n) => n.id === current?.parent);
+  const projectId = project?.id;
   const related = useMemo(
     () =>
       (doc?.data.nodes ?? [])
         .filter((n) => n.kind === "account")
-        .filter((n) => n.parent === serviceId),
-    [doc, serviceId],
+        .filter((n) => n.parent === projectId),
+    [doc, projectId],
   );
   const loadingList = useRef<Promise<Entry[]> | null>(null);
   const refresh = useCallback(async () => {
@@ -186,9 +186,9 @@ export default function Vault() {
     setEdit(undefined);
     setDialog(undefined);
   }
-  function add(parent?: Service) {
+  function add(parent?: Project) {
     if (!doc) return;
-    const row = parent ? newAccount(parent) : newService();
+    const row = parent ? newAccount(parent) : newProject();
     setEdit({
       id: row.id,
       data: { ...doc.data, nodes: [...nodes, row] },
@@ -214,7 +214,7 @@ export default function Vault() {
     const changed = nodes.filter(
       (n) =>
         n.id !== current.id &&
-        !(current.kind === "service" && n.parent === current.id),
+        !(current.kind === "project" && n.parent === current.id),
     );
     await save(
       { ...doc.data, nodes: changed },
@@ -436,8 +436,8 @@ export default function Vault() {
         </section>
       ) : (
         <ClassicView
-          services={services}
-          service={service}
+          projects={projects}
+          project={project}
           related={related}
           current={current}
           busy={busy}
@@ -530,8 +530,8 @@ export default function Vault() {
           }
         >
           将删除「{doc && rowName(current)}」，无法撤销。
-          {current.kind === "service" && related.length > 0
-            ? `同时删除该条目的 ${related.length} 个账号。`
+          {current.kind === "project" && related.length > 0
+            ? `同时删除该项目的 ${related.length} 个账号。`
             : ""}
         </Modal>
       ) : dialog === "open" ? (

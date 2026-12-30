@@ -127,7 +127,7 @@ export async function decode(
   for (const e of file.payload.entries) {
     const parent = unique(e.id);
     nodes.push({
-      kind: "service",
+      kind: "project",
       id: parent,
       parent: null,
       created: e.created,
@@ -251,7 +251,7 @@ export async function encode(
   for (const n of data.nodes) {
     ensure(n.id !== nil && !ids.has(n.id), "input");
     ids.add(n.id);
-    if (n.kind !== "service") continue;
+    if (n.kind !== "project") continue;
     ensure(!n.fields.length && n.parent === null, "input");
     const accounts: StoredAccount[] = [];
     parents.set(n.id, accounts);

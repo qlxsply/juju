@@ -12,7 +12,7 @@ import {
 import type rules from "../protected-document.json";
 import { useRowDrag } from "./useRowDrag";
 import { JuScrollArea, JuOverflowText } from "../../../components/ju";
-import type { Service } from "../domain/types";
+import type { Project } from "../domain/types";
 import s from "../vault.module.css";
 
 const entryIcons: Record<string, LucideIcon> = {
@@ -30,8 +30,8 @@ function EntryMark({ type }: { type: string }) {
   return <Icon className={s.mark} size={20} role="img" aria-label={type} />;
 }
 
-export function ServiceList({
-  services,
+export function ProjectList({
+  projects,
   selected,
   busy,
   choose,
@@ -39,31 +39,31 @@ export function ServiceList({
   tools,
   copyText,
 }: {
-  services: Service[];
-  selected?: Service;
+  projects: Project[];
+  selected?: Project;
   busy: boolean;
   choose: (id: string) => void;
-  swap: (from: Service, to: Service) => void;
-  tools: (row: Service) => ReactNode;
+  swap: (from: Project, to: Project) => void;
+  tools: (row: Project) => ReactNode;
   copyText: (text: string) => Promise<void>;
 }) {
-  const drag = useRowDrag(services, busy, swap);
+  const drag = useRowDrag(projects, busy, swap);
   return (
     <JuScrollArea className={s.scroll} tabIndex={-1}>
-      <nav className={s.list} data-rows aria-label="条目列表">
-        {!services.length && <p className={s.placeholder}>暂无条目</p>}
-        {services.map((row, index) => (
+      <nav className={s.list} data-rows aria-label="项目列表">
+        {!projects.length && <p className={s.placeholder}>暂无项目</p>}
+        {projects.map((row, index) => (
           <div
             key={row.id}
-            className={s.service}
-            data-service={index}
+            className={s.project}
+            data-project={index}
             {...drag.item(index)}
             onFocus={(e) => {
               if (e.currentTarget.contains(e.target)) choose(row.id);
             }}
           >
             <div
-              className={s.serviceMain}
+              className={s.projectMain}
               {...drag.handle(index)}
               onClick={() => choose(row.id)}
             >

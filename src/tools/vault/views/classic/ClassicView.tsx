@@ -9,16 +9,16 @@ import {
   JuScrollArea,
   type JuMenuAction,
 } from "../../../../components/ju";
-import type { Service, Account, Row } from "../../domain/types";
+import type { Project, Account, Row } from "../../domain/types";
 import { FieldList } from "../../components/FieldList";
 import { rowName } from "../../model";
 import { useRowDrag } from "../../components/useRowDrag";
-import { ServiceList } from "../../components/ServiceList";
+import { ProjectList } from "../../components/ProjectList";
 import s from "../../vault.module.css";
 const goldenAngle = 180 * (3 - Math.sqrt(5));
 export function ClassicView({
-  services,
-  service,
+  projects,
+  project,
   related,
   current,
   busy,
@@ -30,15 +30,15 @@ export function ClassicView({
   bookMenu,
   fieldActions,
 }: {
-  services: Service[];
-  service?: Service;
+  projects: Project[];
+  project?: Project;
   related: Account[];
   current?: Row;
   busy: boolean;
   choose: (id: string) => void;
   swap: (a: Row, b: Row) => void;
   toolsFor: (row: Row) => ReactNode;
-  add: (parent?: Service) => void;
+  add: (parent?: Project) => void;
   close: () => void;
   bookMenu: JuMenuAction[];
   fieldActions: Omit<ComponentProps<typeof FieldList>, "row">;
@@ -64,16 +64,16 @@ export function ClassicView({
       <aside className={s.rail}>
         <div className={s.railHead}>
           <h2>
-            条目 <JuBadge>{services.length}</JuBadge>
+            项目 <JuBadge>{projects.length}</JuBadge>
           </h2>
           <JuButton size="compact" onClick={() => add()}>
             <JuActionIcon name="add" />
-            新增条目
+            新增项目
           </JuButton>
         </div>
-        <ServiceList
-          services={services}
-          selected={service}
+        <ProjectList
+          projects={projects}
+          selected={project}
           busy={busy}
           choose={choose}
           swap={swap}
@@ -97,12 +97,12 @@ export function ClassicView({
         label="账号列表"
         tabIndex={-1}
         className={s.detail}
-        key={service?.id}
+        key={project?.id}
       >
-        {!service ? (
+        {!project ? (
           <div className={s.empty}>
             <Layers size={40} />
-            <h2>添加第一个条目</h2>
+            <h2>添加第一个项目</h2>
           </div>
         ) : (
           <>
@@ -110,7 +110,7 @@ export function ClassicView({
               <h2>
                 账号 <JuBadge>{related.length}</JuBadge>
               </h2>
-              <JuButton size="compact" onClick={() => add(service)}>
+              <JuButton size="compact" onClick={() => add(project)}>
                 <JuActionIcon name="add" />
                 新增账号
               </JuButton>

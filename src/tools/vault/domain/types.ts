@@ -33,8 +33,8 @@ interface BaseRow {
   updated: string;
   fields: Field[];
 }
-export interface Service extends BaseRow {
-  kind: "service";
+export interface Project extends BaseRow {
+  kind: "project";
   parent: null;
   props: { type: string; name: string; description: string };
 }
@@ -43,7 +43,7 @@ export interface Account extends BaseRow {
   parent: string;
   props: { status: "正常" | "弃用" | "注销" };
 }
-export type Row = Service | Account;
+export type Row = Project | Account;
 export interface Content {
   created: string;
   updated: string;

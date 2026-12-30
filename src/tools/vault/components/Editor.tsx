@@ -82,7 +82,7 @@ export function Editor({
   const { data, id } = edit;
   const row = data.nodes.find((n) => n.id === id)!;
   const account = row.kind === "account";
-  const title = account ? "账号" : "条目";
+  const title = account ? "账号" : "项目";
   const update = (next: Row) => {
     const updated = { ...next, updated: new Date().toISOString() };
     const nodes = data.nodes.map((n) => (n.id === id ? updated : n));
@@ -124,7 +124,7 @@ export function Editor({
       submit={save}
       label="保存"
     >
-      {row.kind === "service" ? (
+      {row.kind === "project" ? (
         <>
           <JuSelect
             label="类型"
@@ -144,7 +144,7 @@ export function Editor({
           />
           <JuTextarea
             label="说明"
-            hint="条目名称、类型和说明以明文保存，请勿填写密码等敏感资料。"
+            hint="项目名称、类型和说明以明文保存，请勿填写密码等敏感资料。"
             value={row.props.description}
             onChange={(e) =>
               update({

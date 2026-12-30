@@ -1,5 +1,5 @@
 import rules from "./protected-document.json";
-import type { Content, Field, Row, Service, Account } from "./domain/types";
+import type { Content, Field, Row, Project, Account } from "./domain/types";
 import type { Policy } from "../../sdk/protected-documents";
 
 export type Preferences = Policy & { ttl: number };
@@ -66,21 +66,21 @@ function baseRow() {
   const now = new Date().toISOString();
   return { id: crypto.randomUUID(), created: now, updated: now };
 }
-export function newService(): Service {
+export function newProject(): Project {
   return {
     ...baseRow(),
-    kind: "service",
+    kind: "project",
     parent: null,
     props: { type: "网站", name: "", description: "" },
     fields: [],
   };
 }
-export function newAccount(service: Service): Account {
-  const type = service.props.type;
+export function newAccount(project: Project): Account {
+  const type = project.props.type;
   return {
     ...baseRow(),
     kind: "account",
-    parent: service.id,
+    parent: project.id,
     props: { status: "正常" },
     fields: (accountFields[type] ?? accountFields["自定义"]).map((label) =>
       makeField(label, type),
@@ -88,14 +88,14 @@ export function newAccount(service: Service): Account {
   };
 }
 export function rowName(row: Row) {
-  if (row.kind === "service") return row.props.name;
+  if (row.kind === "project") return row.props.name;
   const first = row.fields[0];
   return (first?.display ?? first?.value)?.trim() || "未填写首项";
 }
 export function validate(data: Content, editing?: string) {
   for (const n of data.nodes) {
-    if (n.kind === "service" && !n.props.name.trim())
-      throw Error("请填写条目名称。");
+    if (n.kind === "project" && !n.props.name.trim())
+      throw Error("请填写项目名称。");
     if (n.kind === "account" && n.id === editing) {
       let first: Field | undefined = n.fields[0];
       const seen = new Set<string>();
