@@ -1,227 +1,39 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
-import { Layers } from "lucide-react";
-import {
-  JuButton as Button,
-  JuBadge,
-  JuScrollArea,
-  JuOverflowText,
-  JuIconButton,
-  JuActionIcon,
-  JuContextMenu,
-  type JuMenuAction,
-} from "../../components/ju";
+import { JuButton, type JuMenuAction } from "../../components/ju";
+import { ClassicView } from "./views/classic/ClassicView";
+import { RowTools } from "./components/RowTools";
 import { toolCloseCoordinator } from "../../sdk/windows/tool-close";
 import { useOperation } from "../../sdk/operation";
 import { useWindowPhase } from "../../sdk/windows/lifecycle";
 import { isDesktop, onAppEvent } from "../../sdk/windows/host";
+import { documents as api, onSessionClosed } from "./session/documents";
 import {
-  documents as api,
-  onProtectedEvent,
   DocumentError,
+  sensitiveClipboard,
+} from "../../sdk/protected-documents";
+import {
   type Content,
   type Opened,
   type Entry,
   type Field,
   type Row,
   type Service,
-  type Receipt,
-  type ClipEvent,
   type Selection,
-} from "../../sdk/protected-documents";
-import {
-  BookDialog,
-  CopyDialog,
-  Modal,
-  Password,
-  type Command,
-} from "./Dialogs";
+} from "./domain/types";
+import { BookDialog, type Command } from "./library/BookDialog";
+import { UnlockDialog } from "./library/UnlockDialog";
+import { Modal, Password } from "./components/Dialogs";
 import { defaults, policyOf, message } from "./model";
 import { readPreferences } from "./preferences";
-import { Editor, type Edit } from "./Editor";
+import { Editor, type Edit } from "./components/Editor";
 import { newService, newAccount, rowName, validate } from "./model";
-import { useVaultKeyboard } from "./keyboard";
-import { Books } from "./Books";
-import { useRowDrag } from "./useRowDrag";
-import { ServiceList } from "./ServiceList";
-import { selectionClipboard } from "./selection";
+import { useVaultKeyboard } from "./session/keyboard";
+import { Books } from "./library/Books";
+import { useClipboard, cleanupWarning } from "./session/useClipboard";
 import s from "./vault.module.css";
 
-const cleanupWarning = "剪贴板可能仍含敏感内容，请手动清除";
-const windowsDefaultDoubleClickMs = 500;
-const goldenAngle = 180 * (3 - Math.sqrt(5));
-type Dialog = Command | "delete" | "deleteConfirm" | "draft" | "unsaved";
-type Clip = Receipt & { field?: string };
-
-function RowTools({
-  row,
-  edit,
-  copy,
-  remove,
-}: {
-  row: Row;
-  edit: () => void;
-  copy: () => void;
-  remove: () => void;
-}) {
-  const label = row.kind === "account" ? "账号" : "条目";
-  const actions: JuMenuAction[] = [
-    {
-      label: "编辑",
-      icon: <JuActionIcon name="edit" />,
-      onClick: edit,
-    },
-    {
-      label: "复制",
-      icon: <JuActionIcon name="copy" />,
-      onClick: copy,
-    },
-    {
-      label: "删除",
-      danger: true,
-      separator: true,
-      onClick: remove,
-    },
-  ];
-  return (
-    <div className={s.tools} data-row-tools>
-      <JuContextMenu trigger="click" actions={actions}>
-        <JuIconButton
-          size="compact"
-          label={`${label}更多操作`}
-          title="更多操作"
-        >
-          <JuActionIcon name="more" />
-        </JuIconButton>
-      </JuContextMenu>
-    </div>
-  );
-}
-function FieldValue({
-  field,
-  copied,
-  shown,
-  display,
-  copy,
-  copyFull,
-}: {
-  field: Field;
-  copied: boolean;
-  shown?: string;
-  display: () => void;
-  copy: () => Promise<void>;
-  copyFull: () => Promise<void>;
-}) {
-  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  function cancel() {
-    clearTimeout(pending.current);
-  }
-  useEffect(() => cancel, []);
-  const hint = field.hidden ? "单击显示或隐藏，双击复制明文" : "双击复制明文";
-  return (
-    <div
-      className={s.value}
-      role="button"
-      tabIndex={-1}
-      aria-label={`${field.label}，${copied ? "已复制" : hint}`}
-      title={hint}
-      onBlur={cancel}
-      onClickCapture={(e) => {
-        if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target))
-          return;
-        if (field.hidden) {
-          e.stopPropagation();
-          e.currentTarget.focus({ preventScroll: true });
-          cancel();
-          if (e.detail === 1) {
-            const target = e.currentTarget;
-            pending.current = setTimeout(() => {
-              if (document.hasFocus() && document.activeElement === target)
-                display();
-            }, windowsDefaultDoubleClickMs);
-          }
-        }
-      }}
-      onDoubleClickCapture={(e) => {
-        if (
-          e.button !== 0 ||
-          !(e.target instanceof Node) ||
-          !e.currentTarget.contains(e.target)
-        )
-          return;
-        cancel();
-        e.stopPropagation();
-        void copy();
-      }}
-    >
-      <JuOverflowText
-        key={shown === undefined ? "normal" : "revealed"}
-        tabIndex={-1}
-        text={shown ?? field.display ?? ""}
-        copyText={copyFull}
-      />
-      {copied ? (
-        <JuActionIcon name="success" color="var(--success)" />
-      ) : (
-        field.hidden && (
-          <JuActionIcon
-            name={shown === undefined ? "showPassword" : "hidePassword"}
-          />
-        )
-      )}
-    </div>
-  );
-}
-function FieldList({
-  row,
-  copiedField,
-  visible,
-  display,
-  copy,
-  copyText,
-  copyFull,
-}: {
-  row: Row;
-  copiedField?: string;
-  visible?: { id: string; value: string };
-  display: (f: Field) => void;
-  copy: (f: Field) => Promise<void>;
-  copyFull: (f: Field) => Promise<void>;
-  copyText: (text: string) => Promise<void>;
-}) {
-  const fields = row.fields.filter((f) => f.display);
-  if (!fields.length) return null;
-  return (
-    <div className={s.values}>
-      {fields.map((f) => {
-        const shown = visible?.id === f.id;
-        return (
-          <div
-            className={s.cell}
-            key={f.id}
-            data-wide={["备注", "remark"].includes(f.label)}
-          >
-            <small>
-              <JuOverflowText
-                text={f.label + (f.risk ? " · 需验证" : "")}
-                tabIndex={-1}
-                copyText={copyText}
-              />
-            </small>
-            <FieldValue
-              field={f}
-              copied={copiedField === f.id}
-              shown={shown ? visible.value : undefined}
-              display={() => display(f)}
-              copy={() => copy(f)}
-              copyFull={() => copyFull(f)}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
+type Dialog =
+  Command | "open" | "delete" | "deleteConfirm" | "draft" | "unsaved";
 export default function Vault() {
   useVaultKeyboard();
   const phase = useWindowPhase();
@@ -234,9 +46,6 @@ export default function Vault() {
   const [edit, setEdit] = useState<Edit>();
   const [selected, select] = useState("");
   const [status, notify] = useState("");
-  const [clip, setClip] = useState<Clip>();
-  const [now, tick] = useState(Date.now);
-  const [scope, setScope] = useState<Selection>();
   const [reveal, requestReveal] = useState<Field>();
   const [visible, show] = useState<{ id: string; value: string }>();
   const [pw, password] = useState("");
@@ -260,18 +69,6 @@ export default function Vault() {
         .filter((n) => n.kind === "account")
         .filter((n) => n.parent === serviceId),
     [doc, serviceId],
-  );
-  const hues = useMemo(
-    () =>
-      new Map(
-        [...related]
-          .sort(
-            (a, b) =>
-              a.created.localeCompare(b.created) || a.id.localeCompare(b.id),
-          )
-          .map((row, i) => [row.id, (218 + i * goldenAngle) % 360]),
-      ),
-    [related],
   );
   const loadingList = useRef<Promise<Entry[]> | null>(null);
   const refresh = useCallback(async () => {
@@ -303,7 +100,6 @@ export default function Vault() {
     focus.current++;
     setDoc(undefined);
     select("");
-    setScope(undefined);
     setDialog(undefined);
     setEdit(undefined);
     show(undefined);
@@ -315,14 +111,13 @@ export default function Vault() {
   function opened(value: Opened) {
     setDoc(value);
     setDialog(value.draftAvailable ? "draft" : undefined);
-    if (value.hintDamaged) notify("辅助提示损坏，未影响打开。");
   }
   async function closeBook() {
     if (doc) await api.close(doc);
     reset();
   }
   useOperation({
-    active: !!doc && !edit && !dialog && !scope && !reveal,
+    active: !!doc && !edit && !dialog && !reveal,
     cancel: () => run(closeBook),
   });
   function choose(id: string) {
@@ -330,34 +125,16 @@ export default function Vault() {
     show(undefined);
     select(id);
   }
-  const recordCopy = useCallback((receipt: Receipt, field?: string) => {
-    tick(receipt.deadline - receipt.remainingMs);
-    setClip({ ...receipt, field });
-    notify("");
-  }, []);
-  useEffect(() => {
-    if (!clip?.field) return;
-    const timer = setTimeout(() => {
-      setClip((current) =>
-        current === clip ? { ...clip, field: undefined } : current,
-      );
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, [clip]);
-  useEffect(
-    () => selectionClipboard(settings.ttl, recordCopy, refreshError),
-    [settings.ttl, recordCopy, refreshError],
+  const { clip, setClip, now, recordCopy } = useClipboard(
+    phase === "active",
+    settings.ttl,
+    notify,
+    refreshError,
   );
   async function copy(selection: Selection) {
     if (!doc) return;
     const start = generation.current;
-    const plan = await api.prepare(doc, selection);
-    if (start !== generation.current) return;
-    if (plan.summary.confirm || plan.summary.reauth) {
-      setScope(selection);
-      return;
-    }
-    const receipt = await api.publish(doc, plan.plan, false, settings.ttl);
+    const receipt = await api.copy(doc, selection, settings.ttl);
     if (start === generation.current) recordCopy(receipt, selection.field);
   }
   async function display(f: Field, verified?: string) {
@@ -396,6 +173,7 @@ export default function Vault() {
     if (seq !== sequence.current) throw Error("编辑内容已变化，请重新保存。");
     const next = await api.save(doc, seq);
     if (token !== generation.current) return;
+    setClip((old) => (old?.field ? { ...old, field: undefined } : old));
     setDoc(next);
     setEdit(undefined);
     setDialog(undefined);
@@ -499,22 +277,6 @@ export default function Vault() {
     };
   }, [doc, settings, refreshError]);
   useEffect(() => {
-    const timer =
-      phase === "active" && clip
-        ? setInterval(() => tick(Date.now()), 500)
-        : undefined;
-    return () => clearInterval(timer);
-  }, [phase, clip]);
-  useEffect(() => {
-    const stop = onProtectedEvent<ClipEvent>(
-      "sensitive-clipboard:changed",
-      (event) => {
-        if (event.state === "cleanupFailed") notify(cleanupWarning);
-        setClip((old) =>
-          old?.operation === event.operation ? undefined : old,
-        );
-      },
-    );
     function blur() {
       focus.current++;
       show(undefined);
@@ -522,7 +284,6 @@ export default function Vault() {
     }
     window.addEventListener("blur", blur);
     return () => {
-      stop();
       window.removeEventListener("blur", blur);
     };
   }, []);
@@ -532,21 +293,12 @@ export default function Vault() {
     return () => clearTimeout(timer);
   }, [visible]);
   useEffect(() => {
-    if (!doc) return;
-    const stop = onProtectedEvent<{ documentHandle: string; reason: string }>(
-      "protected:closed",
-      (event) => {
-        if (
-          event.reason !== "manual" &&
-          event.documentHandle === doc.documentHandle
-        ) {
-          reset();
-          resolveClose(true);
-        }
-      },
-    );
+    const stop = onSessionClosed(() => {
+      reset();
+      resolveClose(true);
+    });
     return stop;
-  }, [doc, reset]);
+  }, [reset]);
   useEffect(() =>
     toolCloseCoordinator.register("vault", async (reason) => {
       if (
@@ -563,11 +315,15 @@ export default function Vault() {
         });
       if (doc) await closeBook();
       else if (isDesktop()) await api.resetFailures();
-      if (clip) await api.clear(clip.operation);
+      if (clip) await sensitiveClipboard.clear(clip.operation);
       reset();
       return true;
     }),
   );
+  function cancelBookDialog() {
+    setDialog(undefined);
+    if (!doc && isDesktop()) void api.resetFailures().catch(refreshError);
+  }
   function requestOpen(item: Entry) {
     void run(async () => {
       const pending = loadingList.current;
@@ -579,7 +335,6 @@ export default function Vault() {
       setDialog("open");
     });
   }
-  const accountDrag = useRowDrag(related, busy, swap);
   function toolsFor(row: Row) {
     if (!doc) return null;
     return (
@@ -587,6 +342,23 @@ export default function Vault() {
         row={row}
         edit={() => setEdit({ data: doc.data, id: row.id })}
         copy={() => void run(() => copy({ root: row.id }))}
+        changeStatus={(status) => {
+          if (row.kind !== "account") return;
+          const updated = {
+            ...row,
+            props: { status },
+            updated: new Date().toISOString(),
+          };
+          void run(() =>
+            save(
+              {
+                ...doc.data,
+                nodes: nodes.map((n) => (n.id === row.id ? updated : n)),
+              },
+              row.id,
+            ),
+          );
+        }}
         remove={() => {
           choose(row.id);
           setDialog("delete");
@@ -595,8 +367,8 @@ export default function Vault() {
     );
   }
   async function copyText(text: string) {
-    if (!api.copyText) throw Error("剪贴板不可用");
-    recordCopy(await api.copyText(text, settings.ttl));
+    if (!sensitiveClipboard.copyText) throw Error("剪贴板不可用");
+    recordCopy(await sensitiveClipboard.copyText(text, settings.ttl));
   }
   const fieldActions = {
     copiedField: clip?.field,
@@ -610,7 +382,7 @@ export default function Vault() {
     { label: "编辑密码本", onClick: () => setDialog("update") },
     { label: "修改主密码", onClick: () => setDialog("rekey") },
     {
-      label: "复制整本明文",
+      label: "复制密码本",
       separator: true,
       onClick: () => void run(() => copy({ whole: true })),
     },
@@ -630,6 +402,7 @@ export default function Vault() {
       await api.reorder(
         previous,
         next.map((e) => e.id),
+        policyOf(settings),
       );
       notify("");
     } catch (error) {
@@ -643,7 +416,16 @@ export default function Vault() {
   return (
     <main className={s.window}>
       {!doc ? (
-        <section className={s.home}>
+        <section
+          className={s.home}
+          onMouseDown={(event) => {
+            if (
+              event.target instanceof Element &&
+              !event.target.closest("button")
+            )
+              event.preventDefault();
+          }}
+        >
           <Books
             entries={entries}
             sorting={sorting}
@@ -653,140 +435,49 @@ export default function Vault() {
           />
         </section>
       ) : (
-        <div className={s.workspace}>
-          <aside className={s.rail}>
-            <div className={s.railHead}>
-              <h2>
-                条目 <JuBadge>{services.length}</JuBadge>
-              </h2>
-              <Button size="compact" onClick={() => add()}>
-                <JuActionIcon name="add" />
-                新增条目
-              </Button>
-            </div>
-            <ServiceList
-              services={services}
-              selected={service}
-              busy={busy}
-              choose={choose}
-              swap={swap}
-              tools={toolsFor}
-              copyText={copyText}
-            />
-            <div className={s.bookBar}>
-              <JuContextMenu trigger="click" actions={bookMenu}>
-                <Button variant="ghost" size="compact">
-                  <JuActionIcon name="more" />
-                  管理密码本
-                </Button>
-              </JuContextMenu>
-              <Button
-                variant="outline"
-                size="compact"
-                onClick={() => void run(closeBook)}
-              >
-                关闭密码本
-              </Button>
-            </div>
-          </aside>
-          <JuScrollArea
-            as="section"
-            label="账号列表"
-            tabIndex={-1}
-            className={s.detail}
-            key={service?.id}
-          >
-            {!service ? (
-              <div className={s.empty}>
-                <Layers size={40} />
-                <h2>添加第一个条目</h2>
-              </div>
-            ) : (
-              <>
-                <div className={s.sectionHead}>
-                  <h2>
-                    账号 <JuBadge>{related.length}</JuBadge>
-                  </h2>
-                  <Button size="compact" onClick={() => add(service)}>
-                    <JuActionIcon name="add" />
-                    新增账号
-                  </Button>
-                </div>
-                {related.map((row, index) => (
-                  <article
-                    className={s.card}
-                    key={row.id}
-                    data-rows
-                    aria-label={rowName(row)}
-                    {...accountDrag.item(index)}
-                    onFocus={() => {
-                      if (current !== row) choose(row.id);
-                    }}
-                    onClick={() => {
-                      if (current !== row) choose(row.id);
-                    }}
-                  >
-                    <div className={s.titleRow} {...accountDrag.handle(index)}>
-                      <span
-                        className={s.avatar}
-                        aria-hidden
-                        style={{
-                          backgroundColor: `hsl(${hues.get(row.id)} 65% 54%)`,
-                        }}
-                      />
-                      <h3>
-                        <JuOverflowText
-                          text={rowName(row)}
-                          copyText={copyText}
-                          tabIndex={-1}
-                        />
-                      </h3>
-                      {row.props.status && row.props.status !== "正常" && (
-                        <JuBadge>{row.props.status}</JuBadge>
-                      )}
-                      {toolsFor(row)}
-                    </div>
-                    <FieldList
-                      key={
-                        scope?.field &&
-                        row.fields.some((f) => f.id === scope.field)
-                          ? "confirm"
-                          : "view"
-                      }
-                      row={row}
-                      {...fieldActions}
-                    />
-                  </article>
-                ))}
-              </>
-            )}
-          </JuScrollArea>
-        </div>
+        <ClassicView
+          services={services}
+          service={service}
+          related={related}
+          current={current}
+          busy={busy}
+          choose={choose}
+          swap={swap}
+          toolsFor={toolsFor}
+          add={add}
+          close={() => void run(closeBook)}
+          bookMenu={bookMenu}
+          fieldActions={fieldActions}
+        />
       )}
       <footer className={s.footer} role="status">
-        <span>
-          {status ||
-            (doc ? `修订 ${doc.revision} · 已保存` : `${entries.length} 本`)}
-        </span>
+        <span>{status || (doc ? "已保存" : `${entries.length} 本`)}</span>
         {clip && (
           <>
             <span>
               已复制明文，{Math.max(0, Math.ceil((clip.deadline - now) / 1000))}{" "}
               秒后清理
             </span>
-            <Button
+            <JuButton
               size="compact"
               variant="ghost"
               onClick={() =>
                 void run(async () => {
-                  if ((await api.clear(clip.operation)) === "cleanupFailed")
+                  if (
+                    (await sensitiveClipboard.clear(clip.operation)) ===
+                    "cleanupFailed"
+                  ) {
                     notify(cleanupWarning);
-                  setClip(undefined);
+                    return;
+                  }
+                  setClip((old) =>
+                    old?.operation === clip.operation ? undefined : old,
+                  );
                 })
               }
             >
               立即清除
-            </Button>
+            </JuButton>
           </>
         )}
       </footer>
@@ -818,12 +509,12 @@ export default function Vault() {
           label="保存并关闭"
           cancel={() => resolveClose(false)}
           extra={
-            <Button
+            <JuButton
               variant="destructive"
               onClick={() => void run(() => finishClose(false))}
             >
               放弃并关闭
-            </Button>
+            </JuButton>
           }
           submit={() => finishClose(true)}
         >
@@ -843,6 +534,15 @@ export default function Vault() {
             ? `同时删除该条目的 ${related.length} 个账号。`
             : ""}
         </Modal>
+      ) : dialog === "open" ? (
+        entry && (
+          <UnlockDialog
+            entry={entry}
+            settings={settings}
+            cancel={cancelBookDialog}
+            done={opened}
+          />
+        )
       ) : dialog &&
         dialog !== "draft" &&
         dialog !== "delete" &&
@@ -850,14 +550,9 @@ export default function Vault() {
         <BookDialog
           key={dialog}
           command={dialog}
-          entry={entry}
           doc={doc}
           settings={settings}
-          cancel={() => {
-            setDialog(undefined);
-            if (!doc && isDesktop())
-              void api.resetFailures().catch(refreshError);
-          }}
+          cancel={cancelBookDialog}
           done={(next, notice) => {
             if (next) opened(next);
             else reset();
@@ -871,21 +566,6 @@ export default function Vault() {
           change={setEdit}
           save={() => save(edit.data, edit.id)}
           cancel={() => void run(discard)}
-        />
-      )}
-      {scope && doc && (
-        <CopyDialog
-          doc={doc}
-          initial={scope}
-          ttl={settings.ttl}
-          cancel={() => {
-            setScope(undefined);
-            void api.cancel(doc).catch(refreshError);
-          }}
-          done={(receipt) => {
-            setScope(undefined);
-            recordCopy(receipt, scope.field);
-          }}
         />
       )}
       {reveal && (

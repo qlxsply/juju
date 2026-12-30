@@ -1,0 +1,10 @@
+.ju-icon-button[data-drag-handle] {
+    flex: none;
+    color: var(--muted-foreground);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+.ju-icon-button[data-drag-handle]:enabled:hover { color: var(--primary); }
+.ju-icon-button[data-drag-handle]:enabled:active { cursor: grabbing; }
+.ju-icon-button[data-drag-handle]:disabled { cursor: not-allowed; }

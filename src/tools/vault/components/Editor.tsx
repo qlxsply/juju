@@ -1,14 +1,15 @@
 import { useState } from "react";
 import {
   JuActionIcon,
-  JuButton as Button,
+  JuButton,
   JuCheckbox,
+  JuDragHandle,
   JuIconButton,
   JuInput,
   JuSelect,
   JuTextarea,
-} from "../../components/ju";
-import type { Content, Field, Row } from "../../sdk/protected-documents";
+} from "../../../components/ju";
+import type { Content, Field, Row } from "../domain/types";
 import { Modal } from "./Dialogs";
 import {
   entryTypes,
@@ -17,11 +18,9 @@ import {
   isSecret,
   makeField,
   options,
-  requiresEncryption,
-  statuses,
-} from "./model";
-import rules from "./protected-document.json";
-import s from "./vault.module.css";
+} from "../model";
+import rules from "../protected-document.json";
+import s from "../vault.module.css";
 
 export type Edit = { data: Content; id: string; fresh?: boolean };
 
@@ -145,6 +144,7 @@ export function Editor({
           />
           <JuTextarea
             label="说明"
+            hint="条目名称、类型和说明以明文保存，请勿填写密码等敏感资料。"
             value={row.props.description}
             onChange={(e) =>
               update({
@@ -156,20 +156,12 @@ export function Editor({
         </>
       ) : (
         <>
-          {!edit.fresh && (
-            <JuSelect
-              label="状态"
-              value={row.props.status}
-              options={options(statuses)}
-              onValueChange={(status) => update({ ...row, props: { status } })}
-            />
-          )}
           <div className={s.fields}>
             <div className={s.columns} aria-hidden="true">
               <span />
               <span>名称</span>
               <span>值</span>
-              <span>保存加密</span>
+              <span>加密</span>
               <span>隐藏</span>
             </div>
             {row.fields.map((f, i) => {
@@ -183,22 +175,12 @@ export function Editor({
               const source = row.fields.find(
                 (other) => other.id === f.reference,
               );
-              const forcedHidden = !!(
+              const secret =
                 f.reauth ||
                 f.risk ||
-                rules.highRisk.includes(f.label) ||
-                source?.hidden
-              );
-              const secret =
-                forcedHidden ||
                 rules.secret.includes(f.kind) ||
                 rules.secret.includes(f.role) ||
                 isSecret(f.label);
-              const mandatory =
-                f.role !== "custom" ||
-                !!source ||
-                requiresEncryption(f.label) ||
-                !!secret;
               const replace = (value: string) =>
                 modify(f, {
                   value,
@@ -229,12 +211,10 @@ export function Editor({
                   data-dragging={drag?.id === f.id}
                   data-drop={drag?.target === i && drag.id !== f.id}
                 >
-                  <JuIconButton
+                  <JuDragHandle
                     size="compact"
-                    data-drag-handle
                     label={`调整${f.label}顺序`}
                     tabIndex={-1}
-                    title="拖动排序"
                     onPointerDown={(e) => {
                       if (e.button !== 0 || !e.isPrimary) return;
                       e.currentTarget.setPointerCapture(e.pointerId);
@@ -260,9 +240,7 @@ export function Editor({
                       setDrag(undefined);
                     }}
                     onLostPointerCapture={() => setDrag(undefined)}
-                  >
-                    <JuActionIcon name="drag" />
-                  </JuIconButton>
+                  />
                   {fixed ? (
                     <span className={s.label}>{f.label}</span>
                   ) : (
@@ -278,10 +256,9 @@ export function Editor({
                         const label = e.target.value;
                         modify(f, {
                           label,
-                          hidden: f.hidden || isSecret(label),
+                          hidden:
+                            f.hidden || (!isSecret(f.label) && isSecret(label)),
                           searchable: f.searchable && !isSecret(label),
-                          plaintext:
-                            !!f.plaintext && !requiresEncryption(label),
                         });
                       }}
                     />
@@ -319,7 +296,7 @@ export function Editor({
                   </div>
                   <JuCheckbox
                     ariaLabel={`加密${f.label}`}
-                    disabled={mandatory}
+                    disabled={!!source}
                     checked={!f.plaintext}
                     onCheckedChange={(encrypted) =>
                       modify(f, { plaintext: !encrypted })
@@ -327,36 +304,36 @@ export function Editor({
                   />
                   <JuCheckbox
                     ariaLabel={`隐藏${f.label}`}
-                    checked={forcedHidden || f.hidden}
-                    disabled={forcedHidden}
+                    checked={f.hidden}
+                    disabled={!!source?.hidden}
                     onCheckedChange={(hidden) => modify(f, { hidden })}
                   />
-                  {!fixed && (
-                    <JuIconButton
-                      size="compact"
-                      label={`删除${f.label || "属性"}`}
-                      disabled={row.fields.some(
-                        (other) => other.reference === f.id,
-                      )}
-                      onClick={() =>
-                        update({
-                          ...row,
-                          fields: row.fields.filter((other) => other !== f),
-                        })
-                      }
-                    >
-                      <JuActionIcon name="delete" />
-                    </JuIconButton>
-                  )}
+                  <JuIconButton
+                    size="compact"
+                    data-remove-field
+                    tabIndex={-1}
+                    label={`删除${f.label || "属性"}`}
+                    disabled={row.fields.some(
+                      (other) => other.reference === f.id,
+                    )}
+                    onClick={() =>
+                      update({
+                        ...row,
+                        fields: row.fields.filter((other) => other !== f),
+                      })
+                    }
+                  >
+                    <JuActionIcon name="delete" />
+                  </JuIconButton>
                 </div>
               );
             })}
           </div>
           <div className={s.actions}>
-            <Button variant="ghost" size="compact" onClick={append}>
+            <JuButton variant="ghost" size="compact" onClick={append}>
               <JuActionIcon name="add" />
               添加属性
-            </Button>
+            </JuButton>
           </div>
         </>
       )}

@@ -1,89 +1,11 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isDesktop } from "../services/tauri/environment";
 import { invoke } from "../services/tauri/invoke";
+import { cryptoClient, type Source } from "./crypto";
 
-export interface Header {
-  name: string;
-  icon: string;
-  color: string;
-}
-export interface Entry {
-  id: string;
-  description: string | null;
-  header: Header | null;
-  revision: number | null;
-  diskRevision: string | null;
-}
 export interface Policy {
   lockOnBlur: boolean;
   lockOnMinimize: boolean;
-}
-export interface Field {
-  id: string;
-  label: string;
-  role: string;
-  kind: string;
-  value: string | null;
-  plaintext?: boolean;
-  reference: string | null;
-  hidden: boolean;
-  reauth: boolean;
-  searchable: boolean;
-  defaultLogin: boolean;
-  defaultPassword: boolean;
-  retain?: string;
-  display?: string;
-  risk?: boolean;
-  choices?: string[];
-}
-interface BaseRow {
-  id: string;
-  created: string;
-  updated: string;
-  fields: Field[];
-}
-export interface Service extends BaseRow {
-  kind: "service";
-  parent: null;
-  props: { type: string; name: string; description: string };
-}
-export interface Account extends BaseRow {
-  kind: "account";
-  parent: string;
-  props: { status: string };
-}
-export type Row = Service | Account;
-export interface Content {
-  created: string;
-  updated: string;
-  description: string;
-  nodes: Row[];
-}
-export interface Opened {
-  documentHandle: string;
-  id: string;
-  header: Header;
-  revision: number;
-  diskRevision: string;
-  draftAvailable: boolean;
-  hintDamaged: boolean;
-  data: Content;
-}
-export type Selection =
-  | { root: string; field?: never; whole?: never }
-  | { field: string; root?: never; whole?: never }
-  | { whole: true; field?: never; root?: never };
-export interface Plan {
-  plan: string;
-  summary: {
-    services: number;
-    accounts: number;
-    fields: number;
-    highRisk: number;
-    warnings: Record<string, number>;
-    confirm: boolean;
-    reauth: boolean;
-  };
 }
 export interface Receipt {
   operation: string;
@@ -94,15 +16,19 @@ export interface Receipt {
 function timestamp(receipt: Omit<Receipt, "deadline">): Receipt {
   return { ...receipt, deadline: Date.now() + receipt.remainingMs };
 }
-export type ClipEvent = { operation: string; state: string };
+export type ClipEvent = {
+  operation: string;
+  state: "cleared" | "replaced" | "cleanupFailed";
+};
 const messages: Record<string, string> = {
-  input: "请检查条目和账号属性。",
-  denied: "此操作需要重新验证，或会降低字段保护。",
   password: "主密码错误或验证信息已损坏。",
+  input: "输入内容无效。",
+  denied: "操作未获授权。",
   invalid: "文件格式不支持或内容已损坏，已停止操作。",
   conflict: "文件或草稿版本已变化，请重新打开核对。",
   stopped: "文档已关闭，请重新打开。",
-  busy: "操作正在进行或剪贴板被占用，请稍后重试。",
+  busy: "正在处理其他操作，请稍后重试。",
+  clipboardUnavailable: "未能写入剪贴板，请重试。",
   random: "安全随机源不可用。",
   protection: "剪贴板保护不可用，未发布明文。",
   io: "文件操作失败，请检查空间和目录权限。",
@@ -113,24 +39,6 @@ export class DocumentError extends Error {
     super(messages[code] ?? "操作失败，请检查文档状态。");
   }
 }
-const instance = new URLSearchParams(location.search).get("instance");
-const call = async <T>(
-  op: string,
-  params: object = {},
-  doc?: Opened,
-): Promise<T> => {
-  if (!isDesktop()) throw new Error("请在 JuJu 桌面端操作加密文件。");
-  try {
-    return await invoke<T>("protected_document", {
-      instance,
-      documentHandle: doc?.documentHandle,
-      diskRevision: doc?.diskRevision,
-      request: { op, ...params },
-    });
-  } catch (error) {
-    throw new DocumentError(typeof error === "string" ? error : "unknown");
-  }
-};
 export function onProtectedEvent<T>(
   event: "protected:closed" | "sensitive-clipboard:changed",
   handler: (value: T) => void,
@@ -144,99 +52,68 @@ export function onProtectedEvent<T>(
     void subscription.then((stop) => stop());
   };
 }
-function changes(data: Content) {
+async function call<T>(
+  op: string,
+  params: object = {},
+  documentHandle?: string,
+  diskRevision?: string | null,
+): Promise<T> {
+  if (!isDesktop()) throw new Error("请在 JuJu 桌面端操作加密文件。");
+  try {
+    return await invoke<T>("protected_document", {
+      instance: new URLSearchParams(location.search).get("instance"),
+      documentHandle,
+      diskRevision,
+      request: { op, ...params },
+    });
+  } catch (error) {
+    throw new DocumentError(typeof error === "string" ? error : "unknown");
+  }
+}
+async function begin(name: string, expected: string | null, policy: Policy) {
+  const handle = await call<string>(
+    "begin",
+    { name, policy },
+    undefined,
+    expected,
+  );
+  let revision = expected;
+  const run = <T>(op: string, params: object = {}) =>
+    call<T>(op, params, handle, revision);
   return {
-    ...data,
-    nodes: data.nodes.map((row) => ({
-      ...row,
-      fields: row.fields.map((field) => {
-        const input = { ...field };
-        delete input.display;
-        delete input.risk;
-        if (input.value === null && !input.reference) input.retain ??= field.id;
-        else delete input.retain;
-        return input;
-      }),
-    })),
+    handle,
+    get revision() {
+      return revision;
+    },
+    crypto: cryptoClient((operation) => run("crypto", { operation })),
+    check: () => run<void>("check"),
+    policy: (policy: Policy) => run<void>("policy", { policy }),
+    cache: (sealed: string | null) => run<void>("cache", { sealed }),
+    loadCache: () => run<string | null>("loadCache"),
+    async write(text: string) {
+      revision = await run<string>("write", { text });
+      return revision;
+    },
+    remove: () => run<void>("remove"),
+    close: () => run<void>("close"),
+    copy: (parts: Source[], ttl: number) =>
+      run<Omit<Receipt, "deadline">>("copy", { parts, ttl }).then(timestamp),
   };
 }
-export const documents = {
-  list: () => (isDesktop() ? call<Entry[]>("list") : Promise.resolve([])),
-  reorder: (previous: string[], order: string[]) =>
-    call<void>("reorder", { previous, order }),
-  open: (entry: Entry, password: string, policy: Policy) =>
-    call<Opened | { failed: true; hint: string | null }>("open", {
-      id: entry.id,
-      diskRevision: entry.diskRevision,
-      password,
-      policy,
-    }),
-  create: (
-    header: Header,
-    password: string,
-    repeat: string,
-    hint: string,
-    description: string,
-    policy: Policy,
-  ) =>
-    call<Opened>("create", {
-      header,
-      password,
-      repeat,
-      hint,
-      description,
-      policy,
-    }),
-  resetFailures: () => call<void>("resetFailures"),
-  close: (doc: Opened) => call<void>("close", {}, doc),
-  policy: (doc: Opened, policy: Policy) =>
-    call<void>("policy", { policy }, doc),
-  search: (doc: Opened, text: string) =>
-    call<string[]>("search", { text }, doc),
-  reveal: (doc: Opened, field: string, password?: string) =>
-    call<string>("reveal", { field, password }, doc),
-  stage: (doc: Opened, data: Content, sequence: number, editing?: string) =>
-    call<void>("stage", { data: changes(data), sequence, editing }, doc),
-  save: (doc: Opened, sequence: number) =>
-    call<Opened>("save", { sequence }, doc),
-  resume: (doc: Opened) =>
-    call<{ data: Content; sequence: number; editing: string | null }>(
-      "resumeDraft",
-      {},
-      doc,
-    ),
-  discard: (doc: Opened) => call<void>("discardDraft", {}, doc),
-  update: (doc: Opened, header: Header, description: string) =>
-    call<Opened>("updateHeader", { header, description }, doc),
-  rekey: (
-    doc: Opened,
-    current: string,
-    password: string,
-    repeat: string,
-    hint: string,
-  ) => call<void>("rekey", { current, password, repeat, hint }, doc),
-  remove: (doc: Opened, password: string) =>
-    call<void>("remove", { password, confirmed: true }, doc),
-  prepare: (doc: Opened, selection: Selection) =>
-    call<Plan>("prepare", { selection }, doc),
-  cancel: (doc: Opened) => call<void>("cancel", {}, doc),
+export type ProtectedFile = Awaited<ReturnType<typeof begin>>;
+export const protectedFiles = {
+  begin,
+  list: () => call<string[]>("list"),
+  read: (name: string) =>
+    call<{ text: string | null; revision: string | null }>("read", { name }),
+};
+export const sensitiveClipboard = {
   copyText: isDesktop()
     ? (text: string, ttl: number) =>
         call<Omit<Receipt, "deadline">>("copyText", { text, ttl }).then(
           timestamp,
         )
     : undefined,
-  publish: (
-    doc: Opened,
-    plan: string,
-    confirmed: boolean,
-    ttl: number,
-    password?: string,
-  ) =>
-    call<Omit<Receipt, "deadline">>(
-      "publish",
-      { plan, confirmed, password, ttl },
-      doc,
-    ).then(timestamp),
-  clear: (operation: string) => call<string>("clear", { operation }),
+  clear: (operation?: string) =>
+    call<ClipEvent["state"]>("clear", { operation }),
 };

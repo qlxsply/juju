@@ -9,11 +9,11 @@ import {
   Shapes,
   type LucideIcon,
 } from "lucide-react";
-import type rules from "./protected-document.json";
+import type rules from "../protected-document.json";
 import { useRowDrag } from "./useRowDrag";
-import { JuScrollArea, JuOverflowText } from "../../components/ju";
-import type { Service } from "../../sdk/protected-documents";
-import s from "./vault.module.css";
+import { JuScrollArea, JuOverflowText } from "../../../components/ju";
+import type { Service } from "../domain/types";
+import s from "../vault.module.css";
 
 const entryIcons: Record<string, LucideIcon> = {
   网站: Globe,

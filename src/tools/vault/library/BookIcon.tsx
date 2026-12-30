@@ -7,7 +7,7 @@ import {
   Cloud,
   KeyRound,
 } from "lucide-react";
-import s from "./vault.module.css";
+import s from "../vault.module.css";
 
 const icons = [
   { id: "书", label: "书本", Icon: BookOpen },

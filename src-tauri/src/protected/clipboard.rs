@@ -49,7 +49,8 @@ impl Drop for Buffer {
 struct Access;
 impl Access {
     fn open(hwnd: HWND) -> Result<Self> {
-        for delay in [0, 10, 20, 40, 80] {
+        // 剪贴板监听程序可能在收到变更通知后短暂持有剪贴板。
+        for delay in [0, 10, 20, 40, 80, 160, 320] {
             if delay > 0 {
                 std::thread::sleep(Duration::from_millis(delay))
             }
@@ -57,7 +58,7 @@ impl Access {
                 return Ok(Self);
             }
         }
-        Err(Error::Busy)
+        Err(Error::ClipboardUnavailable)
     }
 }
 impl Drop for Access {
@@ -153,7 +154,7 @@ impl Clipboard {
             (tag, Buffer::new(&marker)?),
             (13, Buffer::new(&buf)?),
         ];
-        let _access = Access::open(hwnd)?;
+        let access = Access::open(hwnd)?;
         if !valid() {
             return Err(Error::Stopped);
         }
@@ -163,6 +164,8 @@ impl Clipboard {
         for (format, entry) in entries {
             entry.put(format)?
         }
+        // Windows 在 CloseClipboard 时补充文本格式，序列号此时才稳定。
+        drop(access);
         let sequence = unsafe { GetClipboardSequenceNumber() };
         self.0 = Some(Lease {
             operation,
@@ -176,6 +179,30 @@ impl Clipboard {
         Ok(serde_json::json!({"operation":operation,"ttlSeconds":ttl,"remainingMs":ttl*1000}))
     }
     pub fn tick(&mut self, app: &AppHandle, force: bool, id: Option<Uuid>) -> &'static str {
+        self.update(force, id, |lease, status| {
+            let _ = app.emit_to(
+                lease.owner.as_str(),
+                "sensitive-clipboard:changed",
+                serde_json::json!({"operation":lease.operation,"state":status}),
+            );
+            if status == "cleanupFailed" {
+                use tauri_plugin_notification::NotificationExt;
+                log::warn!("protected clipboard cleanup failed");
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title("JuJu")
+                    .body("剪贴板可能仍含敏感内容，请手动清除")
+                    .show();
+            }
+        })
+    }
+    fn update(
+        &mut self,
+        force: bool,
+        id: Option<Uuid>,
+        notify: impl FnOnce(&Lease, &str),
+    ) -> &'static str {
         let Some(lease) = self.0.as_mut() else {
             return "replaced";
         };
@@ -190,28 +217,73 @@ impl Clipboard {
             lease.clear().unwrap_or("cleanupFailed")
         };
         if !lease.warned || status != "cleanupFailed" {
-            let _ = app.emit_to(
-                lease.owner.as_str(),
-                "sensitive-clipboard:changed",
-                serde_json::json!({"operation":lease.operation,"state":status}),
-            );
+            notify(lease, status);
         }
         if status == "cleanupFailed" {
-            if !lease.warned {
-                use tauri_plugin_notification::NotificationExt;
-                log::warn!("protected clipboard cleanup failed");
-                let _ = app
-                    .notification()
-                    .builder()
-                    .title("JuJu")
-                    .body("剪贴板可能仍含敏感内容，请手动清除")
-                    .show();
-            }
             lease.warned = true;
             lease.deadline = Instant::now() + Duration::from_secs(1);
         } else {
             self.0 = None
         }
         status
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "会覆盖并清空 Windows 系统剪贴板，须明确授权后单独运行"]
+fn windows_clipboard_clear_and_expiry() {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow};
+
+    let hwnd = unsafe {
+        CreateWindowExW(
+            0,
+            windows_sys::w!("STATIC"),
+            std::ptr::null(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            null_mut(),
+        )
+    };
+    assert!(!hwnd.is_null());
+    let write = |clip: &mut Clipboard| {
+        clip.write(hwnd, "test", "JuJu clipboard fixture", 5, || true)
+            .unwrap();
+        assert_ne!(unsafe { IsClipboardFormatAvailable(13) }, 0);
+        clip.0.as_ref().unwrap().operation
+    };
+    let mut clip = Clipboard::default();
+    let first = write(&mut clip);
+    assert_eq!(clip.update(false, None, |_, _| unreachable!()), "active");
+    assert_eq!(clip.update(true, Some(first), |_, _| {}), "cleared");
+    assert_eq!(unsafe { IsClipboardFormatAvailable(13) }, 0);
+
+    let old = write(&mut clip);
+    let mut newer = Clipboard::default();
+    let current = write(&mut newer);
+    assert_eq!(clip.update(true, Some(old), |_, _| {}), "replaced");
+    assert_eq!(
+        newer.update(true, Some(old), |_, _| unreachable!()),
+        "replaced"
+    );
+    assert_ne!(unsafe { IsClipboardFormatAvailable(13) }, 0);
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(
+        newer.update(false, None, |lease, status| {
+            assert_eq!(lease.operation, current);
+            assert_eq!(status, "cleared");
+        }),
+        "cleared"
+    );
+    assert_eq!(unsafe { IsClipboardFormatAvailable(13) }, 0);
+    unsafe {
+        DestroyWindow(hwnd);
     }
 }

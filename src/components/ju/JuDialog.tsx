@@ -25,7 +25,7 @@ interface JuDialogProps {
     className?: string;
 }
 
-function DialogLayer({ children, trigger, className, description }: Pick<JuDialogProps, "children" | "trigger" | "className" | "description">) {
+function JuDialogLayer({ children, trigger, className, description }: Pick<JuDialogProps, "children" | "trigger" | "className" | "description">) {
     const opener = useRef<HTMLElement | null>(null);
     const [container, setContainer] = useState<HTMLDivElement | null>(null);
     return (
@@ -61,7 +61,7 @@ export function JuDialog({
         <DialogRoot open={open} onOpenChange={onOpenChange}>
             {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
             <DialogPortal>
-                <DialogLayer trigger={trigger} description={description} className={className}>
+                <JuDialogLayer trigger={trigger} description={description} className={className}>
                     <div className="ju-dialog-heading">
                         <div className="ju-dialog-title-row">
                             <DialogTitle className="ju-dialog-title">
@@ -77,7 +77,7 @@ export function JuDialog({
                         </JuScrollArea>
                     )}
                     {footer && <div className="ju-dialog-footer">{footer}</div>}
-                </DialogLayer>
+                </JuDialogLayer>
             </DialogPortal>
         </DialogRoot>
     );

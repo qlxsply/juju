@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { registerPicker, showPicker } from "./picker-dismissal";
 import AirDatepicker from "air-datepicker";
 import { CalendarDays } from "lucide-react";
-import { FieldClearButton } from "../ju/FieldClearButton";
+import { JuFieldClearButton } from "../ju/JuFieldClearButton";
 import { Temporal } from "@js-temporal/polyfill";
 import { dateToCarrier, carrierToWallFields, fieldsToValue, normalizeValue, validateTimeContext } from "./temporal-adapter";
 import { resolvePickerFormat } from "./picker-format";
@@ -250,7 +250,7 @@ export function DateRangePicker(props: DateRangePickerProps) {
                 <span>{displayDates[1]}</span>
             </span>}
             <span aria-hidden="true" className="ju-air-picker-icon"><CalendarDays className="ju-icon" /></span>
-            {value.start && value.endExclusive && !props.disabled && !props.readOnly && !props.required && props.clearable !== false && <FieldClearButton label={props.locale.toLowerCase().startsWith("zh") ? `清空${props.label ?? "日期范围"}` : `Clear ${props.label ?? "date range"}`}
+            {value.start && value.endExclusive && !props.disabled && !props.readOnly && !props.required && props.clearable !== false && <JuFieldClearButton label={props.locale.toLowerCase().startsWith("zh") ? `清空${props.label ?? "日期范围"}` : `Clear ${props.label ?? "date range"}`}
                 onClick={() => { pending.current = null; setDraftDate(null); pickerRef.current?.clear({ silent: true }); if (inputRef.current) inputRef.current.value = ""; setDisplayDates([]); commit({ start: null, endExclusive: null }); }} />}
         </span>
         <span className="sr-only" aria-live="polite">{draftDate ? (props.locale.toLowerCase().startsWith("zh") ? "已选择开始日期，请选择结束日期。" : "Start date selected. Choose an end date.") : ""}</span>

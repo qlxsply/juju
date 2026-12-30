@@ -14,20 +14,6 @@
 .row + .row { border-top: var(--border-thin); }
 .icon { display: flex; flex: none; align-items: center; }
 .name { flex: 1; }
-.handle {
-    display: grid;
-    width: 32px;
-    height: 32px;
-    place-items: center;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--muted-foreground);
-    cursor: grab;
-    touch-action: none;
-}
-.handle:active { cursor: grabbing; }
-.handle:disabled { cursor: wait; }
 .row.dropBefore::before,
 .row.dropAfter::after {
     position: absolute;

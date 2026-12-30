@@ -1,75 +1,47 @@
 mod clipboard;
 mod crypto;
+mod files;
 mod lifecycle;
-mod model;
 #[cfg(test)]
 mod tests;
 
-use crate::{
-    filesystem::{file_io, tool_documents},
-    window_operations::WindowOperations,
-};
-use crypto::{File, Header, Hint, Keys};
-use model::{Content, Selection};
+use crate::{filesystem::tool_documents, window_operations::WindowOperations};
+pub use lifecycle::{install, invalidate, start};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
-        LazyLock, Mutex, OnceLock,
+        Mutex, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-pub use lifecycle::{install, invalidate, start};
 const LIMIT: u64 = 16 * 1024 * 1024;
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Profile {
-    tool: String,
-    view: String,
-    format: String,
-    suffix: String,
-    verification: String,
-    account_fields: std::collections::HashMap<String, Vec<String>>,
-    statuses: Vec<String>,
-    high_risk: Vec<String>,
-    secret: Vec<String>,
-    partial: Vec<String>,
-    warnings: Vec<String>,
-}
-fn profile() -> &'static Profile {
-    static PROFILE: LazyLock<Profile> = LazyLock::new(|| {
-        serde_json::from_str(include_str!(
-            "../../../src/tools/vault/protected-document.json"
-        ))
-        .expect("validated document profile")
-    });
-    &PROFILE
-}
+// 授权名单仅限定调用窗口和工具目录。文件格式由调用方管理。
+const TOOL: &str = "vault";
+const OWNER: &str = "builtin:vault:main";
 pub fn reserved(tool: &str) -> bool {
-    tool == profile().tool
+    tool == TOOL
 }
 pub fn owner(label: &str) -> bool {
-    label == format!("builtin:{}:{}", profile().tool, profile().view)
+    label == OWNER
 }
 type Result<T> = std::result::Result<T, Error>;
-
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum Error {
     Input,
     Denied,
-    Password,
     Invalid,
     Conflict,
     Stopped,
     Busy,
+    ClipboardUnavailable,
     Random,
     Protection,
     Io,
@@ -84,19 +56,9 @@ impl From<std::io::Error> for Error {
         }
     }
 }
-struct Open {
-    epoch: u64,
-    instance: String,
-    handle: Uuid,
-    path: PathBuf,
-    raw: Vec<u8>,
-    file: File,
-    keys: Keys,
-    plan: Option<(Uuid, Selection)>,
-    policy: Policy,
-}
-#[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Policy {
     lock_on_blur: bool,
     lock_on_minimize: bool,
@@ -106,42 +68,38 @@ impl Policy {
         use crate::config::{config_store::ConfigFile, unified_config::UnifiedConfig};
         let (values, _) = app
             .state::<UnifiedConfig>()
-            .read_tool(ConfigFile::Settings, &profile().tool)
+            .read_tool(ConfigFile::Settings, TOOL)
             .map_err(|_| Error::Io)?;
         Self::parse_settings(values)
     }
-    fn parse_settings(mut values: Value) -> Result<(Self, u64)> {
-        if values
-            .as_object_mut()
-            .and_then(|map| map.remove("toolEnabled"))
-            != Some(Value::Bool(true))
-        {
+    fn parse_settings(values: Value) -> Result<(Self, u64)> {
+        if values["toolEnabled"] != true {
             return Err(Error::Denied);
         }
-        let ttl = values
-            .as_object_mut()
-            .and_then(|map| map.remove("ttl"))
-            .and_then(|v| v.as_u64())
+        let ttl = values["ttl"]
+            .as_u64()
+            .filter(|n| matches!(n, 5 | 10 | 15 | 20))
             .ok_or(Error::Input)?;
-        let policy: Self = serde_json::from_value(values).map_err(|_| Error::Input)?;
-        if !matches!(ttl, 5 | 10 | 15 | 20) {
-            return Err(Error::Input);
-        }
-        Ok((policy, ttl))
+        Ok((
+            serde_json::from_value(values).map_err(|_| Error::Input)?,
+            ttl,
+        ))
     }
 }
-struct Draft {
-    editing: Option<Uuid>,
-    version: String,
-    sequence: u64,
-    key: Zeroizing<[u8; 32]>,
-    sealed: String,
+struct Open {
+    epoch: u64,
+    instance: String,
+    handle: Uuid,
+    path: PathBuf,
+    revision: Option<String>,
+    keys: crypto::Keyring,
+    policy: Policy,
 }
 #[derive(Default)]
 struct Library {
     document: Option<Open>,
-    drafts: std::collections::HashMap<Uuid, Draft>,
-    failures: Option<(Uuid, String, u32)>,
+    // 只缓存调用方已加密的临时数据，按完整路径和文件摘要隔离。
+    pending: std::collections::HashMap<PathBuf, (String, String)>,
 }
 #[derive(Default)]
 pub struct Documents {
@@ -149,176 +107,7 @@ pub struct Documents {
     epoch: AtomicU64,
     clip: Mutex<clipboard::Clipboard>,
     watcher: OnceLock<std::thread::Thread>,
-    current: Mutex<Option<Uuid>>,
 }
-fn revision(raw: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(raw))
-}
-fn read(path: &Path) -> Result<Vec<u8>> {
-    file_io::read_regular_limited(path, LIMIT)?.ok_or(Error::Conflict)
-}
-fn path(dir: &Path, id: Uuid) -> PathBuf {
-    dir.join(format!("{id}{}", profile().suffix))
-}
-fn load(dir: &Path, id: Uuid, expected: &str) -> Result<(File, Vec<u8>)> {
-    let raw = read(&path(dir, id))?;
-    if revision(&raw) != expected {
-        return Err(Error::Conflict);
-    }
-    let file = File::parse(&raw)?;
-    if file.id != id {
-        return Err(Error::Invalid);
-    }
-    Ok((file, raw))
-}
-const ORDER_FILE: &str = "order.json";
-fn book_order(dir: &Path) -> Result<(Vec<Uuid>, Option<String>)> {
-    let saved = tool_documents::read(dir, ORDER_FILE).map_err(|_| Error::Io)?;
-    let ids = saved
-        .text
-        .as_deref()
-        .and_then(|text| serde_json::from_str(text).ok())
-        .unwrap_or_default();
-    Ok((ids, saved.revision))
-}
-fn book_ids(dir: &Path, order: &[Uuid]) -> Result<Vec<Uuid>> {
-    let mut ids = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(id) = name
-            .to_str()
-            .and_then(|n| n.strip_suffix(&profile().suffix))
-            .and_then(|n| n.parse::<Uuid>().ok())
-        else {
-            continue;
-        };
-        ids.push(id);
-    }
-    ids.sort_by_key(|id| {
-        (
-            order.iter().position(|v| v == id).unwrap_or(usize::MAX),
-            *id,
-        )
-    });
-    ids.dedup();
-    Ok(ids)
-}
-fn reorder(dir: &Path, previous: &[Uuid], order: &[Uuid]) -> Result<()> {
-    let (saved, revision) = book_order(dir)?;
-    let mut current = book_ids(dir, &saved)?;
-    if current != previous {
-        return Err(Error::Conflict);
-    }
-    current.sort_unstable();
-    let mut requested = order.to_vec();
-    requested.sort_unstable();
-    if current != requested {
-        return Err(Error::Input);
-    }
-    let text = serde_json::to_string(order).map_err(|_| Error::Input)?;
-    tool_documents::write(dir, ORDER_FILE, &text, revision.as_deref()).map_err(|_| Error::Io)?;
-    Ok(())
-}
-fn list(dir: &Path) -> Result<Value> {
-    let mut entries = Vec::new();
-    let (order, _) = book_order(dir)?;
-    for id in book_ids(dir, &order)? {
-        let raw = read(&path(dir, id)).ok();
-        let file = raw
-            .as_deref()
-            .and_then(|v| File::parse(v).ok())
-            .filter(|f| f.id == id);
-        entries.push(json!({
-            "id": id,
-            "diskRevision": raw.as_deref().map(revision),
-            "header": file.as_ref().map(File::header),
-            "description": file.as_ref().and_then(|f| f.public_description.as_deref()),
-            "revision": file.map(|f| f.revision)
-        }))
-    }
-    Ok(entries.into())
-}
-fn commit(
-    target: &Path,
-    expected: Option<&[u8]>,
-    candidate: &[u8],
-    verify: impl FnOnce(&File) -> Result<()>,
-    valid: impl Fn() -> bool,
-) -> Result<()> {
-    if candidate.len() > LIMIT as usize {
-        return Err(Error::Input);
-    }
-    let result = file_io::verified_replace(target, expected, candidate, LIMIT, |temp| {
-        let raw = file_io::read_regular_limited(temp, LIMIT)?
-            .ok_or_else(|| std::io::Error::other("readback"))?;
-        if raw != candidate || File::parse(&raw).and_then(|file| verify(&file)).is_err() || !valid()
-        {
-            return Err(std::io::Error::other("verification"));
-        }
-        Ok(())
-    });
-    if let Err(e) = result {
-        if e.kind() == std::io::ErrorKind::AlreadyExists {
-            return Err(Error::Conflict);
-        }
-        match file_io::read_regular_limited(target, LIMIT) {
-            Ok(raw) if raw.as_deref() == Some(candidate) => {}
-            Ok(raw) if raw.as_deref() == expected => return Err(Error::Io),
-            _ => return Err(Error::Unknown),
-        }
-    }
-    Ok(())
-}
-impl Open {
-    fn check(&self) -> Result<()> {
-        if read(&self.path)? != self.raw {
-            return Err(Error::Conflict);
-        }
-        Ok(())
-    }
-    fn snapshot(&self, draft: Option<&Draft>) -> Result<Value> {
-        let version = revision(&self.raw);
-        Ok(
-            json!({"documentHandle":self.handle,"diskRevision":version,"revision":self.file.revision,"id":self.file.id,
-            "header":self.file.header(),"data":self.file.read(&self.keys)?.projection()?,
-            "hintDamaged":self.file.hint.as_ref().is_some_and(|h|h.read(self.file.id).is_err()),
-            "draftAvailable":draft.is_some_and(|d|d.version==version)}),
-        )
-    }
-    fn persist(
-        &mut self,
-        mut file: File,
-        content: &Content,
-        new_password: Option<&str>,
-        valid: impl Fn() -> bool,
-    ) -> Result<()> {
-        let next = new_password.map(|pw| file.reset(pw)).transpose()?;
-        let raw = file.write(next.as_ref().unwrap_or(&self.keys), content)?;
-        let expected = (!self.raw.is_empty()).then_some(self.raw.as_slice());
-        commit(
-            &self.path,
-            expected,
-            &raw,
-            |saved| {
-                let reopened = new_password.map(|pw| saved.unlock(pw)).transpose()?;
-                if saved.read(reopened.as_ref().unwrap_or(&self.keys))? != *content {
-                    return Err(Error::Invalid);
-                }
-                Ok(())
-            },
-            valid,
-        )?;
-        if let Some(keys) = next {
-            self.keys = keys
-        }
-        self.file = file;
-        self.raw = raw;
-        self.plan = None;
-        Ok(())
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(
     tag = "op",
@@ -326,86 +115,42 @@ impl Open {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-pub enum Request {
+enum Request {
     List,
+    Read {
+        name: String,
+    },
+    Begin {
+        name: String,
+        policy: Policy,
+    },
+    Policy {
+        policy: Policy,
+    },
+    Check,
+    Crypto {
+        operation: crypto::Operation,
+    },
+    Cache {
+        sealed: Option<String>,
+    },
+    LoadCache,
+    Write {
+        text: Zeroizing<String>,
+    },
+    Remove,
+    Close,
+    Copy {
+        parts: Vec<crypto::Source>,
+        ttl: u64,
+    },
     CopyText {
         text: Zeroizing<String>,
         ttl: u64,
     },
-    Reorder {
-        previous: Vec<Uuid>,
-        order: Vec<Uuid>,
-    },
-    Create {
-        header: Header,
-        password: Zeroizing<String>,
-        repeat: Zeroizing<String>,
-        hint: String,
-        description: String,
-        policy: Policy,
-    },
-    Open {
-        id: Uuid,
-        disk_revision: String,
-        password: Zeroizing<String>,
-        policy: Policy,
-    },
-    ResetFailures,
     Clear {
-        operation: Uuid,
+        operation: Option<Uuid>,
     },
-    Close,
-    Policy {
-        policy: Policy,
-    },
-    Search {
-        text: Zeroizing<String>,
-    },
-    Reveal {
-        field: Uuid,
-        password: Option<Zeroizing<String>>,
-    },
-    Prepare {
-        selection: Selection,
-    },
-    Cancel,
-    Publish {
-        plan: Uuid,
-        confirmed: bool,
-        password: Option<Zeroizing<String>>,
-        ttl: u64,
-    },
-    Stage {
-        data: Content,
-        sequence: u64,
-        editing: Option<Uuid>,
-    },
-    ResumeDraft,
-    DiscardDraft,
-    Save {
-        sequence: u64,
-    },
-    UpdateHeader {
-        header: Header,
-        description: String,
-    },
-    Rekey {
-        hint: String,
-        current: Zeroizing<String>,
-        password: Zeroizing<String>,
-        repeat: Zeroizing<String>,
-    },
-    Remove {
-        password: Zeroizing<String>,
-        confirmed: bool,
-    },
-}
-
-fn password_pair(first: &str, second: &str) -> Result<()> {
-    if first != second || first.is_empty() || first.len() > 4096 {
-        return Err(Error::Input);
-    }
-    Ok(())
 }
 impl Documents {
     fn clear(&self, app: &AppHandle, operation: Option<Uuid>) -> Result<Value> {
@@ -417,13 +162,9 @@ impl Documents {
             .into())
     }
     fn close_inner(&self, app: &AppHandle, lib: &mut Library, reason: &str) {
-        lib.failures = None;
         if let Some(open) = lib.document.take() {
-            if let Ok(mut current) = self.current.lock() {
-                *current = None
-            }
             let _ = app.emit_to(
-                format!("builtin:{}:{}", profile().tool, profile().view),
+                OWNER,
                 "protected:closed",
                 json!({"documentHandle":open.handle,"reason":reason}),
             );
@@ -442,8 +183,7 @@ impl Documents {
         let app = window.app_handle();
         let valid = || self.epoch.load(Ordering::Acquire) == epoch;
         let publish = |text: &str, ttl: u64| {
-            let (_, configured) = Policy::stored(app)?;
-            if ttl > configured {
+            if ttl > Policy::stored(app)?.1 {
                 return Err(Error::Input);
             }
             let hwnd = window.hwnd().map_err(|_| Error::Stopped)?.0;
@@ -459,336 +199,112 @@ impl Documents {
             return Err(Error::Stopped);
         }
         match &request {
-            Request::CopyText { text, ttl } => {
-                if text.len() > LIMIT as usize {
-                    return Err(Error::Input);
-                }
-                return publish(text, *ttl);
-            }
-            Request::Clear { operation } => return self.clear(app, Some(*operation)),
-            Request::Create { policy, .. }
-            | Request::Open { policy, .. }
-            | Request::Policy { policy } => {
-                let (stored, _) = Policy::stored(app)?;
-                if stored.lock_on_blur != policy.lock_on_blur
-                    || stored.lock_on_minimize != policy.lock_on_minimize
-                {
-                    return Err(Error::Conflict);
-                }
-            }
-            Request::Close => {
-                if handle.is_none() || *self.current.lock().map_err(|_| Error::Stopped)? != handle {
-                    return Err(Error::Stopped);
-                }
-                invalidate(app, "manual");
-                return Ok(Value::Null);
+            Request::Clear { operation } => return self.clear(app, *operation),
+            Request::CopyText { text, ttl } => return publish(text, *ttl),
+            Request::Begin { policy, .. } | Request::Policy { policy }
+                if *policy != Policy::stored(app)?.0 =>
+            {
+                return Err(Error::Conflict);
             }
             _ => {}
         }
-        let dir = tool_documents::scoped_directory(app, &profile().tool).map_err(|_| Error::Io)?;
-        if matches!(request, Request::List) {
-            return list(&dir);
+        // 即使目录被移除或重定向，仍须允许释放已打开的密钥。
+        if matches!(request, Request::Close) {
+            let mut lib = self.library.lock().map_err(|_| Error::Stopped)?;
+            if !lib.document.as_ref().is_some_and(|d| {
+                Some(d.handle) == handle && d.instance == instance && d.epoch == epoch
+            }) {
+                return Err(Error::Stopped);
+            }
+            self.close_inner(app, &mut lib, "manual");
+            self.clear(app, None)?;
+            return Ok(Value::Null);
         }
-        let mut guard = self.library.try_lock().map_err(|_| Error::Busy)?;
+        let dir = tool_documents::scoped_directory(app, TOOL).map_err(|_| Error::Io)?;
+        match &request {
+            Request::List => return files::list(&dir),
+            Request::Read { name } => return files::read(&files::path(&dir, name)?),
+            _ => {}
+        }
+        let mut guard = self.library.lock().map_err(|_| Error::Stopped)?;
         let lib = &mut *guard;
         if !valid() {
             return Err(Error::Stopped);
         }
-        if let Request::Reorder { previous, order } = &request {
-            reorder(&dir, previous, order)?;
-            return Ok(Value::Null);
-        }
-        let now = chrono::Utc::now().to_rfc3339();
-        let create_file = |header: Header, hint: &str, password: &str, data: &Content| {
+        if let Request::Begin { name, policy } = request {
+            if lib.document.is_some() {
+                return Err(Error::Busy);
+            }
+            let path = files::path(&dir, &name)?;
+            files::check(&path, disk.as_deref())?;
             let id = Uuid::new_v4();
-            let mut file = File::new(id, header, hint)?;
-            let keys = file.reset(password)?;
-            let raw = file.write(&keys, data)?;
-            let target = path(&dir, id);
-            commit(
-                &target,
-                None,
-                &raw,
-                |saved| {
-                    if saved.read(&saved.unlock(password)?)? != *data {
-                        return Err(Error::Invalid);
-                    }
-                    Ok(())
-                },
-                valid,
-            )?;
-            Ok::<_, Error>((file, keys, raw, target))
-        };
-        match request {
-            Request::ResetFailures => {
-                lib.failures = None;
-                return Ok(Value::Null);
-            }
-            Request::Create {
-                header,
-                password,
-                repeat,
-                hint,
-                description,
+            lib.document = Some(Open {
+                epoch,
+                instance,
+                handle: id,
+                path,
+                revision: disk,
+                keys: Default::default(),
                 policy,
-            } => {
-                if lib.document.is_some() {
-                    return Err(Error::Busy);
-                }
-                password_pair(&password, &repeat)?;
-                let data = Content {
-                    nodes: vec![],
-                    created: now.clone(),
-                    updated: now,
-                    description,
-                };
-                let (file, keys, raw, target) = create_file(header, &hint, &password, &data)?;
-                lib.document = Some(Open {
-                    epoch,
-                    instance,
-                    handle: Uuid::new_v4(),
-                    file,
-                    keys,
-                    raw,
-                    path: target,
-                    policy,
-                    plan: None,
-                });
-            }
-            Request::Open {
-                id,
-                disk_revision,
-                password,
-                policy,
-            } => {
-                if lib.document.is_some() {
-                    return Err(Error::Busy);
-                }
-                let (file, raw) = load(&dir, id, &disk_revision)?;
-                let keys = match file.unlock(&password) {
-                    Err(Error::Password) => {
-                        let count = lib
-                            .failures
-                            .as_ref()
-                            .filter(|(prev, d, _)| *prev == id && d == &disk_revision)
-                            .map_or(1, |(_, _, c)| c.saturating_add(1));
-                        lib.failures = Some((id, disk_revision, count));
-                        let hint = if count >= 3 {
-                            file.hint
-                                .as_ref()
-                                .map(|h| h.read(id).unwrap_or_else(|_| "提示已损坏".into()))
-                        } else {
-                            None
-                        };
-                        log::info!("protected open verificationFailed");
-                        return Ok(json!({"failed":true,"hint":hint}));
-                    }
-                    result => result?,
-                };
-                let (data, repaired) = file.read_for_open(&keys)?;
-                if !valid() {
-                    return Err(Error::Stopped);
-                }
-                let mut opened = Open {
-                    epoch,
-                    instance,
-                    handle: Uuid::new_v4(),
-                    file,
-                    keys,
-                    raw,
-                    path: path(&dir, id),
-                    policy,
-                    plan: None,
-                };
-                if repaired {
-                    opened.persist(opened.file.clone(), &data, None, valid)?;
-                }
-                lib.document = Some(opened);
-            }
-            _ => {
-                let doc = lib
-                    .document
-                    .as_mut()
-                    .filter(|d| {
-                        Some(d.handle) == handle && d.instance == instance && d.epoch == epoch
-                    })
-                    .ok_or(Error::Stopped)?;
-                let version = revision(&doc.raw);
-                if disk.as_deref() != Some(&version) {
-                    return Err(Error::Conflict);
-                }
-                if let Request::Policy { policy } = request {
-                    doc.policy = policy;
-                    return Ok(Value::Null);
-                }
-                if doc.path != path(&dir, doc.file.id) {
-                    return Err(Error::Conflict);
-                }
-                doc.check()?;
-                let mut data = doc.file.read(&doc.keys)?;
-                let mut file = doc.file.clone();
-                let verify = |password: &str| doc.file.unlock(password).map(|_| ());
-                match request {
-                    Request::Search { text } => return Ok(json!(data.search(&text)?)),
-                    Request::Reveal { field, password } => {
-                        if let Some(password) = &password {
-                            verify(password)?
-                        }
-                        return Ok(json!(data.reveal(field, password.is_some())?));
-                    }
-                    Request::Prepare { selection } => {
-                        doc.plan = None;
-                        let summary = data.copy(&selection, None)?;
-                        let plan = Uuid::new_v4();
-                        doc.plan = Some((plan, selection));
-                        return Ok(json!({"plan":plan,"summary":summary}));
-                    }
-                    Request::Cancel => {
-                        doc.plan = None;
-                        return Ok(Value::Null);
-                    }
-                    Request::Publish {
-                        plan,
-                        confirmed,
-                        password,
-                        ttl,
-                    } => {
-                        let (_, selection) = doc
-                            .plan
-                            .take()
-                            .filter(|(id, _)| *id == plan)
-                            .ok_or(Error::Stopped)?;
-                        let summary = data.copy(&selection, None)?;
-                        if summary.confirm && !confirmed {
-                            return Err(Error::Denied);
-                        }
-                        if summary.reauth {
-                            verify(password.as_deref().ok_or(Error::Denied)?)?
-                        }
-                        let mut text = Zeroizing::new(String::new());
-                        data.copy(&selection, Some(&mut text))?;
-                        doc.check()?;
-                        return publish(&text, ttl);
-                    }
-                    Request::Stage {
-                        data: mut next,
-                        sequence,
-                        editing,
-                    } => {
-                        if lib
-                            .drafts
-                            .get(&file.id)
-                            .is_some_and(|d| d.version == version && d.sequence >= sequence)
-                        {
-                            return Err(Error::Conflict);
-                        }
-                        if let Some(draft) =
-                            lib.drafts.get(&file.id).filter(|d| d.version == version)
-                        {
-                            let prior: Content = crypto::decode(&crypto::unseal(
-                                &draft.key,
-                                file.id.as_bytes(),
-                                &draft.sealed,
-                            )?)?;
-                            next.merge(&prior, &data)?;
-                        } else {
-                            next.merge(&data, &data)?;
-                        }
-                        let key = Zeroizing::new(crypto::random()?);
-                        let sealed =
-                            crypto::seal(&key, file.id.as_bytes(), &crypto::encode(&next)?)?;
-                        lib.drafts.insert(
-                            file.id,
-                            Draft {
-                                editing,
-                                version,
-                                sequence,
-                                key,
-                                sealed,
-                            },
-                        );
-                        return Ok(Value::Null);
-                    }
-                    Request::DiscardDraft => {
-                        lib.drafts.remove(&file.id);
-                        return Ok(Value::Null);
-                    }
-                    Request::ResumeDraft | Request::Save { .. } => {
-                        let draft = lib
-                            .drafts
-                            .get(&file.id)
-                            .filter(|d| d.version == version)
-                            .ok_or(Error::Conflict)?;
-                        data = crypto::decode(&crypto::unseal(
-                            &draft.key,
-                            file.id.as_bytes(),
-                            &draft.sealed,
-                        )?)?;
-                        if let Request::Save { sequence } = request {
-                            if draft.sequence != sequence {
-                                return Err(Error::Conflict);
-                            }
-                        } else {
-                            return Ok(
-                                json!({"data":data.projection()?,"sequence":draft.sequence,"editing":draft.editing}),
-                            );
-                        }
-                    }
-                    Request::UpdateHeader {
-                        header,
-                        description,
-                    } => {
-                        file.set_header(header)?;
-                        data.description = description
-                    }
-                    Request::Rekey {
-                        hint,
-                        current,
-                        password,
-                        repeat,
-                    } => {
-                        verify(&current)?;
-                        password_pair(&password, &repeat)?;
-                        file.hint = Hint::new(file.id, &hint)?;
-                        data.updated = now;
-                        self.clear(app, None)?;
-                        doc.persist(file, &data, Some(&password), valid)?;
-                        lib.drafts.remove(&doc.file.id);
-                        self.close_inner(app, lib, "rekey");
-                        return Ok(Value::Null);
-                    }
-                    Request::Remove {
-                        password,
-                        confirmed,
-                    } => {
-                        if !confirmed {
-                            return Err(Error::Denied);
-                        }
-                        verify(&password)?;
-                        let lock = file_io::resource_lock(&doc.path)?;
-                        let _guard = lock.lock().map_err(|_| Error::Busy)?;
-                        doc.check()?;
-                        if !valid() {
-                            return Err(Error::Stopped);
-                        }
-                        std::fs::remove_file(&doc.path)?;
-                        lib.drafts.remove(&doc.file.id);
-                        self.close_inner(app, lib, "remove");
-                        self.clear(app, None)?;
-                        return Ok(Value::Null);
-                    }
-                    _ => return Err(Error::Input),
-                }
-                data.updated = now;
-                doc.persist(file, &data, None, valid)?;
-                lib.drafts.remove(&doc.file.id);
-            }
+            });
+            return Ok(json!(id));
         }
-        lib.failures = None;
-        *self.current.lock().map_err(|_| Error::Stopped)? =
-            lib.document.as_ref().map(|doc| doc.handle);
-        let doc = lib.document.as_ref().ok_or(Error::Stopped)?;
-        doc.snapshot(lib.drafts.get(&doc.file.id))
+        let doc = lib
+            .document
+            .as_mut()
+            .filter(|d| Some(d.handle) == handle && d.instance == instance && d.epoch == epoch)
+            .ok_or(Error::Stopped)?;
+        if doc.revision != disk || doc.path.parent() != Some(dir.as_path()) {
+            return Err(Error::Conflict);
+        }
+        let expected = disk.as_deref();
+        match request {
+            Request::Policy { policy } => doc.policy = policy,
+            Request::Check => {
+                files::check(&doc.path, expected)?;
+            }
+            Request::Crypto { operation } => return doc.keys.run(operation),
+            Request::Copy { parts, ttl } => {
+                let text = doc.keys.join(parts)?;
+                files::check(&doc.path, expected)?;
+                return publish(&text, ttl);
+            }
+            Request::Cache { sealed } => {
+                if let Some(text) = sealed {
+                    files::check(&doc.path, expected)?;
+                    if text.len() > LIMIT as usize * 2 {
+                        return Err(Error::Input);
+                    }
+                    lib.pending
+                        .insert(doc.path.clone(), (disk.ok_or(Error::Conflict)?, text));
+                } else {
+                    lib.pending.remove(&doc.path);
+                }
+            }
+            Request::LoadCache => {
+                files::check(&doc.path, expected)?;
+                return Ok(json!(
+                    lib.pending
+                        .get(&doc.path)
+                        .filter(|(v, _)| Some(v.as_str()) == expected)
+                        .map(|(_, text)| text)
+                ));
+            }
+            Request::Write { text } => {
+                let revision = files::commit(&doc.path, expected, text.as_bytes(), valid)?;
+                doc.revision = Some(revision.clone());
+                lib.pending.remove(&doc.path);
+                return Ok(json!(revision));
+            }
+            Request::Remove => {
+                files::remove(&doc.path, expected, valid)?;
+                lib.pending.remove(&doc.path);
+                self.close_inner(app, lib, "manual");
+                self.clear(app, None)?;
+            }
+            _ => return Err(Error::Input),
+        }
+        Ok(Value::Null)
     }
 }
 
@@ -812,18 +328,8 @@ pub async fn protected_document(
     lifecycle::watch(window.app_handle());
     let epoch = state.epoch.load(Ordering::Acquire);
     let request: Request = serde_json::from_value(request).map_err(|_| Error::Input)?;
-    let operation = match request {
-        Request::Open { .. } => "open",
-        Request::Create { .. } => "create",
-        Request::Publish { .. } | Request::CopyText { .. } => "copy",
-        Request::Save { .. } => "save",
-        Request::Close => "close",
-        Request::Rekey { .. } => "rekey",
-        _ => "document",
-    };
     tauri::async_runtime::spawn_blocking(move || {
         let state = window.state::<Documents>();
-        let start = Instant::now();
         let result = state.execute(
             &window,
             instance,
@@ -832,26 +338,10 @@ pub async fn protected_document(
             request,
             epoch,
         );
-        if operation != "document" || result.is_err() {
-            let code = match &result {
-                Ok(value) if value.get("failed") == Some(&Value::Bool(true)) => {
-                    json!("verificationFailed")
-                }
-                Ok(_) => json!("ok"),
-                Err(error) => json!(error),
-            };
-            crate::logging::Trace::root(&profile().tool, "document", "user").event(
-                log::Level::Info,
-                "protected",
-                operation,
-                "受保护文档操作",
-                json!({"result":code,"durationMs":start.elapsed().as_millis()}),
-            );
-        }
         if let Some(thread) = state.watcher.get() {
             thread.unpark()
         }
-        if operation != "close" && state.epoch.load(Ordering::Acquire) != epoch {
+        if state.epoch.load(Ordering::Acquire) != epoch {
             return Err(Error::Stopped);
         }
         result

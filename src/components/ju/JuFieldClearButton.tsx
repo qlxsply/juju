@@ -1,9 +1,9 @@
 import { X } from "lucide-react";
 import type { MouseEventHandler } from "react";
 import { JuIconButton } from "./JuIconButton";
-import "./FieldClearButton.css";
+import "./JuFieldClearButton.css";
 
-export function FieldClearButton({ label, onClick }: {
+export function JuFieldClearButton({ label, onClick }: {
     label: string;
     onClick: MouseEventHandler<HTMLButtonElement>;
 }) {

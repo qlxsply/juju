@@ -14,7 +14,7 @@ export interface JuListToolbarAction {
     onClick: () => void;
 }
 
-function ToolbarActions({ actions }: { actions: readonly JuListToolbarAction[] }) {
+function JuListToolbarActions({ actions }: { actions: readonly JuListToolbarAction[] }) {
     const areaRef = useRef<HTMLDivElement>(null);
     const measureRef = useRef<HTMLDivElement>(null);
     const [visibleCount, setVisibleCount] = useState(actions.length);
@@ -90,7 +90,7 @@ export function JuListToolbar({ actions = [], filters }: {
     if (!actions.length && !filters) return null;
 
     return <div className="ju-list-toolbar">
-        {actions.length > 0 && <ToolbarActions actions={actions} />}
+        {actions.length > 0 && <JuListToolbarActions actions={actions} />}
         {filters && <div className="ju-list-filter">{filters}</div>}
     </div>;
 }

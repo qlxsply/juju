@@ -1,6 +1,6 @@
 import { useRef, useState, type PointerEvent, type MouseEvent } from "react";
-import type { Row } from "../../sdk/protected-documents";
-import { captureDrag } from "../../sdk/operation";
+import type { Row } from "../domain/types";
+import { captureDrag } from "../../../sdk/operation";
 
 function rowAt(e: PointerEvent) {
   return document

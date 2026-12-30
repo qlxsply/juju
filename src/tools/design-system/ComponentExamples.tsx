@@ -7,7 +7,7 @@ import { useTimeContext } from "../../components/date-time/time-context";
 import { Plus, Save } from "lucide-react";
 import {
     JuAccordion, JuBadge, JuActionIcon, JuButton, JuSplitButton, JuCheckbox, JuConfirmDialog,
-    JuContextMenu, JuDatePicker, JuDateRangePicker, JuDialog, JuDialogClose, JuEmptyState, JuIconButton, JuInput, JuList, JuLoading,
+    JuContextMenu, JuDatePicker, JuDateRangePicker, JuDialog, JuDialogClose, JuDragHandle, JuEmptyState, JuIconButton, JuInput, JuList, JuLoading,
     JuOverflowText, JuPagination, JuRadioGroup, JuRevealText, JuSelect,
     JuSeparator, JuSlider, JuStatusBar, JuSwitch, JuTabs, JuText, JuTextarea, JuToast,
     JuToolbar, JuTooltip, JuMessageIcon, JuScrollArea, JuWindowControls, type ValidationLevel,
@@ -139,6 +139,41 @@ export function ActionIconExamples() {
                 </li>)}
         </ul>
     </ShowcaseExample>;
+}
+
+export function DragHandleExamples() {
+    const [items, setItems] = useState(["昵称", "账号", "备注"]);
+    const move = (from: number, to: number) => {
+        if (from === to || !items[to]) return;
+        const next = [...items];
+        next.splice(from, 1);
+        next.splice(to, 0, items[from]);
+        setItems(next);
+    };
+    return <>
+        <ShowcaseExample title="拖动排序" description="拖动手柄到另一行松开，或聚焦手柄后按上下方向键。">
+            {items.map((item, index) => <div key={item} className={showcase.focusActions} data-sort-index={index}>
+                <JuDragHandle label={`调整${item}顺序`}
+                    onPointerDown={e => {
+                        if (e.isPrimary && e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
+                    }}
+                    onPointerUp={e => {
+                        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                        const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-sort-index]");
+                        if (row) move(index, Number(row.dataset.sortIndex));
+                    }}
+                    onKeyDown={e => {
+                        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                        e.preventDefault();
+                        move(index, index + (e.key === "ArrowUp" ? -1 : 1));
+                    }} />
+                {item}
+            </div>)}
+        </ShowcaseExample>
+        <ShowcaseExample title="紧凑尺寸" description="保存期间可以暂时禁用排序。">
+            <JuDragHandle size="compact" disabled label="排序不可用" />
+        </ShowcaseExample>
+    </>;
 }
 
 export function IconButtonExamples() {

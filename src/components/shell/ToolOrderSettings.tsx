@@ -1,11 +1,10 @@
 import { clsx } from "clsx";
 import orderStyles from "./ToolOrderSettings.module.css";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { GripVertical } from "lucide-react";
 import { orderedTools } from "../../tools/catalog";
 import { captureDrag } from "../../sdk/operation";
 import { updateToolOrder } from "../../tools/tool-order";
-import { JuSwitch } from "../ju";
+import { JuDragHandle, JuSwitch } from "../ju";
 
 export function ToolOrderSettings({ order, enabled, onChange, onToggle }: {
     order: string[];
@@ -70,15 +69,13 @@ export function ToolOrderSettings({ order, enabled, onChange, onToggle }: {
                     setPending(true);
                     void onToggle(tool.id, value).finally(() => setPending(false));
                 }} />
-            <button type="button" className={orderStyles.handle} disabled={pending}
-                aria-label={`调整 ${tool.title} 的顺序，使用上下方向键或拖动`}
+            <JuDragHandle disabled={pending}
+                label={`调整 ${tool.title} 的顺序，使用上下方向键或拖动`}
                 onKeyDown={(event) => keyDown(event, tool.id, index)}
                 onPointerDown={(event) => pointerDown(event, tool.id)}
                 onPointerMove={pointerMove}
                 onPointerUp={pointerUp}
-                onPointerCancel={() => { drag.current = null; setTarget(null); }}>
-                <GripVertical className="ju-icon" aria-hidden="true" />
-            </button>
+                onPointerCancel={() => { drag.current = null; setTarget(null); }} />
         </div>)}
     </div>;
 }

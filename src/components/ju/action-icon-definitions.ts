@@ -21,7 +21,6 @@ export const actionIconDefinitions = {
     previousYear: icon("上一年", "M10 0L0 10L10 20M20 0L10 10L20 20"),
     nextYear: icon("下一年", "M0 0L10 10L0 20M10 0L20 10L10 20"),
     swap: icon("交换", "M0 5H20L15 0M20 15H0L5 20"),
-    drag: icon("拖动排序", "M0 0h0M10 0h0M20 0h0M0 10h0M10 10h0M20 10h0M0 20h0M10 20h0M20 20h0"),
     showPassword: icon("显示密码", "M0 10Q4 2 10 2T20 10Q16 18 10 18T0 10ZM10 0V2M10 18V20M10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7Z"),
     hidePassword: icon("隐藏密码", "M0 0L20 20M3 6Q1 8 0 10Q5 20 14 17M6 3Q15 0 20 10L17 14M7 7Q5 15 13 13"),
     backup: icon("备份", "M0 4C0 0 5 0 10 0S20 0 20 4S15 8 10 8S0 8 0 4V16Q0 20 9 20M20 4V9M0 10Q1 14 9 14M16 20V12M12 16L16 12L20 16"),

@@ -5,11 +5,11 @@ import {
   JuActionIcon,
   JuButton,
   JuTooltip,
-} from "../../components/ju";
-import { WindowActions } from "../../components/shell/WindowFrame";
-import type { Entry } from "../../sdk/protected-documents";
+} from "../../../components/ju";
+import { WindowActions } from "../../../components/shell/WindowFrame";
+import type { Entry } from "../domain/types";
 import { BookIcon } from "./BookIcon";
-import s from "./vault.module.css";
+import s from "../vault.module.css";
 
 export function Books({
   entries,

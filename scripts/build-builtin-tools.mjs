@@ -46,13 +46,12 @@ for (const directory of (await readdir(root, { withFileTypes: true })).sort((a, 
     const directoryPath = dirname(path);
     if (spec.id === "vault") {
         const profile = JSON.parse(await readFile(join(directoryPath, "protected-document.json"), "utf8"));
-        const groups = ["statuses", "highRisk", "secret", "partial", "warnings"];
-        if (profile.tool !== spec.id || profile.view !== "main" || profile.format !== "juju-vault"
-            || profile.suffix !== ".vault.json" || profile.verification !== "JUJU_VAULT_VERIFICATION_V1"
+        const groups = ["highRisk", "secret", "partial"];
+        if (!spec.windows?.main || profile.suffix !== ".vault.json"
             || spec.background
             || groups.some(key => !Array.isArray(profile[key]) || !profile[key].length
                 || profile[key].some(item => typeof item !== "string" || !item.trim()))
-            || !profile.statuses.includes("正常") || !Array.isArray(profile.accountFields?.网站)
+            || !Array.isArray(profile.accountFields?.网站)
             || Object.entries(profile.accountFields).some(([type, fields]) => !type.trim()
                 || !Array.isArray(fields) || new Set(fields).size !== fields.length
                 || fields.some(field => typeof field !== "string" || !field.trim()))) {

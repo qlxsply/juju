@@ -1,12 +1,6 @@
 import rules from "./protected-document.json";
-import type {
-  Content,
-  Field,
-  Row,
-  Service,
-  Account,
-  Policy,
-} from "../../sdk/protected-documents";
+import type { Content, Field, Row, Service, Account } from "./domain/types";
+import type { Policy } from "../../sdk/protected-documents";
 
 export type Preferences = Policy & { ttl: number };
 export const defaults: Preferences = {
@@ -20,7 +14,6 @@ export function policyOf({ lockOnBlur, lockOnMinimize }: Preferences): Policy {
 export function message(e: unknown) {
   return e instanceof Error ? e.message : "操作失败。";
 }
-export const statuses = rules.statuses;
 export const entryTypes = Object.keys(rules.accountFields);
 const accountFields: Record<string, string[]> = rules.accountFields;
 export const databasePorts: Record<string, string> = {
@@ -41,14 +34,6 @@ export function isSecret(label: string) {
     rules.secret.includes(label) ||
     rules.highRisk.includes(label) ||
     /密码|密钥|口令|卡号|password|token|secret|api.?key/i.test(label)
-  );
-}
-
-export function requiresEncryption(label: string) {
-  return (
-    isSecret(label) ||
-    rules.partial.includes(label) ||
-    /手机号|邮箱|账号|昵称|username/i.test(label)
   );
 }
 
@@ -97,7 +82,9 @@ export function newAccount(service: Service): Account {
     kind: "account",
     parent: service.id,
     props: { status: "正常" },
-    fields: accountFields[type].map((label) => makeField(label, type)),
+    fields: (accountFields[type] ?? accountFields["自定义"]).map((label) =>
+      makeField(label, type),
+    ),
   };
 }
 export function rowName(row: Row) {
@@ -122,8 +109,6 @@ export function validate(data: Content, editing?: string) {
     }
     for (const f of n.fields) {
       if (!f.label.trim()) throw Error("请填写属性名称。");
-      if (f.plaintext && requiresEncryption(f.label))
-        throw Error("敏感属性必须加密。");
       const seen = new Set([f.id]);
       let ref = f.reference;
       while (ref) {

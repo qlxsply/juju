@@ -66,6 +66,9 @@
 
   align-content: start;
 }
+.home :global(.ju-scroll-viewport)[tabindex="-1"]:focus-visible {
+  outline: none;
+}
 .book {
   min-width: 0;
   touch-action: none;
@@ -424,14 +427,13 @@
 }
 .fields {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
 .columns,
 .field {
   display: grid;
   grid-template-columns:
-    var(--icon-button-size-sm) 112px minmax(0, 1fr) 56px var(--space-10)
-    var(--icon-button-size-sm);
+    var(--icon-button-size-sm) 112px minmax(0, 1fr) repeat(3, 36px);
   align-items: center;
   gap: var(--space-2);
 }
@@ -449,8 +451,42 @@
 .field :global(.ju-field-heading) {
   display: none;
 }
-.field :global(.ju-checkbox:disabled) {
-  color: var(--disabled-foreground);
+.field [data-remove-field] {
+  justify-self: center;
+  color: var(--muted-foreground);
+}
+.field [data-remove-field]:enabled:hover {
+  color: var(--destructive);
+}
+.unlock:global(.ju-dialog-content) {
+  width: 380px;
+}
+.unlock :global(.ju-dialog-body) {
+  padding-block: var(--space-3) var(--space-2);
+}
+.unlock :global(.ju-dialog-title) {
+  max-height: calc(2 * var(--line-height-title));
+  overflow: auto;
+}
+.unlockFeedback {
+  margin-top: var(--space-1);
+  height: var(--line-height-control);
+  line-height: var(--line-height-control);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-sm);
+  color: var(--muted-foreground);
+}
+.unlockFeedback:empty {
+  pointer-events: none;
+}
+.unlockFeedback span {
+  color: var(--destructive);
+}
+.unlockDetail {
+  max-width: 340px;
+  overflow-wrap: anywhere;
 }
 .stack :global(.ju-textarea) {
   field-sizing: content;
@@ -473,17 +509,6 @@
 .field[data-drop="true"] {
   outline: 1px solid var(--primary);
   border-radius: var(--radius-control);
-}
-.field [data-drag-handle] {
-  touch-action: none;
-  color: var(--muted-foreground);
-  cursor: grab;
-}
-.field [data-drag-handle]:active {
-  cursor: grabbing;
-}
-.field [data-drag-handle]:hover {
-  color: var(--primary);
 }
 .valueInput {
   min-width: 0;

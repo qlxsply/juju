@@ -1,4 +1,7 @@
-import { documents, type Receipt } from "../../sdk/protected-documents";
+import {
+  sensitiveClipboard,
+  type Receipt,
+} from "../../../sdk/protected-documents";
 
 export function selectionClipboard(
   ttl: number,
@@ -6,7 +9,7 @@ export function selectionClipboard(
   failed: (error: unknown) => void,
 ) {
   const transfer = (event: ClipboardEvent | KeyboardEvent, cut: boolean) => {
-    if (event.defaultPrevented || !documents.copyText) return;
+    if (event.defaultPrevented || !sensitiveClipboard.copyText) return;
     const active = document.activeElement;
     const input =
       active instanceof HTMLInputElement ||
@@ -24,7 +27,7 @@ export function selectionClipboard(
     if (!text) return;
     event.preventDefault();
     if (cut && (!input || input.readOnly || input.disabled)) return;
-    void documents.copyText(text, ttl).then((receipt) => {
+    void sensitiveClipboard.copyText(text, ttl).then((receipt) => {
       copied(receipt);
       // 等待剪贴板写入期间，焦点或选区可能已变化。
       if (

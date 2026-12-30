@@ -18,6 +18,7 @@ export { JuDialogClose } from "./JuDialog";
 export { JuEmptyState } from "./JuEmptyState";
 export { JuInput } from "./JuInput";
 export { JuIconButton } from "./JuIconButton";
+export { JuDragHandle } from "./JuDragHandle";
 export { JuActionIcon } from "./JuActionIcon";
 export { JuWindowControls } from "./JuWindowControls";
 export { JuLoading } from "./JuLoading";

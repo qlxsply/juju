@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import {
     ActionIconExamples, BadgeExamples, ButtonExamples, CheckboxExamples, ConfirmDialogExamples,
-    DialogExamples, EmptyStateExamples, IconButtonExamples, InputExamples,
+    DialogExamples, DragHandleExamples, EmptyStateExamples, IconButtonExamples, InputExamples,
     LoadingExamples, OverflowTextExamples, PaginationExamples, RadioGroupExamples,
     AccordionExamples, SelectExamples, SeparatorExamples, SliderExamples, StatusBarExamples, SwitchExamples,
     TabsExamples, TextExamples, TextareaExamples, ToastExamples, ToolbarExamples,
@@ -90,6 +90,16 @@ export const componentPageGroups: { title: string; pages: ComponentPage[] }[] = 
                         "用于仅显示图标的操作，必填的 label 为按钮提供可访问名称。",
                         "使用 JuActionIcon，含描边的图案外接矩形为 16 × 16 px。标准和紧凑按钮只改变点击区域。",
                         "支持标准、紧凑尺寸和禁用状态，可用作菜单等弹层的触发器。",
+                    ],
+                },
+            },
+            {
+                id: "drag-handle", title: "拖动手柄", content: <DragHandleExamples />,
+                componentGuide: {
+                    name: "JuDragHandle", source: "src/components/ju/JuDragHandle.tsx",
+                    capabilities: [
+                        "六点手柄提供标准和紧凑两种尺寸，用 label 说明排序对象。",
+                        "列表负责捕获指针、计算位置、响应方向键并保存顺序。",
                     ],
                 },
             },

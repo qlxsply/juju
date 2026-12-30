@@ -5,7 +5,7 @@ import { registerPicker, restoringPickerFocus, showPicker } from "./picker-dismi
 import { beginFieldEdit, endFieldEdit } from "../../hooks/useDraftField";
 import AirDatepicker, { type AirDatepickerOptions } from "air-datepicker";
 import { CalendarDays, Clock3 } from "lucide-react";
-import { FieldClearButton } from "../ju/FieldClearButton";
+import { JuFieldClearButton } from "../ju/JuFieldClearButton";
 import {
     carrierToWallFields,
     compareModeValues,
@@ -602,7 +602,7 @@ export function AirDateTimePicker(props: AirPickerProps) {
                     {props.mode === "time" ? <Clock3 className="ju-icon" /> : <CalendarDays className="ju-icon" />}
                 </span>
                 {actualValue && !props.disabled && !props.readOnly && !props.required && props.clearable !== false && (
-                    <FieldClearButton label={props.locale.startsWith("zh") ? "清空" + (props.label ?? "日期时间") : `Clear ${props.label ?? "date and time"}`}
+                    <JuFieldClearButton label={props.locale.startsWith("zh") ? "清空" + (props.label ?? "日期时间") : `Clear ${props.label ?? "date and time"}`}
                         onClick={() => {
                             directInputRef.current = false;
                             if (props.mode === "time") {

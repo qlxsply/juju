@@ -2,7 +2,7 @@ import "./JuInput.css";
 import { useId, type InputHTMLAttributes } from "react";
 import { InputPrimitive } from "../ui/input";
 import { JuMessageIcon } from "./JuMessageIcon";
-import { FieldClearButton } from "./FieldClearButton";
+import { JuFieldClearButton } from "./JuFieldClearButton";
 import { validationMessages } from "./validation";
 
 interface JuInputProps extends Omit<
@@ -54,7 +54,7 @@ export function JuInput({
                 id={inputId}
             />
             {onClear && !props.disabled && !props.readOnly && (
-                <FieldClearButton label={`清空${label}`}
+                <JuFieldClearButton label={`清空${label}`}
                     onClick={(event) => {
                         event.currentTarget.parentElement?.querySelector("input")?.focus();
                         onClear();

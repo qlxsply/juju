@@ -1,6 +1,44 @@
 # JuJu 密码本开发计划
 
-状态：Windows 首版已接入，待完整人工验收。依据：[需求规格](README.md) 第 1–8 节。第 9 节单独排期；第 10 节全部保留为人工验收项。实现接口及与设计的差异见下文，后续设计示例仅描述最初方案。
+状态：Windows 首版已接入，待完整人工验收。功能与验收以[需求规格](README.md)为准。
+
+## 当前实现
+
+| 目录或入口 | 职责 |
+| --- | --- |
+| [library](../../src/tools/vault/library/) | 统一的密码本列表、新建、解锁和管理对话框 |
+| [storage/registry.ts](../../src/tools/vault/storage/registry.ts) | 识别 `version`，区分默认新建格式和已有文件的格式。未知版本禁用打开，保留原件 |
+| [storage/v1](../../src/tools/vault/storage/v1/) | 文件结构、固定历史类型、字段顺序、算法和参数、密文编码、校验与业务模型转换 |
+| [domain](../../src/tools/vault/domain/) | 条目、账号、属性、引用、状态流转、隐藏投影、复制范围与排版 |
+| [session/documents.ts](../../src/tools/vault/session/documents.ts) | 打开与关闭、改密、临时显示、已提交草稿和保存。整个会话沿用打开时选择的格式 |
+| [Vault.tsx](../../src/tools/vault/Vault.tsx) | 列表与打开页面切换，协调设置、关闭守卫、选择和编辑 |
+| [ClassicView](../../src/tools/vault/views/classic/ClassicView.tsx) 和 [共享组件](../../src/tools/vault/components/) | 当前双栏布局、条目列表、属性展示和编辑。布局与文件版本独立 |
+| [受保护文档 SDK](../../src/sdk/protected-documents.ts)、[密码学 SDK](../../src/sdk/crypto.ts) | 会话内的文件、密钥句柄、批量加解密、认证及剪贴板接口 |
+| [Rust 宿主](../../src-tauri/src/protected/) | 窗口与实例授权、资源限制、密钥管理、算法执行、文件条件提交、剪贴板及系统事件 |
+
+### 打开和保存
+
+1. 列表只展示公开信息。工具按文件名读取 UTF-8 文本，解析后核对 UUID。未经解锁的公开信息不能作为已通过完整性校验的数据。
+2. 用户输入密码后，以文件名、磁盘摘要和锁定策略建立原生会话。原生会话只表示资源归属；密码验证、整本认证和结构校验全部成功后才打开页面。失败释放会话及密钥。
+3. V1 将字段名称和属性元数据解密为业务模型。加密且隐藏的值只检查空值状态并保留密文引用；编辑保留、改密及复制可由原生端处理密文。未加密值以及用户选择显示的内容会在 WebView 中出现，禁止把它们交给日志或浏览器存储。
+4. 仅主动保存时编码候选文件并重新解码验证。未完成的提交以独立用途密钥加密，宿主按路径和原始摘要暂存到进程内存。原生写入复用 `verified_replace`，在替换前核对磁盘内容和临时文件字节。出现冲突不得重试覆盖。完成提交后移除暂存。
+5. 关闭、重载或系统锁定时释放句柄。`protected:closed` 仅通知所属窗口，旧句柄的请求不可访问新会话。应用退出不会保留内存草稿。
+
+### V1 兼容约定
+
+文件结构见[需求规格第 6 节](README.md)。V1 的 Argon2id 输出使用 HKDF-SHA256，以文件 UUID 的 16 字节为盐，文件密钥用途为 `verification-v1`、`data-v1`、`integrity-v1`。`draft-v1` 仅用于内存草稿。密文格式为 `1:Base64(随机数):Base64(密文及标签)`。验证文本的关联数据为文件 UUID 字节；字段的关联数据为紧凑 JSON 数组 `[1, 文件 UUID, 条目 UUID, 账号 UUID, 从零开始的位置, "name" 或 "value"]` 的 UTF-8 字节。
+
+整本 HMAC-SHA256 认证紧凑 JSON 数组，依次为 `"juju-vault"`、`1`、`id`、`name`、`icon`、`color`、`created`、`updated`、`description`、`hint`、`salt`、`verification`、`payload`。嵌套对象按 [schema.ts](../../src/tools/vault/storage/v1/schema.ts) 声明顺序重建，空 `fieldOptions` 省略。禁止用输入文件的键顺序代替协议顺序。
+
+### 后续扩展
+
+- 新增不兼容格式时在 `storage/` 下增加独立目录，实现 [VaultFormat](../../src/tools/vault/storage/types.ts) 并注册。保留旧读取器及原格式保存、改密路径。调整新建模板不能缩小历史文件的合法范围。
+- 新格式若需要尚未支持的算法，在原生密码学模块增加通用算法，再通过 SDK 提供。文件内容不能自行决定算法、参数或路径权限。当前授权仅限 `vault/main`；其他工具接入前须单独审核窗口和资源隔离。
+- 页面改动优先复用现有组件。需要并存的布局再增加 `views/` 子目录，复用会话和业务操作。文件中不写页面偏好。
+- 在隔离目录用旧实现产生的固定虚构样本验证新实现读取、保存和旧实现重开；覆盖明密文混合、引用、三种状态、换密、冲突、损坏、重复键和未知版本。工具脚本和样本按仓库约定放在 `scripts/local/`。自动检查不能代替人工签收。
+
+<details>
+<summary>历史设计草案（已归档，以下接口、版本及交互不作为当前实现依据）</summary>
 
 **Vault 启动无需密码。主密码只用于打开对应的密码本及该本规定的复验操作。** 不建设工具级安全会话管理，不增加登录、会话续期或工具解锁接口。启动只读取公开目录信息，用户主动打开某一本时才验证该本密码。
 
@@ -55,7 +93,7 @@ Rust 提供受保护文档、敏感剪贴板和可验证文件提交。Vault 在
 | `updateHeader` / `changeHint` / `rekey` / `verify` / `remove` | 修改公开头或提示返回更新的 `Opened`；修改主密码、验证及删除成功返回 `null`。关闭事件为 `protected:closed` |
 | `backup` / `chooseSource` / `inspect` / `restore` | 原生对话框选择来源或目标。来源选择仅返回公开信息及一次性票据，核对版本并验证主密码后返回 `Transfer`。恢复传计划 ID、目标密码及是否另存，完成后回到列表 |
 
-Rust 加密使用系统随机源。文档使用[受信规则](../../src/tools/vault/protected-document.json)、[记录树](../../src-tauri/src/protected/model.rs)、[文件协议](../../src-tauri/src/protected/crypto.rs)和 `verified_replace`；写入异常在提交函数内核对正式文件。所有打开、保存和复验请求由宿主串行仲裁。浏览器仅展示空列表和本地交互，不提供模拟密码存储。
+原草案将受保护记录树和文件协议放在宿主内，现已迁至工具目录。
 
 V2 采用 Argon2id（64 MiB、3 次、并行度 1），HKDF-SHA256 使用文件 UUID 字节作盐，分别派生 `verification-v1`、`data-v1`、`integrity-v1`。认证输入为按 Rust 结构字段声明顺序序列化的紧凑 UTF-8 JSON，整本 HMAC-SHA256 输入依次为格式、版本、UUID、公开头、修订号、加密参数和载荷组成的数组，提示独立认证。磁盘布局见[存储格式](README.md)。内部密文编码为 `1:Base64(随机数):Base64(密文及标签)`。格式调整需先评审版本、固定样本和文件恢复路径。
 
@@ -250,3 +288,5 @@ trait VerifiedStore {
 **验证分层**：每阶段仅运行相关检查。清单用 `node scripts/build-builtin-tools.mjs --check`，TS 用 `pnpm typecheck` 和改动文件 ESLint，Rust 用 `pnpm rust:check` 和对应模块过滤测试。浏览器仅用虚构数据检查布局和交互。Windows 隔离业务根、独立样本、构建后静态资源验证原生行为；跨设备开本、系统历史与云排除、磁盘中断、锁屏休眠、奇偶尺寸和 100% / 125% / 150% DPI 均需人工记录。测试脚本、截图和临时数据放 `scripts/local/`。自动化通过不能代替人工签收。
 
 **首版之外**：回收站、密码历史、自动备份、自定义模板、同本关联、重复及弱密码检查、到期提醒按 §9 分批评估。首版删除不可撤销，必须二次确认。未来历史与回收站须参与改密和完整性验证，并始终排除在普通复制之外。
+
+</details>
